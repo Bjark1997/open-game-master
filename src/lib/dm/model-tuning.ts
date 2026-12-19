@@ -55,6 +55,7 @@ export function storyModelTuning(
     thinking: process.env.DM_THINKING,
     toolProfile: process.env.DM_TOOL_PROFILE,
     briefRules: process.env.DM_BRIEF_RULES,
+    steadyTools: process.env.DM_STEADY_TOOLS,
   };
   // An agent program reads its whole catalogue once and keeps its own
   // context, so it is offered the full set (or the trimmed one when asked).
