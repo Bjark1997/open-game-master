@@ -1226,7 +1226,14 @@ async function openTurn(
       // sends it after the history, so a server that caches the prompt's
       // start reuses the whole history from one turn to the next; an agent
       // program moves it itself (src/lib/harness/render.ts).
-      momentAfterHistory: campaign.settings.textProvider !== "harness" && process.env.DM_MOMENT_AFTER_HISTORY === "1",
+      // DM_MOMENT_AFTER_HISTORY=fight does so only while a fight runs: every
+      // blow changes the fight's numbers in that state, and with the state
+      // before the transcript a 64K Qwen3.6 read the fight's whole history
+      // again on each turn, 11K to 12K tokens and 24 to 28 seconds of every
+      // combat turn (play test 2026-12-19). A fight's attacks and saves are
+      // the engine's tools, so the skipped search roll that keeps the switch
+      // off has little to skip there.
+      momentAfterHistory: campaign.settings.textProvider !== "harness" && momentAfterHistoryIn(process.env.DM_MOMENT_AFTER_HISTORY, Boolean(encounterNow)),
       // The state keeps its place before the transcript, as its own message
       // (src/lib/dm/prompt.ts stateAfterRules).
       stateAfterRules: campaign.settings.textProvider !== "harness",
@@ -5961,3 +5968,10 @@ globalThis.__odmTurnHeadHook = (campaignId: string) =>
       warmNextTurnFor(campaignId);
     }
   });
+
+// Whether the turn-to-turn state rides after the transcript
+// (DM_MOMENT_AFTER_HISTORY): "1" always, "fight" only while a fight runs.
+function momentAfterHistoryIn(setting: string | undefined, inFight: boolean): boolean {
+  const value = setting?.trim();
+  return value === "1" || (value === "fight" && inFight);
+}
