@@ -14,7 +14,7 @@ import { suite } from "./lib/enforce-harness.mjs";
 process.env.ODM_MODEL_CATALOG = "off";
 const { test, finish } = suite("test-model-tuning");
 
-const { tuneForModel, MIN_STORY_ROOM_TOKENS, SMALL_MODEL_PARAMS } = await import("../src/lib/dm/model-tuning-logic.ts");
+const { tuneForModel, MIN_STORY_ROOM_TOKENS, MIN_LEAN_ROOM_TOKENS, SMALL_MODEL_PARAMS } = await import("../src/lib/dm/model-tuning-logic.ts");
 const { dmTurnTuning, dmTurnToolTokens } = await import("../src/lib/dm/turn.ts");
 const { updateStorySettings, getCampaignById } = await import("../src/lib/db/campaigns.ts");
 const { maxOutputTokensFor, configuredMaxOutputTokens } = await import("../src/lib/model-client.ts");
@@ -111,6 +111,20 @@ await test("One tool list for both sides of a fight only on the full profile, an
   assert.equal(tuneForModel({ ...base, windowTokens: 200_000, steadyToolTokens: undefined }).steadyTools, false, "no cost given, no steady list");
   assert.equal(tuneForModel({ ...base, windowTokens: 200_000, env: { leanTools: "1" } }).steadyTools, false, "the trimmed set keeps a list per side");
   assert.equal(tuneForModel({ ...base, windowTokens: 200_000, parameters: 9e9 }).steadyTools, false, "the compact set keeps its own lists");
+});
+
+// Play-test 2026-12-19: on a home GPU a 35B model read the whole 45K head
+// again at a fight's start and end, about 60 seconds each. DM_STEADY_TOOLS=1
+// keeps the one list on the 64K default, down to the trimmed set's room.
+await test("DM_STEADY_TOOLS=1 keeps one list on a window that holds it with the trimmed set's room, and says so", () => {
+  const base = { fullToolTokens: 29_000, leanToolTokens: 22_500, steadyToolTokens: 38_500, catalog: null, configuredOutputTokens: 16_384 };
+  const steady = tuneForModel({ ...base, windowTokens: 65_536, env: { steadyTools: "1" } });
+  assert.equal(steady.toolProfile, "full");
+  assert.equal(steady.steadyTools, true, "the 64K default kept a list per side");
+  assert.match(steady.notes.join(" "), /DM_STEADY_TOOLS=1/);
+  assert.equal(tuneForModel({ ...base, windowTokens: 38_500 + MIN_LEAN_ROOM_TOKENS - 1, env: { steadyTools: "1" } }).steadyTools, false, "never below the trimmed set's room");
+  assert.equal(tuneForModel({ ...base, windowTokens: 65_536, env: { steadyTools: "1", leanTools: "1" } }).steadyTools, false, "the trimmed set keeps a list per side");
+  assert.equal(tuneForModel({ ...base, windowTokens: 65_536, env: { steadyTools: "0" } }).steadyTools, false);
 });
 
 await test("The rules, without the catalog: tools off in the catalog trim the set; an unknown model keeps today's behaviour.", () => {

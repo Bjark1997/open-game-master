@@ -98,7 +98,7 @@ export function tuneForModel(input: {
   // The model's parameter count where the server or its name says; null
   // when nothing does.
   parameters?: number | null;
-  env?: { leanTools?: string; thinking?: string; toolProfile?: string; briefRules?: string };
+  env?: { leanTools?: string; thinking?: string; toolProfile?: string; briefRules?: string; steadyTools?: string };
 }): ModelTuning {
   const notes: string[] = [];
   const { catalog } = input;
@@ -143,8 +143,18 @@ export function tuneForModel(input: {
     );
   }
   const leanTools = toolProfile === "lean";
+  // DM_STEADY_TOOLS=1 keeps the one list on a window that holds it with the
+  // trimmed set's room (the 64K default: about 27.6K left beside 37.9K of
+  // tools). A home GPU read the whole 45K head again at each fight's start
+  // and end, about 60 seconds each on a 35B model (play-test 2026-12-19);
+  // the table that turns it on gives up some story room for that.
+  const steadyForced = envSwitch(input.env?.steadyTools) === true;
+  const steadyRoom = steadyForced ? MIN_LEAN_ROOM_TOKENS : MIN_STORY_ROOM_TOKENS;
   const steadyTools =
-    toolProfile === "full" && input.steadyToolTokens !== undefined && input.windowTokens - input.steadyToolTokens >= MIN_STORY_ROOM_TOKENS;
+    toolProfile === "full" && input.steadyToolTokens !== undefined && input.windowTokens - input.steadyToolTokens >= steadyRoom;
+  if (steadyForced && steadyTools && input.windowTokens - (input.steadyToolTokens ?? 0) < MIN_STORY_ROOM_TOKENS) {
+    notes.push("One tool list through fights: DM_STEADY_TOOLS=1 in the server's environment, so a fight's start and end read no prompt again, for less story room.");
+  }
 
   const thinkingForced = envSwitch(input.env?.thinking);
   let thinking: boolean;
