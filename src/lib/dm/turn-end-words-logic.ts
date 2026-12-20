@@ -16,6 +16,10 @@
 // anywhere before it in the sentence makes it a plan, not the end ("Wenn ich
 // treffe, beende ich meinen Zug", "Si je touche, je termine mon tour").
 
+// A character told to wait, hold or stay put ("Lament bleibt am Eingang
+// stehen und wartet ab") also gives the turn up, and goes to the reader:
+// counted as no word of a turn's end, end_turn was refused seven times for a
+// commanded companion and the fight stood still (play test 2026-12-19).
 // `turn` holds every word a player could end a turn with, the plain phrasings
 // above and the looser ones the reader still reads ("Weiter zum Goblin",
 // "Au suivant", "Listo, siguiente"). Words with none of them only declare
@@ -46,7 +50,7 @@ const WORDS: Partial<Record<string, TurnWords>> = {
     ],
     not: word("nicht|kein|keinen|nie|niemals"),
     condition: word("wenn|falls|sobald|bevor|ob|bis|ohne|sollte"),
-    turn: word("z(?:u|ü)g(?:e|es)?|runden?|fertig|vorbei|war['’]?s|war\\s+es|pass(?:e|en|t)?|ende|beend\\p{L}*|schluss|nichts\\s+(?:mehr|weiter)|weiter|dran|nächste\\p{L}*|durch|erledigt"),
+    turn: word("z(?:u|ü)g(?:e|es)?|runden?|fertig|vorbei|war['’]?s|war\\s+es|pass(?:e|en|t)?|ende|beend\\p{L}*|schluss|nichts\\s+(?:mehr|weiter)|weiter|dran|nächste\\p{L}*|durch|erledigt|wart\\p{L}*|abwart\\p{L}*|bleib\\p{L}*|nichts"),
   },
   french: {
     ends: [
@@ -60,7 +64,7 @@ const WORDS: Partial<Record<string, TurnWords>> = {
     ],
     not: new RegExp(`(?<![${L}])(?:ne|pas|jamais)(?![${L}])|(?<![${L}])n['’]`, "iu"),
     condition: new RegExp(`(?<![${L}])(?:si|quand|lorsque|dès\\s+que|avant\\s+de|avant\\s+que|sans|jusqu['’]à)(?![${L}])|(?<![${L}])s['’]il`, "iu"),
-    turn: word("tours?|fini\\p{L}*|finis|termin\\p{L}*|ach[eè]v\\p{L}*|clos|fin|tout|pass\\p{L}*|rien\\s+(?:d['’]autre|de\\s+plus)|suivant\\p{L}*|à\\s+toi|a\\s+toi|à\\s+vous|prochain\\p{L}*"),
+    turn: word("tours?|fini\\p{L}*|finis|termin\\p{L}*|ach[eè]v\\p{L}*|clos|fin|tout|pass\\p{L}*|rien\\s+(?:d['’]autre|de\\s+plus)|suivant\\p{L}*|à\\s+toi|a\\s+toi|à\\s+vous|prochain\\p{L}*|attend\\p{L}*|rest\\p{L}*|rien"),
   },
   spanish: {
     ends: [
@@ -74,14 +78,14 @@ const WORDS: Partial<Record<string, TurnWords>> = {
     ],
     not: word("no|nunca|jamás|jamas"),
     condition: word("si|cuando|antes\\s+de|antes\\s+que|sin|hasta|en\\s+cuanto|mientras"),
-    turn: word("turnos?|termin\\p{L}*|acab\\p{L}*|finaliz\\p{L}*|cierro|fin|todo|paso|pas[aoé]\\p{L}*|nada\\s+m[aá]s|siguiente|listo|lista|te\\s+toca|os\\s+toca|pr[oó]xim\\p{L}*"),
+    turn: word("turnos?|termin\\p{L}*|acab\\p{L}*|finaliz\\p{L}*|cierro|fin|todo|paso|pas[aoé]\\p{L}*|nada\\s+m[aá]s|siguiente|listo|lista|te\\s+toca|os\\s+toca|pr[oó]xim\\p{L}*|esper\\p{L}*|qued\\p{L}*|nada"),
   },
 };
 
 // A player may write English at any table ("then I end my turn" at a French
 // one): its words of a turn's end leave the line to the reader too, as
 // claims-logic.ts ENGLISH_TURN_WORDS.
-const ENGLISH_TURN = word("turn|done|finish(?:ed|es)?|over|pass(?:es|ing)?|end(?:s|ed|ing)?|nothing\\s+(?:else|more)|that['’]?s\\s+(?:it|all)|next");
+const ENGLISH_TURN = word("turn|done|finish(?:ed|es)?|over|pass(?:es|ing)?|end(?:s|ed|ing)?|nothing\\s+(?:else|more)|that['’]?s\\s+(?:it|all)|next|wait(?:s|ing)?|hold(?:s|ing)?|stays?|nothing");
 
 const SENTENCE_END = /[.!?\n]/g;
 const CLAUSE_MARK = /[,;:]/;
