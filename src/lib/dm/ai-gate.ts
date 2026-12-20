@@ -26,7 +26,7 @@ import { hiddenNow } from "@/lib/dm/board-hidden";
 import { getRoll, type StoredRoll } from "@/lib/db/rolls";
 import { awayRefusal, canCrossAway } from "@/lib/dm/fight-away-logic";
 import { sceneCallRefusal } from "@/lib/dm/party-split";
-import { lentGearHeld, spendUnasked } from "@/lib/dm/player-word";
+import { LOOK_GATED, lentGearHeld, lookedOnly, spendUnasked } from "@/lib/dm/player-word";
 import { isValidExpression } from "@/lib/dice";
 import { spellFactsFor, spellMechanicsFor } from "@/lib/content";
 import { contentName } from "@/lib/content/names";
@@ -122,6 +122,14 @@ export function gateAiCall(name: string, rawArguments: string, ctx: GateContext)
   const lent = lentGearHeld(ctx.campaign, name, args, ctx.sheetsById);
   if (lent) {
     return { result: lent };
+  }
+  // Words that only look or ask change nothing (player-word.ts lookedOnly).
+  if (LOOK_GATED.has(name)) {
+    const ref = String((typeof args.characterId === "string" ? args.characterId : args.token) ?? "");
+    const looked = ref ? lookedOnly(ctx.campaign.id, ctx.turn, resolveSheetRef(ref, [...ctx.sheetsById.values()], ctx.sheetsById) ?? null) : null;
+    if (looked) {
+      return { result: looked };
+    }
   }
   switch (name) {
     case "apply_damage":
