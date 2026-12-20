@@ -599,6 +599,8 @@ check("the Party list's companion label copied into the story goes, and the sent
   const story = "Ember [softly] says nothing. The companion is under your control (as ever).";
   assert.equal(withoutCompanionLabel(story), story, "a story's own brackets stay");
   assert.deepEqual(tableNarrationParts(["Rhazul Kaldrex [AI companion under your control] nickt."], [], "german"), ["Rhazul Kaldrex nickt."]);
+});
+
 // Play test 2026-12-20 (J#10): Qwen3.6-35B planned its reply in German, with
 // no tag around it, and the table read it as the story.
 check("the narrator planning its reply in the table's language goes; the story and anyone speaking of a player stay", () => {
