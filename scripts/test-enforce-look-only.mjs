@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { openWorld } from "./lib/enforce-world.mjs";
 import { suite } from "./lib/enforce-harness.mjs";
-import { aiEngine } from "./lib/enforce-narrator.mjs";
+import { aiEngine, fakeModel } from "./lib/enforce-narrator.mjs";
 
 const { test, finish } = suite("test-enforce-look-only");
 const { onlyLooks } = await import("../src/lib/dm/player-word-logic.ts");
@@ -74,6 +74,26 @@ await test("A deed, a request to do it, another word or the console change thing
   world.say("player", "I look at the hole.", brom);
   const byHand = await world.invoke("modify_gold", { characterId: brom.id, coins: "+2 gp", reason: "found" });
   assert.equal(byHand.ok, true, JSON.stringify(byHand));
+  world.close();
+});
+
+await test("At a German table the utility model's reading decides: looks true refuses, anything else changes as before.", async () => {
+  const model = await fakeModel();
+  const { world, ai, brom, refusal } = await table("german");
+  model.pointAt(world);
+  const rope = { characterId: brom.id, item: "Rope, hempen (50 feet)", action: "drop" };
+  world.say("dm", "Ein dunkles Loch klafft im Kellerboden.");
+  world.say("player", "Ich schaue mir das Loch an.", brom);
+  ai.fresh();
+  model.words([{ acts: false, holds: false, looks: true }]);
+  const looked = await ai.invoke("handle_item", rope);
+  assert.match(refusal(looked) ?? "", /only looked or asked/, JSON.stringify(looked));
+  world.say("dm", "Ein dunkles Loch klafft im Kellerboden.");
+  world.say("player", "Ich schaue mir das Loch an und lasse das Seil hinunter.", brom);
+  ai.fresh();
+  model.words([{ acts: true, holds: false, looks: false }]);
+  const deed = await ai.invoke("handle_item", rope);
+  assert.equal(refusal(deed), null, JSON.stringify(deed));
   world.close();
 });
 

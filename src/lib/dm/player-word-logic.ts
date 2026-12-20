@@ -43,7 +43,7 @@ export type WordLine = {
 // `declines`: they turn an action down, and `ends`: they end the turn, read
 // as englishDeclines and englishEndsTurn read English (absent from a reply
 // that left them out: then neither is said).
-export type WordReading = { acts: boolean; holds: boolean; declines?: boolean; ends?: boolean };
+export type WordReading = { acts: boolean; holds: boolean; declines?: boolean; ends?: boolean; looks?: boolean };
 
 export type PlayerWord = {
   // Any own line since the DM last spoke.
@@ -571,12 +571,12 @@ const LOOK_LINE =
 // see, and the GM describes it without using, giving, taking or moving
 // anything. A table in another language is read by the utility model's
 // reading (acts false), which player-word.ts passes in.
-export function onlyLooks(lines: readonly Pick<WordLine, "content" | "card">[], english: boolean, readActsFalse = false): boolean {
+export function onlyLooks(lines: readonly Pick<WordLine, "content" | "card">[], english: boolean, readLooks = false): boolean {
   if (!lines.length || lines.some((line) => line.card || ASKS_LEAVE_TO_USE.test(line.content))) {
     return false;
   }
   if (!english) {
-    return onlyAsked(lines, english) || readActsFalse;
+    return onlyAsked(lines, english) || readLooks;
   }
   return lines.every((line) => LOOK_LINE.test(line.content.trim()) || (onlyAsksOrListens(line.content, english) && !asksForCheck(line.content)));
 }

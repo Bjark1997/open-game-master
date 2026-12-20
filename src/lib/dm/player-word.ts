@@ -222,7 +222,7 @@ export function lookedOnly(campaignId: string, actor: Pick<DmTurn, "actor"> | nu
   const said = lines.map((line) => ({ content: line.content, card: line.intent?.card ?? null }));
   const text = lines.map((line) => line.content).join("\n\n");
   const reading = english || said.some((line) => line.card) ? null : keptWordReading(campaign, text);
-  if (!onlyLooks(said, english, reading?.acts === false)) {
+  if (!onlyLooks(said, english, reading?.looks === true)) {
     return null;
   }
   return { error: lookedOnlyRefusal(full.name), retry: true };
