@@ -558,6 +558,34 @@ export function onlyAskedAbout(lines: readonly Pick<WordLine, "content" | "card"
   return onlyAsked(lines, english) && !lines.some((line) => ASKS_LEAVE_TO_USE.test(line.content));
 }
 
+// A line that only looks: "I look at the hole.", "I examine the door closely."
+// The verbs name seeing alone: searching, checking or touching can find or
+// move something, so they are left out. Any "and"/"then"/comma after the look
+// that goes on to another verb makes it more than a look, so the line must
+// hold no more than the look and what it looks at.
+const LOOK_LINE =
+  /^(?:(?:ok|okay|so|now|then)[,\s]+)?(?:i|we)\s+(?:(?:also|just|carefully|closely|quickly|slowly|first)\s+)?(?:look|peer|peek|glance|gaze|stare|examine|inspect|study|observe|watch)(?:s|ed)?\b(?:(?!\b(?:and|then|before|after|while|so|but)\b|[,;])[^.!?\n])*[.!]?$/i;
+
+// Whether every line since the GM spoke only looks, asks or listens, with no
+// Hand card: "Ich schaue mir das Loch an" is seen from what the characters
+// see, and the GM describes it without using, giving, taking or moving
+// anything. A table in another language is read by the utility model's
+// reading (acts false), which player-word.ts passes in.
+export function onlyLooks(lines: readonly Pick<WordLine, "content" | "card">[], english: boolean, readActsFalse = false): boolean {
+  if (!lines.length || lines.some((line) => line.card || ASKS_LEAVE_TO_USE.test(line.content))) {
+    return false;
+  }
+  if (!english) {
+    return onlyAsked(lines, english) || readActsFalse;
+  }
+  return lines.every((line) => LOOK_LINE.test(line.content.trim()) || (onlyAsksOrListens(line.content, english) && !asksForCheck(line.content)));
+}
+
+// The answer to a state change sent for a line that only looks.
+export function lookedOnlyRefusal(name: string): string {
+  return `${name}'s player only looked or asked, and nothing in it has ${name} take, use, give, climb or move anything, so nothing was changed. Describe what ${name} sees from where they stand, then stop and let the player choose. Do not narrate ${name} doing more.`;
+}
+
 // The answer to a spend sent for a question.
 export function askedSpendRefusal(name: string): string {
   return `${name}'s player only asked a question, and nothing in it has ${name} use, drink or spend anything, so nothing was used. Answer the question from what ${name} knows (what it does, what it costs, when it comes back), then stop and let the player choose. Do not narrate ${name} using it.`;
