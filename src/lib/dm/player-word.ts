@@ -29,7 +29,7 @@ import type { CharacterSheet } from "@/lib/schemas/sheet";
 import type { ToolError } from "@/lib/dm/tool-errors";
 import type { Campaign } from "@/lib/db/campaigns";
 import { listEnemies } from "@/lib/db/encounters";
-import { lookedOnlyRefusal, onlyLooks, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, unaskedRefusal, type PlayerWord } from "@/lib/dm/player-word-logic";
+import { askedCloseRefusal, lookedOnlyRefusal, onlyLooks, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, unaskedRefusal, type PlayerWord } from "@/lib/dm/player-word-logic";
 import { keptWordReading, readWords } from "@/lib/dm/player-word-read";
 import { LEAD_NOTE_PREFIX } from "@/lib/campaign-types";
 import { englishEndsTurn } from "@/lib/dm/claims-logic";
@@ -228,6 +228,29 @@ export function lookedOnly(campaignId: string, actor: Pick<DmTurn, "actor"> | nu
   return { error: lookedOnlyRefusal(full.name), retry: true };
 }
 
+// A chapter close or an XP award answers a deed, never a question or a look:
+// refused while every line any player wrote since the GM last spoke only asks
+// or looks (and one was written). The same reading as lookedOnly, for the whole
+// table instead of one character; at another table's language the utility
+// model's kept reading (prepareWordFor) says whether it only looks. Out of a
+// fight only, never the lead's direction or a person at the console. Whether a
+// recorded reason backs a beat is the caller's to say (ai-gate.ts beatClosedUnasked).
+export function closeUnasked(campaignId: string, actor: Pick<DmTurn, "actor"> | null): ToolError | null {
+  if (actor?.actor !== "ai") {
+    return null;
+  }
+  const campaign = getCampaignById(campaignId);
+  const encounter = getActiveEncounter(campaignId);
+  if (!campaign || leadDirected(campaignId) || (encounter && encounter.kind !== "scene")) {
+    return null;
+  }
+  const lines = wordsSinceDm(campaignId);
+  const english = (campaign.gameSettings.tableLanguage ?? "english") === "english";
+  const said = lines.map((line) => ({ content: line.content, card: line.intent?.card ?? null }));
+  const reading = english || !said.length || said.some((line) => line.card) ? null : keptWordReading(campaign, lines.map((line) => line.content).join("\n\n"));
+  return onlyAsked(said, english) || onlyLooks(said, english, reading?.looks === true) ? { error: askedCloseRefusal(), retry: true } : null;
+}
+
 // The refusal of a deed's check (a climb, a leap, a sneak: player-word-logic.ts
 // deedCheck) that no one at the table chose, or null: every line any player
 // wrote since the DM last spoke only asks or listens, and a character the
@@ -345,7 +368,7 @@ export async function prepareWordFor(campaign: Campaign, actor: Pick<DmTurn, "ac
   }
   // A state change after words that may only look: read them once (kept by
   // text, so one read a turn), for lookedOnly.
-  if (name && LOOK_GATED.has(name) && !getActiveEncounter(campaign.id)?.orderReady) {
+  if (name && (LOOK_GATED.has(name) || name === "complete_beat" || name === "award_xp" || name === "party_award") && !getActiveEncounter(campaign.id)?.orderReady) {
     const lines = wordsSinceDm(campaign.id);
     if (lines.length && !lines.some((line) => line.intent?.card)) {
       await readWords(campaign, lines.map((line) => line.content).join("\n\n"));
