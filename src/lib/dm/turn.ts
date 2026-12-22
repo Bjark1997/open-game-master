@@ -136,7 +136,8 @@ import { fulfillAutoImage } from "@/lib/dm/images";
 import { imagesAvailable } from "@/lib/capabilities";
 import { imageProducerReady } from "@/lib/image-generate";
 import { enqueueNarrationAudio } from "@/lib/tts";
-import { fitsStoryWindow, requestDmMessage, type DmCallResult } from "@/lib/dm/model";
+import { fitsStoryWindow, requestDmMessage, storyRouteKey, type DmCallResult } from "@/lib/dm/model";
+import { calibrationFor } from "@/lib/dm/token-calibration";
 import { requestTokens, sharedPrefixTokens } from "@/lib/dm/request-fit";
 import { OOC_ANSWER_INSTRUCTION, OOC_UNANSWERED_PREFIX, isOocAnswer, oocAnswer, oocQuestionPending } from "@/lib/dm/ooc-question";
 import { leftOut, leftOutPrompt, type TurnLine } from "@/lib/dm/left-out-logic";
@@ -1196,7 +1197,7 @@ async function openTurn(
       // every budget silently fell back to the default rather than the
       // campaign's configured model. Less the tool definitions and the reply
       // reserve (promptWindowTokens), which the packer cannot see.
-      contextLimitTokens: promptWindowTokens(storyContextTokens(campaign.settings), toolTokens),
+      contextLimitTokens: promptWindowTokens(storyContextTokens(campaign.settings), toolTokens, calibrationFor(storyRouteKey(campaign.settings))),
       toolTokens,
       windowTokens: storyContextTokens(campaign.settings),
       variantRulesBlock: retrieval.variantRulesBlock,
