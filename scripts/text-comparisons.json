@@ -39,6 +39,7 @@
     "lib/roll-parts.ts": [7,"the one reader: a roll that has no parts is read by the sentence the engine wrote for it"]
   },
   "sites": {
+    "lib/dm/narration-tidy-logic.ts#str-list": [["key", 1, "FOREIGN_SCRIPTS: the Unicode script names (Han, Kana, Hangul, Arabic, ...) a letter is read by, identifiers of the standard and no word of any language"]],
     "lib/srd/target-dice-logic.ts#re-word": [["table-language",2,"meaning reader: a spell's description (content-pack rows, and homebrew spells' free text) read for the die it rolls at a creature missing hit points"],["english-source",8,"the spell books' own phrasing of the hit points a die changes at, the creatures that take more dice and the plane they are from (content-pack spell text), read for the dice a spell rolls at its target"]],
     "lib/srd/target-dice-logic.ts#[a-z]": [["english-source",2,"the spell books' own phrasing of the hit points a die changes at, the creatures that take more dice and the plane they are from (content-pack spell text), read for the dice a spell rolls at its target"]],
     "lib/srd/target-dice-logic.ts#RegExp i": [["english-source",1,"the spell books' own phrasing of the hit points a die changes at, the creatures that take more dice and the plane they are from (content-pack spell text), read for the dice a spell rolls at its target"]],
