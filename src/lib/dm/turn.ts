@@ -2377,6 +2377,21 @@ function keepsToolsThroughFightStart(encounter: Encounter, sheets: readonly Char
   return up?.kind === "pc" && !sheets.find((sheet) => sheet.id === up.characterId)?.isCompanion;
 }
 
+// A fight that ends inside the turn, by end_encounter or any other path (the
+// last foe down, fled or yielded), leaves no active fight while the calls so
+// far were sent the fight's list. Swapping to the out-of-fight list there
+// throws away the whole cached prompt (the tools ride in its first message,
+// ~57K tokens and ~75 s on a 64K local Qwen), and the turn is about to end:
+// the model narrates the ending, at most with a grant_item, an XP award or a
+// record_event, which both lists offer. The list changes once instead, at the
+// next turn's start, where the warm-up (turn-warmup.ts) sends it ahead. What
+// only the out-of-fight list offers (roll_treasure, set_quest, travel, a
+// rest, start_encounter) is not lost: a call by name still runs, because the
+// turn's runnable filter reads the whole catalogue (offersTool).
+function keepsToolsThroughFightEnd(sentNoFight: boolean, inEncounter: boolean): boolean {
+  return !sentNoFight && !inEncounter;
+}
+
 function compactToolsThatFit(
   campaign: Campaign,
   turn: DmTurn,
@@ -2773,15 +2788,18 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // the prompt's first message, and a narrator that keeps the prompt's
     // start reads the whole prompt again when it changes (33K to 42K tokens,
     // 80 to 125 seconds each on a BC-250, 2026-11-14): so only a fight
-    // starting or ending in the turn builds it anew, and a fight's start
-    // not even then when keepsToolsThroughFightStart covers it.
+    // starting in the turn builds it anew, and not even then when
+    // keepsToolsThroughFightStart covers it; one ending in the turn keeps it
+    // (keepsToolsThroughFightEnd).
     const encounterNow = getActiveEncounter(campaignId);
     const inEncounter = Boolean(encounterNow);
     const sentBefore = sentTools;
     const keptTools: unknown[] | null =
       !compact &&
       sentBefore &&
-      (sentBefore.noFight === !inEncounter || (sentBefore.noFight && encounterNow && keepsToolsThroughFightStart(encounterNow, sheets)))
+      (sentBefore.noFight === !inEncounter ||
+        (sentBefore.noFight && encounterNow && keepsToolsThroughFightStart(encounterNow, sheets)) ||
+        keepsToolsThroughFightEnd(sentBefore.noFight, inEncounter))
         ? sentBefore.tools
         : null;
     const fitted: { tools: unknown[]; fits: boolean } = keptTools
