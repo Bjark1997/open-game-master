@@ -1230,6 +1230,9 @@ async function openTurn(
       // The state keeps its place before the transcript, as its own message
       // (src/lib/dm/prompt.ts stateAfterRules).
       stateAfterRules: campaign.settings.textProvider !== "harness",
+      // As two messages where the server keeps what it read, so a turn that
+      // only added a line reads the second alone (prompt.ts momentApart).
+      momentApart: narratorKeepsPromptStart(campaign.settings),
       currentLocation: currentLocation
         ? {
             name: currentLocation.name,

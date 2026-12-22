@@ -310,6 +310,16 @@ export type DmGameState = {
   // tokens and 140 seconds on a BC-250, where now the tools and rules are
   // reused. An agent program's rendering splits the prompt itself.
   stateAfterRules?: boolean;
+  // With stateAfterRules, for a narrator whose server keeps the prompt it
+  // read (a local llama-server): the state as two messages, both before the
+  // transcript. The first holds what only an event changes (the premise, the
+  // canon, the sheets) and stays byte for byte the same while the table just
+  // talks; the second opens on THIS_MOMENT_HEADING and holds the rest. As
+  // one message, a new line of chat re-ranked the NPCs or brought up other
+  // lore and the whole state was read again with the transcript, thousands
+  // of tokens a turn. What the newest lines pick or a fight's every blow
+  // changes moves to the second message (buildGameStateBlock `turning`).
+  momentApart?: boolean;
   currentLocation?: {
     name: string;
     layoutDescription: string;
@@ -1090,6 +1100,10 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
     `Campaign: ${campaign.title} | Difficulty: ${campaign.difficulty}${campaign.theme ? ` | Setting: ${campaign.theme}` : ""}`,
   ];
   const moment: string[] = [];
+  // Sections that stand with the rest in one message, and go with the moment
+  // when that is a message of its own (DmGameState momentApart): the newest
+  // lines choose what they say, so they would change the message before it.
+  const turning = state.momentApart ? moment : sections;
   // Whose dice wait for their player, and how (held-dice-logic.ts): a
   // player's own choice, flipped at any moment from the Dice menu, so it
   // rides here and never in the cached rules (issue 1239). First in the
@@ -1155,9 +1169,12 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
         .slice(0, 12),
       enemies: (state.encounter?.enemies ?? []).map((enemy) => enemy.name).slice(0, 12),
       recent: state.recentPlayerLine ?? "",
-    });
+    }, { pickedApart: state.momentApart });
     state.arcTrace = arc.trace;
     sections.push(arc.text);
+    if (arc.picked) {
+      moment.push(arc.picked);
+    }
     if (campaign.gameSettings.worldSimulation) {
       const worldArcs = renderWorldArcsForPrompt(campaign.storyArc.worldArcs);
       if (worldArcs) {
@@ -1446,7 +1463,13 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
   const settledQuests = renderSettledQuestsForPrompt(quests, playerText);
   state.questsBlock = [questBlock, settledQuests].filter(Boolean).join("\n\n");
   if (state.questsBlock) {
-    sections.push(state.questsBlock);
+    if (questBlock) {
+      sections.push(questBlock);
+    }
+    // Which finished quests are named follows the player's newest words.
+    if (settledQuests) {
+      turning.push(settledQuests);
+    }
   } else if (!quests.length && campaign.questLog.length && !campaign.storyArc) {
     // The one-line log on the campaign row, for a campaign from before the
     // quest log. Once there is a quest log it is the record: the row's copy
@@ -1511,9 +1534,17 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
       text: [campaign.scene ?? "", state.npcMomentText ?? ""].join("\n"),
     });
     const left = ranked.length - NPC_PROMPT_MAX;
-    sections.push(
-      `Tracked NPCs (attitude is server-authoritative; it drives social_check DCs and persists across sessions, so narrate each NPC true to how they currently feel):\n${ranked
-        .slice(0, NPC_PROMPT_MAX)
+    let shown = ranked.slice(0, NPC_PROMPT_MAX);
+    if (state.momentApart) {
+      // The newest lines still choose who is listed, but not the order they
+      // stand in: with everyone listed, naming the innkeeper would only move
+      // her line, and the whole message would be read again for it (the same
+      // trouble the arc's planned events had, arc-logic.ts).
+      const chosen = new Set(shown);
+      shown = rankNpcsForPrompt(state.npcs, { location: state.currentLocation?.name ?? "", text: "" }).filter((npc) => chosen.has(npc));
+    }
+    (left > 0 ? turning : sections).push(
+      `Tracked NPCs (attitude is server-authoritative; it drives social_check DCs and persists across sessions, so narrate each NPC true to how they currently feel):\n${shown
         .map(
           (npc) =>
             `- ${npc.name}: ${npc.attitude}${npc.state ? `, ${npc.state}` : ""}${npc.location ? `, at ${npc.location}` : ""}${npc.identity ? `, ${npc.identity}` : ""}${npc.trait ? ` (${npc.trait.slice(0, 120)})` : ""}${npc.aliases?.length ? ` [also called: ${npc.aliases.slice(0, 4).join(", ")}]` : ""}${npc.witnessNote ? ` | ${npc.witnessNote}` : ""}${npc.agency ? ` | ${npc.agency}` : ""}${npc.statBlock ? ` | fights as ${npc.statBlock.startsWith("homebrew:") ? "the GM's own stat block" : npc.statBlock.replace(/-/g, " ")} (start_encounter or add_enemies with monster set to their name)` : ""}${npc.world ? ` | ${npc.world}` : ""}`,
@@ -1597,7 +1628,8 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
         .join("\n")}`,
     );
   }
-  sections.push(
+  // In a fight every blow, slot and condition rewrites a sheet.
+  (state.encounter ? turning : sections).push(
     `Party:\n${sheets
       .map((sheet) => {
         const base = describeSheet(
@@ -2417,7 +2449,16 @@ export function buildDmMessages(
     table = [dmSystem.slice(turnAt), whisperRules, gameStateBlock].filter(Boolean).join("\n\n");
   }
   let moment = "";
-  if (state.momentAfterHistory) {
+  const apart = Boolean(table && state.momentApart);
+  if (apart) {
+    // The cover's countdown and the private-message rules come and go with
+    // the turn too, so they follow the moment instead of leading the state.
+    // The moment's heading stays first: engine-boundary.ts unrolledFigure
+    // knows the message by it.
+    const split = splitAtMoment(gameStateBlock);
+    table = [THIS_TURN_HEADING, split.standing].join("\n\n");
+    moment = [split.moment, dmSystem.slice(turnAt + THIS_TURN_HEADING.length).trim(), whisperRules].filter(Boolean).join("\n\n");
+  } else if (state.momentAfterHistory) {
     const split = splitAtMoment(table || rules);
     if (table) table = split.standing;
     else rules = split.standing;
@@ -2430,17 +2471,21 @@ export function buildDmMessages(
   // out-of-character answer is no passage of the story.
   const saidAgain = repeatedSpeech(history.filter(isNarration).map((message) => message.content));
   const variety = [sameClosing ? closingVarietyNote(sameClosing) : "", saidAgain ? speechVarietyNote(saidAgain) : ""].filter(Boolean).join("\n\n");
-  const historyStart = 1 + (fight ? 1 : 0) + (table ? 1 : 0) + (gapNote ? 1 : 0);
+  // The moment's message, before the transcript or, asked for, after it.
+  const momentBefore = apart && !state.momentAfterHistory ? moment : "";
+  const momentAfter = momentBefore ? "" : moment;
+  const historyStart = 1 + (fight ? 1 : 0) + (table ? 1 : 0) + (momentBefore ? 1 : 0) + (gapNote ? 1 : 0);
   const messages: ChatMessage[] = [
     { role: "system", content: rules },
     ...(fight ? [{ role: "user" as const, content: fight }] : []),
     ...(table ? [{ role: "user" as const, content: table }] : []),
+    ...(momentBefore ? [{ role: "user" as const, content: momentBefore }] : []),
     ...(gapNote ? [{ role: "user" as const, content: gapNote }] : []),
     ...historyMessages,
     // The state, then the instruction to take the turn, so the newest player
     // line is still what the model resolves (src/lib/prompt-boundary.ts).
-    ...(moment
-      ? [{ role: "user" as const, content: [moment, variety, capability, MOMENT_INSTRUCTION].filter(Boolean).join("\n\n") }]
+    ...(momentAfter
+      ? [{ role: "user" as const, content: [momentAfter, variety, capability, MOMENT_INSTRUCTION].filter(Boolean).join("\n\n") }]
       : variety || capability
         ? [{ role: "user" as const, content: [variety, capability].filter(Boolean).join("\n\n") }]
         : []),

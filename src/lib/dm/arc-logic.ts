@@ -2850,6 +2850,8 @@ const EVENT_LABELS: Record<ArcEventKind, string> = {
   setpiece: "set piece",
 };
 
+export const ARC_PICKED_HEADING = "GM story arc, its planned events (secret; never reveal or quote them):";
+
 // Bounded GAME STATE render. The header carries the steering instruction:
 // aim scenes at the [NOW] beat, improvise the path, never dump the plot.
 export function renderArcForPrompt(arc: StoryArc, cues?: SceneCues): string {
@@ -2860,7 +2862,18 @@ export function renderArcForPrompt(arc: StoryArc, cues?: SceneCues): string {
 // planned events were shown or held back and why, and how many beats the
 // window around [NOW] carried. `cues` is the scene as the prompt knows it;
 // without them events order by act hint alone, as the refresh passes do.
-export function renderArcPrompt(arc: StoryArc, cues?: SceneCues): { text: string; trace: ArcTrace } {
+//
+// `pickedApart`: while more events are planned than fit, which ones are shown
+// follows the newest lines, so the list comes back as `picked` for the part
+// of the prompt that is read afresh every turn (prompt.ts momentApart), and
+// the arc's own text stays the same from turn to turn. The list then opens on
+// a line that says it is the GM's secret, which the arc's heading said for it.
+export function renderArcPrompt(
+  arc: StoryArc,
+  cues?: SceneCues,
+  options: { pickedApart?: boolean } = {},
+): { text: string; picked: string; trace: ArcTrace } {
+  let picked = "";
   const trace: ArcTrace = { events: [], beats: { shown: 0, total: arc.beats.length }, chars: 0, budgetChars: 0 };
   const lines = [
     "GM story arc (secret; steer scenes toward the [NOW] beat while improvising freely on the way there; never reveal, quote, or rush it). The plan follows the table, never the reverse: once play has settled, killed or left behind what a beat, event or act ahead is about, never steer back to it or stage it again; play on from what is true now, and the plan is rewritten at the chapter break. The final boss and the bosses of later acts are out of reach until their acts (the party finds their agents, traces and traps); one the party ends early all the same stays ended. When your narration actually accomplishes the [NOW] beat, call complete_beat in that same reply. A beat listed with waypoints cannot complete until every one is ticked, but they are a checklist, not a schedule: play reaches each in its own time. The server ticks them from your move_party, update_location, set_npc, npc_reaction, social_check, grant_item, purchase, tick_objective and end_encounter calls when the party reaches a place, meets a person, gains a thing, finishes an objective or wins a fight; pass the step's number as `waypoint` on that call, whatever you call the place, person or thing:",
@@ -3031,6 +3044,7 @@ export function renderArcPrompt(arc: StoryArc, cues?: SceneCues): { text: string
 
   const pending = arc.events.filter((event) => event.status === "pending");
   if (pending.length) {
+    const eventsAt = lines.length;
     lines.push(
       "Planned events (opportunities, NOT a schedule; fire one only when the fiction naturally reaches its trigger, and if the table went elsewhere, hold it, adapt it, or let it go, never bend a scene to force one):",
     );
@@ -3071,6 +3085,9 @@ export function renderArcPrompt(arc: StoryArc, cues?: SceneCues): { text: string
         `   (${held.length ? `${held.length} more planned and held back for room: ${held.map((pick) => pick.id).join(", ")}. ` : ""}An event's full card, when it came from the storyboard: read_card with its id.)`,
       );
     }
+    if (options.pickedApart && held.length) {
+      picked = [ARC_PICKED_HEADING, ...lines.splice(eventsAt)].join("\n");
+    }
   }
 
   const open = renderedOpenSubArcs(arc);
@@ -3092,6 +3109,6 @@ export function renderArcPrompt(arc: StoryArc, cues?: SceneCues): { text: string
         .join("; ")}`,
     );
   }
-  return { text: lines.join("\n"), trace };
+  return { text: lines.join("\n"), picked, trace };
 }
 
