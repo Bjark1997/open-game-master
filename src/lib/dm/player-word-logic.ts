@@ -600,6 +600,20 @@ export function askedCloseRefusal(): string {
   return "The players only asked or looked since the GM last spoke, and nothing in it is a deed, so no beat was completed and no experience was awarded. Answer the question or describe what they see, then stop and let the players choose. A beat closes, and XP is paid, when the story actually reaches it.";
 }
 
+// The answer to a purchase sent for words that only ask, look or haggle (play
+// tests K6 and K7: "Gebt Ihr mir das Seil für die Hälfte?" was answered with
+// the rope bought at the full price). An offer or a question about the price
+// is not a buy line: the shopkeeper answers it, and the player then says
+// whether they take it.
+export function askedBuyRefusal(): string {
+  return "The players only asked, looked or proposed a price since the GM last spoke, and no line says they buy, so nothing was bought and no coin was paid. Answer the offer or the question in character (accept, refuse or counter the price), then stop and wait for the player to say they take it. Do not narrate the purchase.";
+}
+
+// The answer to a second purchase of one thing for one buy line.
+export function boughtAlreadyRefusal(name: string, item: string): string {
+  return `${name} already bought ${item} for the words the players wrote since the GM last spoke, and no new line asks for another, so nothing more was bought and no more coin was paid. Go on with the story from there, and wait for the player to say they buy more.`;
+}
+
 // A line that is only the character's speech: everything in it stands between
 // quotation marks, in any language, or at an English table the rest only says
 // who speaks. The Say box sends its line this way (speech.ts spokenLine).
