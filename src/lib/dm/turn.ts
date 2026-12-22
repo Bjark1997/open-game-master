@@ -212,8 +212,8 @@ import { resumeBackstop } from "@/lib/dm/backstop-resume";
 import { deedRefusal } from "@/lib/dm/deed-guard";
 import { playsWhole } from "@/lib/dm/legendary-play";
 import { awayCall, beatClosedUnasked, gateAiCall, healListRolledByServer } from "@/lib/dm/ai-gate";
-import { awaitingPlayerState, characterHeld, playerEndsTurnInWords, prepareWordFor } from "@/lib/dm/player-word";
-import { declaredTurnPrompt } from "@/lib/dm/turn-end-words-logic";
+import { awaitingPlayerState, characterHeld, declaredAttackWords, playerEndsTurnInWords, prepareWordFor } from "@/lib/dm/player-word";
+import { declaredAttackPrompt, declaredTurnPrompt } from "@/lib/dm/turn-end-words-logic";
 import { hitIdOf, openHits } from "@/lib/dm/last-hit";
 import { aiPlaysSheet, commanderOf } from "@/lib/dm/companion-command";
 import { enemiesDue, enemiesOwedTurn, personRunsTable } from "@/lib/dm/enemies-due";
@@ -239,7 +239,7 @@ import { cardMoment } from "@/lib/dm/intent-check";
 import type { SpellMech } from "@/lib/srd/spell-mech-types";
 import { handleCompleteBeat } from "@/lib/dm/arc";
 import { markActiveBeat, settleEarlyTicks, tickWaypointsFromCalls } from "@/lib/dm/waypoint-tick";
-import { enforceEngineBoundary } from "@/lib/dm/narration-guard";
+import { enforceEngineBoundary, rewriteFits } from "@/lib/dm/narration-guard";
 import { fightNoteAnswered, noteUnstartedFight, settleFightTold, type FightCall } from "@/lib/dm/fight-told";
 import { spellAreaShape } from "@/lib/dm/aoe-shape";
 import { mostlyEnglishNarration, refusesVoluntaryItemHandoff, separateQuestLogTail, textKey } from "@/lib/language/text-logic";
@@ -2752,6 +2752,9 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
   // One shot at a fight turn the player declared and ended in words that
   // the reply told with no call (declaredTurnPrompt).
   let declaredNudged = false;
+  // One shot at a reply that only told an attack the player's words declared
+  // with no fight running (declaredAttackPrompt).
+  let startNudged = false;
   // One shot at a reply that wrote the story arc's bookkeeping instead of
   // making the calls it stands for (arcBookkeepingPrompt, issue 941).
   let arcNudged = false;
@@ -3668,6 +3671,22 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
         turn.conversation.push({ role: "user", content: declaredTurnPrompt(declarer.name) });
         saveDmTurn(turn);
         continue;
+      }
+      // A player's words declared an attack with no fight running and the
+      // reply told it with no call (play test 2026-12-22, K4#20): nothing
+      // started the encounter, so nothing resolved. Sent back once, while a
+      // call is left and the turn is young enough for another reply
+      // (rewriteFits); a turn that already called anything has acted.
+      if (!finalCall && toolsLeft && !startNudged && !inEncounter && !toolCalls.length && keptProse() && !turn.conversation.some((entry) => entry.role === "tool") && rewriteFits(turn.createdAt)) {
+        startNudged = true;
+        const declared = await declaredAttackWords(campaign).catch(() => null);
+        if (declared && !getActiveEncounter(campaignId)) {
+          holdBack();
+          turn.conversation.push({ role: "assistant", content: visibleText || "", ...carried });
+          turn.conversation.push({ role: "user", content: declaredAttackPrompt(declared) });
+          saveDmTurn(turn);
+          continue;
+        }
       }
       // A reply that ticked a waypoint or closed the beat in words ("[waypoint=3]",
       // "The [NOW] beat is complete.") made none of the calls those stand

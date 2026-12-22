@@ -29,7 +29,7 @@ import type { CharacterSheet } from "@/lib/schemas/sheet";
 import type { ToolError } from "@/lib/dm/tool-errors";
 import type { Campaign } from "@/lib/db/campaigns";
 import { listEnemies } from "@/lib/db/encounters";
-import { askedCloseRefusal, lookedOnlyRefusal, onlyLooks, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, unaskedRefusal, type PlayerWord } from "@/lib/dm/player-word-logic";
+import { englishAttacks, askedCloseRefusal, lookedOnlyRefusal, onlyLooks, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, unaskedRefusal, type PlayerWord } from "@/lib/dm/player-word-logic";
 import { keptWordReading, readWords } from "@/lib/dm/player-word-read";
 import { LEAD_NOTE_PREFIX } from "@/lib/campaign-types";
 import { englishEndsTurn } from "@/lib/dm/claims-logic";
@@ -400,6 +400,27 @@ export async function prepareWordFor(campaign: Campaign, actor: Pick<DmTurn, "ac
   if (text.trim()) {
     await readWords(campaign, text);
   }
+}
+
+// The words of a player's line since the DM last spoke that declare an attack
+// on someone, or null: "Ich laufe zum Goblin, greife ihn an". English is read
+// here; any other table language by the utility model's reading of the same
+// words (player-word-read.ts, one read kept per text). A line that only
+// asks, only speaks in character, or turns the attack down declares none, and
+// neither does a Hand card (a structured action with its own way in).
+export async function declaredAttackWords(campaign: Campaign): Promise<string | null> {
+  const lines = wordsSinceDm(campaign.id);
+  const english = (campaign.gameSettings.tableLanguage ?? "english") === "english";
+  const said = lines.map((line) => ({ content: line.content, card: line.intent?.card ?? null }));
+  if (!lines.length || leadDirected(campaign.id) || said.some((line) => line.card) || onlySpoke(said, english)) {
+    return null;
+  }
+  const text = lines.map((line) => line.content).join("\n\n");
+  if (english) {
+    return englishAttacks(text) ? text : null;
+  }
+  const reading = await readWords(campaign, text);
+  return reading?.attacks === true && !reading.declines ? text : null;
 }
 
 // When the character's player first spoke since the DM last did, or null.
