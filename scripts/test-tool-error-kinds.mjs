@@ -154,7 +154,7 @@ await test("an unknown tool is a retry, and the turn's cap on mutations is a lim
   const awards = Array.from({ length: MUTATION_CAP_PER_TURN + 1 }, () => call("award_xp", { characterIds: [kara.id], amount: 1, reason: "the test asks" }));
   const ghost = call("summon_dragon", {});
   model.script([reply({ calls: [ghost, ...awards] }), reply({ text: "The moment passes." })]);
-  world.say("player", "We look around.", kara);
+  world.say("player", "We carry the chest out and divide the spoils.", kara);
   await startDmTurn(world.campaignId);
   const results = new Map(model.requests.flatMap((request) => model.results(request)).map(({ id, result }) => [id, result]));
   expect(results.get(ghost.id), "retry", /no action called "summon_dragon"/);
