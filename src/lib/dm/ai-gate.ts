@@ -26,7 +26,7 @@ import { hiddenNow } from "@/lib/dm/board-hidden";
 import { getRoll, type StoredRoll } from "@/lib/db/rolls";
 import { awayRefusal, canCrossAway } from "@/lib/dm/fight-away-logic";
 import { sceneCallRefusal } from "@/lib/dm/party-split";
-import { LOOK_GATED, lentGearHeld, lookedOnly, spendUnasked } from "@/lib/dm/player-word";
+import { LOOK_GATED, closeUnasked, lentGearHeld, lookedOnly, spendUnasked } from "@/lib/dm/player-word";
 import { isValidExpression } from "@/lib/dice";
 import { spellFactsFor, spellMechanicsFor } from "@/lib/content";
 import { slotRedirect } from "@/lib/dm/cast-redirect";
@@ -34,6 +34,7 @@ import { castSpell } from "@/lib/dm/cast-guard";
 import { spellHeldProblem } from "@/lib/dm/cast-rules";
 import { resolveSheetRef } from "@/lib/dm/rolls";
 import { healElsewhere, healSourceNamed } from "@/lib/dm/sheet-name-logic";
+import { activeBeatNumber } from "@/lib/dm/arc-logic";
 import { spellAuthorsFor } from "@/lib/dm/spell-authors";
 import { sourceDamage, wordedCard } from "@/lib/dm/roll-card";
 import { harmSource, UNNAMED_HARM } from "@/lib/roll-sources";
@@ -193,8 +194,17 @@ export function gateAiCall(name: string, rawArguments: string, ctx: GateContext)
     // A won fight's experience is the server's (fightXpTwice below).
     case "award_xp":
     case "party_award": {
+      // Experience answers a deed, not a question or a look (player-word.ts closeUnasked).
+      const asked = closeUnasked(ctx.campaign.id, ctx.turn);
+      if (asked) {
+        return { result: asked };
+      }
       const twice = fightXpTwice(ctx, args);
       return twice ? { result: twice } : { args: rawArguments };
+    }
+    case "complete_beat": {
+      const asked = beatClosedUnasked(ctx.campaign, ctx.turn, args);
+      return asked ? { result: asked } : { args: rawArguments };
     }
     // Coin a purse does not hold is not paid (coinShort below).
     case "modify_gold": {
@@ -212,6 +222,22 @@ export function gateAiCall(name: string, rawArguments: string, ctx: GateContext)
     default:
       return { args: rawArguments };
   }
+}
+
+// A beat closed for words that only ask or look, or null. A beat with
+// waypoints has its recorded reason (the checklist gate in arc.ts
+// handleCompleteBeat holds the rest), so only a beat with none, closed on
+// nothing but the model's word, is held to the players' words. Also run by
+// the turn's own beat loop (turn.ts), which does not pass through the gate.
+export function beatClosedUnasked(campaign: Pick<Campaign, "id" | "storyArc">, turn: Pick<DmTurn, "actor"> | null, args: Record<string, unknown>): ToolError | null {
+  const arc = campaign.storyArc;
+  if (!arc) {
+    return null;
+  }
+  const requested = Number(args.beat);
+  const number = Number.isInteger(requested) && requested >= 1 ? requested : activeBeatNumber(arc);
+  const target = number === null ? null : arc.beats[number - 1];
+  return target?.waypoints?.length ? null : closeUnasked(campaign.id, turn);
 }
 
 // What a heal's words name among the party's own (sheet-name-logic.ts): a

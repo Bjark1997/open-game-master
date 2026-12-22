@@ -211,7 +211,7 @@ import { backstopTurn, backstopWaiting } from "@/lib/dm/backstop-calls";
 import { resumeBackstop } from "@/lib/dm/backstop-resume";
 import { deedRefusal } from "@/lib/dm/deed-guard";
 import { playsWhole } from "@/lib/dm/legendary-play";
-import { awayCall, gateAiCall, healListRolledByServer } from "@/lib/dm/ai-gate";
+import { awayCall, beatClosedUnasked, gateAiCall, healListRolledByServer } from "@/lib/dm/ai-gate";
 import { awaitingPlayerState, characterHeld, playerEndsTurnInWords, prepareWordFor } from "@/lib/dm/player-word";
 import { declaredTurnPrompt } from "@/lib/dm/turn-end-words-logic";
 import { hitIdOf, openHits } from "@/lib/dm/last-hit";
@@ -3323,6 +3323,14 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     const beatResults = new Map<string, Record<string, unknown>>();
     for (const beatCall of beatCalls) {
       if (heldAfterRoll.has(beatCall)) {
+        continue;
+      }
+      // Words that only asked or looked close no beat (ai-gate.ts beatClosedUnasked).
+      await prepareWordFor(campaign, turn, beatCall.rawArguments, "complete_beat");
+      const beatAsked = beatClosedUnasked(campaign, turn, argsObject(beatCall.rawArguments));
+      if (beatAsked) {
+        refused.add(beatCall);
+        beatResults.set(beatCall.id ?? "complete_beat", beatAsked);
         continue;
       }
       const outcome = handleCompleteBeat(campaignId, beatCall.rawArguments, beatCompleted);

@@ -591,6 +591,13 @@ export function askedSpendRefusal(name: string): string {
   return `${name}'s player only asked a question, and nothing in it has ${name} use, drink or spend anything, so nothing was used. Answer the question from what ${name} knows (what it does, what it costs, when it comes back), then stop and let the player choose. Do not narrate ${name} using it.`;
 }
 
+// The answer to a chapter close or an XP award sent for words that only ask
+// or look (play test r27: "Was kostet das Seil?" closed the chapter and paid
+// 30 XP each). Experience and a closed beat answer something that was done.
+export function askedCloseRefusal(): string {
+  return "The players only asked or looked since the GM last spoke, and nothing in it is a deed, so no beat was completed and no experience was awarded. Answer the question or describe what they see, then stop and let the players choose. A beat closes, and XP is paid, when the story actually reaches it.";
+}
+
 // A line that is only the character's speech: everything in it stands between
 // quotation marks, in any language, or at an English table the rest only says
 // who speaks. The Say box sends its line this way (speech.ts spokenLine).
