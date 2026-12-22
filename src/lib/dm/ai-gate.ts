@@ -26,7 +26,7 @@ import { hiddenNow } from "@/lib/dm/board-hidden";
 import { getRoll, type StoredRoll } from "@/lib/db/rolls";
 import { awayRefusal, canCrossAway } from "@/lib/dm/fight-away-logic";
 import { sceneCallRefusal } from "@/lib/dm/party-split";
-import { LOOK_GATED, closeUnasked, lentGearHeld, lookedOnly, spendUnasked } from "@/lib/dm/player-word";
+import { LOOK_GATED, boughtAlready, buyUnasked, closeUnasked, lentGearHeld, lookedOnly, spendUnasked } from "@/lib/dm/player-word";
 import { isValidExpression } from "@/lib/dice";
 import { spellFactsFor, spellMechanicsFor } from "@/lib/content";
 import { slotRedirect } from "@/lib/dm/cast-redirect";
@@ -170,8 +170,22 @@ export function gateAiCall(name: string, rawArguments: string, ctx: GateContext)
     case "grant_item":
     case "reveal_item":
       return itemFacts(ctx, name, args, rawArguments);
-    case "purchase":
-      return args.action === "buy" ? itemFacts(ctx, name, args, rawArguments) : { args: rawArguments };
+    // A purchase answers a line that says the player buys: not a question,
+    // a look or a haggle, and not a second time for one line
+    // (player-word.ts buyUnasked, boughtAlready).
+    case "purchase": {
+      if (args.action !== "buy") {
+        return { args: rawArguments };
+      }
+      const asked = buyUnasked(ctx.campaign.id, ctx.turn);
+      if (asked) {
+        return { result: asked };
+      }
+      const sheet = ctx.sheetsById.get(String(args.characterId ?? ""));
+      const items = [args.item, ...(Array.isArray(args.items) ? args.items.map((entry: unknown) => (entry as { item?: unknown } | null)?.item) : [])].filter((item): item is string => typeof item === "string" && item.trim() !== "");
+      const twice = sheet ? boughtAlready(ctx.campaign.id, ctx.turn, sheet, items) : null;
+      return twice ? { result: twice } : itemFacts(ctx, name, args, rawArguments);
+    }
     // What an enemy lets fall reaches a sheet when it is picked up.
     case "handle_item":
       return args.enemyId && args.action === "drop" && !enemyHoldsItem(ctx.campaign.id, String(args.enemyId), String(args.item ?? ""))
