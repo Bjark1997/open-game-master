@@ -481,6 +481,75 @@ export function compactTool<T extends ToolDefLike>(tool: T): T {
   };
 }
 
+// DM_COMPACT_TOOLS=1: every tool list (out of a fight, in a fight, steady)
+// with each description cut to its first sentence, as compactTool does, but
+// with every tool and field kept (no COMPACT_OMITS), and with the few
+// descriptions whose later sentences carry a rule the server relies on left
+// whole. Names, kinds, enums and required are untouched. Off by default: the
+// lists are then exactly as written.
+export function compactToolsEnabled(): boolean {
+  return process.env.DM_COMPACT_TOOLS === "1";
+}
+
+// Descriptions left whole: "" is the tool's own, any other entry a field name
+// (at any depth) of that tool.
+const KEEP_WHOLE: Record<string, readonly string[]> = {
+  // advantage's "only with advantageSource 'other'", feature's list of names,
+  // approach's rule of when it counts, level, the maneuvers the server reads.
+  pc_attack: ["weapon", "approach", "advantage", "feature", "maneuver", "level", "rapidStrike", "strokeOfLuck", "endTurn"],
+  request_roll: ["characterId", "difficulty", "expression", "advantage", "targetEnemyId", "against", "tool", "againstEnemyId"],
+  start_encounter: ["", "absent", "building", "from"],
+  grant_item: ["", "srdName", "tags", "worth", "spell", "unidentified"],
+  use_resource: ["resource", "variant", "amount"],
+};
+
+// pc_attack's tool description is its longest; this keeps the rules the
+// server checks (every attack goes through it; off turn only a readied
+// attack or Giant Killer) in a third of the words.
+const SHORT_DESCRIPTIONS: Record<string, string> = {
+  pc_attack:
+    "Resolve every attack a character's player declared, in one call: one entry in attacks per attack, in the order declared (each Extra Attack swing, Action Surge attack, Flurry strike, Eldritch Blast beam, Scorching Ray ray). The server rolls each against the target's real AC and applies damage; call it for EVERY weapon attack and attack-roll spell, never adjudicate one yourself. Off their own turn a character attacks only with a readied attack or spell, or Giant Killer's reaction.",
+};
+
+function compactDescriptions(value: unknown, keep: ReadonlySet<string>, field: string): unknown {
+  if (Array.isArray(value)) {
+    return value.map((entry) => compactDescriptions(entry, keep, field));
+  }
+  if (!value || typeof value !== "object") {
+    return value;
+  }
+  const record = value as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.entries(record).map(([key, inner]) => {
+      if (key === "description" && typeof inner === "string") {
+        return [key, keep.has(field) ? inner : firstSentence(inner, 100)];
+      }
+      if (key === "properties" && inner && typeof inner === "object" && !Array.isArray(inner)) {
+        return [key, Object.fromEntries(Object.entries(inner as Record<string, unknown>).map(([name, schema]) => [name, compactDescriptions(schema, keep, name)]))];
+      }
+      return [key, compactDescriptions(inner, keep, field)];
+    }),
+  );
+}
+
+// A tool with its descriptions shortened for DM_COMPACT_TOOLS; see above.
+export function compactDescriptionsOf<T extends ToolDefLike>(tool: T): T {
+  const name = tool.function.name;
+  if (name === MORE_TOOLS) {
+    return tool;
+  }
+  const keep = new Set(KEEP_WHOLE[name] ?? []);
+  const description = tool.function.description;
+  return {
+    ...tool,
+    function: {
+      ...tool.function,
+      ...(description ? { description: keep.has("") ? description : (SHORT_DESCRIPTIONS[name] ?? firstSentence(description, 200)) } : {}),
+      ...(tool.function.parameters ? { parameters: compactDescriptions(tool.function.parameters, keep, "") } : {}),
+    },
+  };
+}
+
 type FieldSchema = { description?: string; items?: { properties?: Record<string, FieldSchema> } };
 
 // The whole of one tool's instructions, as more_tools returns them. A list

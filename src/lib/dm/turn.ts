@@ -82,6 +82,8 @@ import {
   EXPLORE_SPARE_TOOLS,
   ESSENTIAL_TOOLS,
   compactTool,
+  compactToolsEnabled,
+  compactDescriptionsOf,
   compactToolNames,
   MORE_TOOLS,
   moreToolsTool,
@@ -1988,10 +1990,9 @@ export function dmTurnTools(
   leanTools: boolean,
   steady = false,
 ): unknown[] {
-  if (steady && !leanTools) {
-    return steadyTurnTools(campaign, imageEnabled);
-  }
-  return shareSceneChoices(turnToolDefinitions(campaign, inEncounter, imageEnabled, leanTools));
+  const tools = steady && !leanTools ? steadyTurnTools(campaign, imageEnabled) : shareSceneChoices(turnToolDefinitions(campaign, inEncounter, imageEnabled, leanTools));
+  // DM_COMPACT_TOOLS=1: shorter descriptions, the same tools and fields.
+  return compactToolsEnabled() ? (tools as ToolDefLike[]).map(compactDescriptionsOf) : tools;
 }
 
 
@@ -2187,7 +2188,7 @@ export function dmTurnTuning(campaign: Campaign): ModelTuning {
 function turnToolSets(campaign: Campaign, profile: ToolProfile, steady = false): unknown[][] {
   const imageEnabled = campaign.settings.imageGenerationEnabled && campaign.settings.autoImages;
   if (steady && profile === "full") {
-    return [steadyTurnTools(campaign, imageEnabled)];
+    return [dmTurnTools(campaign, false, imageEnabled, false, true)];
   }
   if (profile === "compact") {
     // The compact set the table's state offers now.
