@@ -43,7 +43,7 @@ export type WordLine = {
 // `declines`: they turn an action down, and `ends`: they end the turn, read
 // as englishDeclines and englishEndsTurn read English (absent from a reply
 // that left them out: then neither is said).
-export type WordReading = { acts: boolean; holds: boolean; declines?: boolean; ends?: boolean; looks?: boolean };
+export type WordReading = { acts: boolean; holds: boolean; declines?: boolean; ends?: boolean; looks?: boolean; attacks?: boolean };
 
 export type PlayerWord = {
   // Any own line since the DM last spoke.
@@ -75,9 +75,22 @@ const HOLD_UNDONE = /\b(?:don['’]?t|do not|doesn['’]?t|does not|won['’]?t|
 
 // Something done in a fight. Used only where a line could otherwise be a
 // remark about the scene: words from before the fight, and a hold.
+// The verbs that strike or charge at someone are the first part, so a line
+// that declares an attack (englishAttacks) and one that acts (ACTS) read the
+// same words.
+const ATTACK_VERBS = "attack|swing|strike|stab|slash|smash|bash|shoot|loose|hurl|charge|rush|lunge|punch|kick|bite|smite|tackle|thrust|slice";
 const ACT_VERBS =
   "attack|swing|strike|stab|slash|hit|smash|bash|shoot|fire|loose|throw|hurl|cast|charge|rush|lunge|close in|move|run|dash|disengage|dodge|help|hide|grapple|shove|ready|drink|draw|punch|kick|bite|smite|rage|heal|bless|walk|step|approach|advance|retreat|flee|climb|jump|leap|tackle|grab|aim|cut|slice|thrust|parry|go (?:to|for|after|toward|towards)|head (?:to|for|toward|towards)|use";
 const ACTS = new RegExp(`\\b(?:${ACT_VERBS})(?:s|es|ed|ing)?\\b`, "i");
+
+const ATTACKS = new RegExp(`\\b(?:${ATTACK_VERBS})(?:s|es|ed|ing)?\\b`, "i");
+
+// Whether English words declare an attack on someone: a verb that strikes or
+// charges, outside a clause that turns it down ("I won't attack again").
+// Whether the line only asks is the caller's to rule (onlyAsked).
+export function englishAttacks(text: string): boolean {
+  return ATTACKS.test(withoutDeclined(text).rest.replace(STANCE, " "));
+}
 
 // An action named only to turn it down: "I won't attack again", "Don't
 // attack again this turn", "Bryn doesn't attack", "not casting anything

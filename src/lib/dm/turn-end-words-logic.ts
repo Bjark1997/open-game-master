@@ -126,3 +126,12 @@ export function turnEndInWords(text: string, language: string): boolean | null {
 export function declaredTurnPrompt(name: string): string {
   return `[System] ${name}'s player declared what ${name} does and said the turn ends, but your reply called no tool, so nothing happened on the board: no move, no attack, and the turn is still ${name}'s. Resolve what the player declared with the tools now, in order (move_token to walk toward the target as far as their speed allows, then pc_attack if the target is in reach), then end_turn for ${name} as the player said. Do not tell a walk or a blow the tools did not make; narrate from their results.`;
 }
+
+// The send-back for an attack the player's own words declared with no fight
+// running, which the reply only told (turn.ts): the fight, the walk and the
+// blow are the engine's, and only calls make them. The way out stays open: a
+// reader may have taken a remark for an attack.
+export function declaredAttackPrompt(words: string): string {
+  const quote = words.length > 160 ? `${words.slice(0, 157)}...` : words;
+  return `[System] A player declared an attack ("${quote}") and no encounter is running, but your reply called no tool, so nothing was resolved: no fight, no initiative, no move, no blow. If they attack a creature, call start_encounter now with the foes involved, then resolve the attack with the combat tools in order (move_token to close the distance as far as their speed allows, then pc_attack if the target is in reach). Narrate only what the results show. If the words attack no one, call no tool and give the same narration again.`;
+}
