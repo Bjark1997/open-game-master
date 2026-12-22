@@ -87,6 +87,7 @@ const REGISTRY = {
   "model.ts:__odmUtilityBreakers": { kind: PLUMBING, what: "circuit breakers" },
   "narration-slot.ts:__odmNarrationSlots": { kind: PLUMBING, what: "narration in flight; the place a parked turn's narration holds is kept on its row and its slot opened again at boot (test-real-dice-restart)" },
   "player-word-read.ts:readings": { kind: PLUMBING, what: "a cache of a model's reading of a player's words; read again when empty" },
+  "narration-tidy-logic.ts:foreignScriptCache": { kind: PLUMBING, what: "two compiled patterns by table script (Cyrillic or not); rebuilt when empty" },
   "prompt-snapshot.ts:__odmSnapshotNarrators": { kind: PLUMBING, what: "prompt snapshots: what each narrator's slots hold, restored from the saved files when forgotten" },
   "prompt-snapshot.ts:__odmSnapshotProbes": { kind: PLUMBING, what: "prompt snapshots: a narrator being asked whether it keeps them" },
   "scare.ts:agentPictures": { kind: PLUMBING, what: "the picture a connected agent program asked for this turn, for its sting to find: empty, a scream after a restart plays as a sting and the picture lands as an ordinary one" },
