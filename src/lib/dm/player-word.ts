@@ -29,7 +29,7 @@ import type { CharacterSheet } from "@/lib/schemas/sheet";
 import type { ToolError } from "@/lib/dm/tool-errors";
 import type { Campaign } from "@/lib/db/campaigns";
 import { listEnemies } from "@/lib/db/encounters";
-import { englishAttacks, askedBuyRefusal, boughtAlreadyRefusal, askedCloseRefusal, lookedOnlyRefusal, onlyLooks, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, unaskedRefusal, type PlayerWord } from "@/lib/dm/player-word-logic";
+import { englishAttacks, movedUnstatedRefusal, statesNoGoing, askedBuyRefusal, boughtAlreadyRefusal, askedCloseRefusal, lookedOnlyRefusal, lookedLootRefusal, onlyLooks, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, unaskedRefusal, type PlayerWord } from "@/lib/dm/player-word-logic";
 import { keptWordReading, readWords } from "@/lib/dm/player-word-read";
 import { LEAD_NOTE_PREFIX } from "@/lib/campaign-types";
 import { englishEndsTurn } from "@/lib/dm/claims-logic";
@@ -363,6 +363,52 @@ export function moveHeldOff(campaignId: string, actor: Pick<DmTurn, "actor"> | n
   return { error: heldOffRefusal(names), retry: true };
 }
 
+// The refusal of the AI's move_party while no player line since the GM spoke
+// says the party goes or arrives (play test r32: "Ich durchsuche das Lager"
+// had the party moved). English by a conservative reading of the lines
+// (statesNoGoing); another language only when the utility model's kept
+// reading says moves=false (prepareWordFor reads it first), an unknown
+// reading lets the move through. No line at all, a Hand card, the lead's
+// direction, a fight and a person at the console are not held.
+export function moveUnstated(campaignId: string, actor: Pick<DmTurn, "actor"> | null): ToolError | null {
+  if (actor?.actor !== "ai") {
+    return null;
+  }
+  const campaign = getCampaignById(campaignId);
+  const encounter = getActiveEncounter(campaignId);
+  if (!campaign || leadDirected(campaignId) || (encounter && encounter.kind !== "scene")) {
+    return null;
+  }
+  const lines = wordsSinceDm(campaignId);
+  if (!lines.length || lines.some((line) => line.intent?.card)) {
+    return null;
+  }
+  const english = (campaign.gameSettings.tableLanguage ?? "english") === "english";
+  const said = lines.map((line) => ({ content: line.content, card: null }));
+  const held = english ? statesNoGoing(said) : keptWordReading(campaign, lines.map((line) => line.content).join("\n\n"))?.moves === false;
+  return held ? { error: movedUnstatedRefusal(), retry: true } : null;
+}
+
+// Coin or loot the server pays by itself (roll_treasure) answers something
+// found, never a look or a count of what one holds (play test r32: "Ich
+// zähle mein Gold." paid 90 gold each). Refused while every line since the GM
+// spoke only looks; the same reading as closeUnasked, own words.
+export function lootLookedOnly(campaignId: string, actor: Pick<DmTurn, "actor"> | null): ToolError | null {
+  if (actor?.actor !== "ai") {
+    return null;
+  }
+  const campaign = getCampaignById(campaignId);
+  const encounter = getActiveEncounter(campaignId);
+  if (!campaign || leadDirected(campaignId) || (encounter && encounter.kind !== "scene")) {
+    return null;
+  }
+  const lines = wordsSinceDm(campaignId);
+  const english = (campaign.gameSettings.tableLanguage ?? "english") === "english";
+  const said = lines.map((line) => ({ content: line.content, card: line.intent?.card ?? null }));
+  const reading = english || !said.length || said.some((line) => line.card) ? null : keptWordReading(campaign, lines.map((line) => line.content).join("\n\n"));
+  return said.length && onlyLooks(said, english, reading?.looks === true) ? { error: lookedLootRefusal(), retry: true } : null;
+}
+
 // The lead's direction since the DM last spoke: the party's choice, made.
 function leadDirected(campaignId: string): boolean {
   return sinceDm(campaignId).some((message) => message.authorType === "system" && message.content.startsWith(LEAD_NOTE_PREFIX));
@@ -422,7 +468,7 @@ export async function prepareWordFor(campaign: Campaign, actor: Pick<DmTurn, "ac
   }
   // A state change after words that may only look: read them once (kept by
   // text, so one read a turn), for lookedOnly.
-  if (name && (LOOK_GATED.has(name) || name === "complete_beat" || name === "purchase" || name === "award_xp" || name === "party_award") && !getActiveEncounter(campaign.id)?.orderReady) {
+  if (name && (LOOK_GATED.has(name) || name === "complete_beat" || name === "roll_treasure" || name === "move_party" || name === "purchase" || name === "award_xp" || name === "party_award") && !getActiveEncounter(campaign.id)?.orderReady) {
     const lines = wordsSinceDm(campaign.id);
     if (lines.length && !lines.some((line) => line.intent?.card)) {
       await readWords(campaign, lines.map((line) => line.content).join("\n\n"));

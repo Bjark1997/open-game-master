@@ -97,4 +97,41 @@ await test("At a German table the utility model's reading decides: looks true re
   world.close();
 });
 
+await test("Counting or checking what one already holds is a look: English lines read as looks, a deed in the same line does not.", () => {
+  for (const line of ["I count my gold.", "We check our purse.", "I check my pack.", "I count the coins in my pouch."]) {
+    assert.equal(onlyLooks(lines(line), true), true, line);
+  }
+  for (const line of ["I count my gold and buy the rope.", "I check my pack, then leave.", "I check the door.", "I take the gold."]) {
+    assert.equal(onlyLooks(lines(line), true), false, line);
+  }
+});
+
+await test("A count line pays nothing: roll_treasure is refused after it, at an English table and at a German one on the reader's looks.", async () => {
+  const model = await fakeModel();
+  const { world, ai, brom, refusal } = await table();
+  model.pointAt(world);
+  const hoard = { cr: 4, characterIds: [brom.id], reason: "the ogre's chest" };
+  world.say("dm", "Der Ogerkadaver liegt im Gang.");
+  world.say("player", "I count my gold.", brom);
+  ai.fresh();
+  const counted = await ai.invoke("roll_treasure", hoard);
+  assert.match(refusal(counted) ?? "", /only looked at something or counted/, JSON.stringify(counted));
+  // A deed is not held.
+  world.say("dm", "Der Ogerkadaver liegt im Gang.");
+  world.say("player", "I search the ogre's chest.", brom);
+  ai.fresh();
+  const searched = await ai.invoke("roll_treasure", hoard);
+  assert.equal(refusal(searched), null, JSON.stringify(searched));
+  world.close();
+  const german = await table("german");
+  model.pointAt(german.world);
+  german.world.say("dm", "Der Ogerkadaver liegt im Gang.");
+  german.world.say("player", "Ich zähle mein Gold.", german.brom);
+  german.ai.fresh();
+  model.words([{ acts: false, holds: false, looks: true }]);
+  const zaehlt = await german.ai.invoke("roll_treasure", { cr: 4, characterIds: [german.brom.id], reason: "Beute" });
+  assert.match(german.refusal(zaehlt) ?? "", /only looked at something or counted/, JSON.stringify(zaehlt));
+  german.world.close();
+});
+
 await finish();
