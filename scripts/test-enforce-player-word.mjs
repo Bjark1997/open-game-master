@@ -383,7 +383,7 @@ await test("At a table in another language a turned-down attack reads the same: 
   try {
     await stage(kara);
     world.say("player", "No vuelvo a atacar.", kara);
-    model.script([reply({ text: '{"acts":false,"holds":false,"declines":true}' })]);
+    model.words([{ acts: false, holds: false, declines: true }]);
     const before = spendable();
     const ended = await ai.invoke("end_turn", { characterId: kara.id });
     assert.equal(ended.ok, false, "the turn ended on words that only turned an attack down");
@@ -391,7 +391,7 @@ await test("At a table in another language a turned-down attack reads the same: 
     assert.equal(spendable(), before);
     assert.equal(kit.current().characterId, kara.id);
     // The reader is asked for the turned-down action by name.
-    assert.match(promptText(model.requests.at(-1)), /"declines":true\|false/);
+    assert.match(promptText(model.wordRequests.at(-1)), /"declines":true\|false/);
   } finally {
     updateGameSettings(world.campaignId, { ...world.campaign().gameSettings, tableLanguage: "english" });
   }
@@ -534,7 +534,7 @@ await test("A German, French or Spanish end in the player's own words ends the c
       await stage(kara);
       world.say("player", words, kara);
       // The reader misses every end: the words alone decide.
-      model.script([reply({ text: '{"acts":false,"holds":false,"declines":false,"ends":false}' })]);
+      model.words([{ acts: false, holds: false, declines: false, ends: false }]);
       const ended = await ai.invoke("end_turn", { characterId: kara.id });
       assert.equal(ended.ok, shouldEnd, words + ": " + ended.error);
       assert.equal(kit.current().characterId, shouldEnd ? brom.id : kara.id);
@@ -555,7 +555,7 @@ await test("A French end the phrasings miss ends the turn on the reader's readin
     for (const [words, reading, shouldEnd] of [["Bon, à toi, le gobelin.", false, false], ["Bon, à toi maintenant, le gobelin.", true, true]]) {
       await stage(kara);
       world.say("player", words, kara);
-      model.script([reply({ text: JSON.stringify({ acts: reading, holds: false, declines: false, ends: reading }) })]);
+      model.words([{ acts: reading, holds: false, declines: false, ends: reading }]);
       const ended = await ai.invoke("end_turn", { characterId: kara.id });
       assert.equal(ended.ok, shouldEnd, `reading ${reading}: ${ended.error}`);
       assert.equal(kit.current().characterId, shouldEnd ? brom.id : kara.id);

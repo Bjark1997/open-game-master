@@ -164,17 +164,17 @@ await test("At a table in another language the words are read once by the utilit
     const goblin = await fightOn();
     world.say("dm", "El goblin espera en la escalera. ¿Kara?");
     world.say("player", "Me quedo quieta y corto a quien se acerque.", kara);
-    model.script([reply({ text: '{"acts":true,"holds":true}' })]);
+    model.words([{ acts: true, holds: true }]);
     const before = state();
     const swing = await approach(goblin);
     assert.equal(swing.ok, false);
     assert.match(swing.error, /stays where they are/);
     assert.equal(state(), before);
-    assert.equal(model.requests.length, 1, "one reading of the words");
+    assert.equal(model.wordRequests.length, 1, "one reading of the words");
     // The reading is kept: the next call reads nothing.
     const walk = await ai.invoke("move_token", { token: kara.id, x: 5, y: 8 });
     assert.equal(walk.ok, false);
-    assert.equal(model.requests.length, 1);
+    assert.equal(model.wordRequests.length, 1);
   } finally {
     updateGameSettings(world.campaignId, { ...world.campaign().gameSettings, tableLanguage: "english" });
     model.close();

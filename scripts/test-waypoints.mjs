@@ -27,6 +27,7 @@ import {
   taggedWaypoint,
   tickWaypoints,
 } from "../src/lib/dm/waypoint-logic.ts";
+import { verifiedWaypointSteps } from "../src/lib/dm/judge-evidence-logic.ts";
 import { applyBeatEdit } from "../src/lib/dm/arc-edit-logic.ts";
 
 let passed = 0;
@@ -134,6 +135,16 @@ test("the judge's reply reads as JSON, bare numbers, or none", () => {
   assert.deepEqual(parseWaypointJudge("[]", 3), []);
   assert.deepEqual(parseWaypointJudge("none", 3), []);
   assert.deepEqual(parseWaypointJudge("[7, 0, 2, 2]", 3), [1]);
+});
+
+test("a waypoint is ticked by the judge only with a quote the narration holds", () => {
+  const play = ["The gate  splinters and the warden falls.", "Dust settles."];
+  const answer = (entries) => JSON.stringify(entries);
+  assert.deepEqual(verifiedWaypointSteps(answer([{ step: 2, quote: "The gate splinters and the warden falls." }]), 3, play), [1]);
+  assert.deepEqual(verifiedWaypointSteps("[2]", 3, play), []);
+  assert.deepEqual(verifiedWaypointSteps(answer([{ step: 1, quote: "never said in play" }]), 3, play), []);
+  assert.deepEqual(verifiedWaypointSteps(answer([{ step: 9, quote: "Dust settles." }]), 3, play), []);
+  assert.deepEqual(verifiedWaypointSteps("none", 3, play), []);
 });
 
 test("the planners' beats parse with or without waypoints, and land on the new act", () => {

@@ -26,7 +26,7 @@ import { hiddenNow } from "@/lib/dm/board-hidden";
 import { getRoll, type StoredRoll } from "@/lib/db/rolls";
 import { awayRefusal, canCrossAway } from "@/lib/dm/fight-away-logic";
 import { sceneCallRefusal } from "@/lib/dm/party-split";
-import { LOOK_GATED, boughtAlready, buyUnasked, closeUnasked, lentGearHeld, lookedOnly, spendUnasked } from "@/lib/dm/player-word";
+import { LOOK_GATED, boughtAlready, buyUnasked, closeUnasked, lentGearHeld, lookedOnly, lootLookedOnly, moveUnstated, spendUnasked } from "@/lib/dm/player-word";
 import { isValidExpression } from "@/lib/dice";
 import { spellFactsFor, spellMechanicsFor } from "@/lib/content";
 import { slotRedirect } from "@/lib/dm/cast-redirect";
@@ -65,6 +65,11 @@ export type GateContext = {
   campaign: Campaign;
   turn: DmTurn;
   sheetsById: Map<string, CharacterSheet>;
+  // The server's own call, carried out for something the narration or a
+  // player's words already settled (turn.ts runItemCall, a slotless cast):
+  // the players'-words gates below hold the model's calls, never the
+  // engine's, and no read of those words is made for it.
+  engine?: boolean;
 };
 
 // The call to run (its arguments, perhaps with the server's own roll in
@@ -112,7 +117,7 @@ export function gateAiCall(name: string, rawArguments: string, ctx: GateContext)
   }
   // Dice sent to a damage or healing tool are rolled by the server whoever
   // sends them (the console's forms take dice too).
-  if (ctx.turn.actor !== "ai") {
+  if (ctx.turn.actor !== "ai" || ctx.engine) {
     return NUMBER_TOOLS.has(name) && typeof args.dice === "string" ? number(ctx, args, name === "heal" ? "healing" : "damage", targetOf(name, args)) : { args: rawArguments };
   }
   // A stand-in plays a lent hero with what it carries; giving its gear away
@@ -219,6 +224,13 @@ export function gateAiCall(name: string, rawArguments: string, ctx: GateContext)
     case "complete_beat": {
       const asked = beatClosedUnasked(ctx.campaign, ctx.turn, args);
       return asked ? { result: asked } : { args: rawArguments };
+    }
+    // Loot answers a find, never a look or a count of one's own purse; a party
+    // moves when a player says it goes (player-word.ts).
+    case "roll_treasure":
+    case "move_party": {
+      const held = name === "roll_treasure" ? lootLookedOnly(ctx.campaign.id, ctx.turn) : moveUnstated(ctx.campaign.id, ctx.turn);
+      return held ? { result: held } : { args: rawArguments };
     }
     // Coin a purse does not hold is not paid (coinShort below).
     case "modify_gold": {
