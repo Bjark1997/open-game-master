@@ -281,6 +281,22 @@ await test("A snapshot the server lost, or one a call did not reuse, is written 
   assert.deepEqual(actions(), ["restore:0:0", "save:0:1"], "a snapshot no call reused was kept");
 });
 
+await test("Two slots and no --slot-save-path: turns keep slot 0, helpers go to the last slot, nothing is saved or restored.", async () => {
+  const twin = await fakeModel({ slots: 2, noSlotSave: true });
+  const twinWorld = await openWorld({ gameSettings: { ttsEnabled: false } });
+  twin.pointAt(twinWorld);
+  const brom = hero(twinWorld, "Brom Tay");
+  twin.script([reply({ text: "The road runs on under a grey sky." })]);
+  await twin.turn(twinWorld, "I walk on.", brom.id, brom.userId);
+  await settleQueue(twinWorld.campaignId);
+  const slotted = twin.requests.filter((request) => request.id_slot !== undefined);
+  assert.ok(slotted.length >= 1, "no call was pinned to a slot");
+  assert.ok(slotted.every((request) => request.id_slot === 0 || request.id_slot === 1));
+  assert.ok(twin.requests.filter((request) => request.messages.length > 2).every((request) => request.id_slot === 0), "the turn left slot 0");
+  assert.deepEqual(twin.slotLog, [], "a save or restore was tried on a server that has none");
+  twin.close();
+});
+
 process.env.DM_TURN_WARMUP = "0";
 model.close();
 finish();

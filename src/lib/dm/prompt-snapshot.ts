@@ -58,7 +58,12 @@ type Narrator = {
   auth: string;
   // The names of this narrator's files on its disk.
   prefix: string;
+  // Whether the app drives this server's slots at all (it offers snapshot
+  // actions, or it has a second slot to keep helper calls off the turn's).
   offered: boolean;
+  // Whether save and restore work: only with --slot-save-path. A server with
+  // two slots and no such path still keeps the helpers on their own slot.
+  actions: boolean;
   totalSlots: number;
   checkedAt: number;
   // What each slot was last sent as a first message, as far as the app
@@ -150,6 +155,7 @@ async function probe(address: NarratorAddress): Promise<Narrator | null> {
     auth,
     prefix: `ogm-${createHash("sha1").update(id).digest("hex").slice(0, 8)}`,
     offered: false,
+    actions: false,
     totalSlots: 1,
     checkedAt: 0,
     holds: new Map(),
@@ -160,17 +166,28 @@ async function probe(address: NarratorAddress): Promise<Narrator | null> {
   narrator.auth = auth;
   try {
     const answer = await post(narrator, "/slots/0?action=probe", {}, PROBE_TIMEOUT_MS);
-    narrator.offered = slotActionsOffered(answer.status, answer.text);
-    if (narrator.offered) {
-      // How many slots: /props says, and the slots themselves when it does not.
-      const props = (await getJson(narrator, `/props?model=${encodeURIComponent(address.model)}`)) as { total_slots?: unknown } | null;
-      const slots = Number(props?.total_slots) >= 1 ? null : await getJson(narrator, "/slots");
-      const total = Number(props?.total_slots) >= 1 ? Number(props?.total_slots) : Array.isArray(slots) ? slots.length : 1;
+    narrator.actions = slotActionsOffered(answer.status, answer.text);
+    narrator.offered = narrator.actions;
+    // How many slots: /props says, and the slots themselves when it does not
+    // (that fallback only where snapshot actions are offered, as before).
+    const props = (await getJson(narrator, `/props?model=${encodeURIComponent(address.model)}`)) as { total_slots?: unknown } | null;
+    const propSlots = Number(props?.total_slots);
+    if (narrator.actions) {
+      const slots = propSlots >= 1 ? null : await getJson(narrator, "/slots");
+      const total = propSlots >= 1 ? propSlots : Array.isArray(slots) ? slots.length : 1;
       narrator.totalSlots = Math.max(1, Math.floor(total));
+    } else if (propSlots >= 2) {
+      // Two or more slots without --slot-save-path: nothing is saved or
+      // restored, but a table's turns keep one slot and every helper call
+      // (readers, the beat judge) goes to the last, so a helper no longer
+      // throws the turn's 50K prompt away on the only slot there is.
+      narrator.totalSlots = Math.floor(propSlots);
+      narrator.offered = true;
     }
   } catch {
     // Not listening, or not a llama-server: nothing is offered.
     narrator.offered = false;
+    narrator.actions = false;
   }
   if (!narrator.offered) {
     narrator.holds.clear();
@@ -230,6 +247,9 @@ function writeEntries(narrator: Narrator, entries: SnapshotEntry[]): void {
 }
 
 async function slotAction(narrator: Narrator, slot: number, action: "save" | "restore", file: string): Promise<boolean> {
+  if (!narrator.actions) {
+    return false;
+  }
   const started = Date.now();
   try {
     const answer = await post(narrator, `/slots/${slot}?action=${action}`, { filename: file }, SNAPSHOT_ACTION_TIMEOUT_MS);

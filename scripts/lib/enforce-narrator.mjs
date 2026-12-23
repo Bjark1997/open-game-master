@@ -152,7 +152,7 @@ export async function settleQueue(campaignId, ms = 30_000) {
 // Either kind answers 500, in llama-server's words, to a request whose
 // history holds a call with arguments that are no JSON (strict-chat-shape.mjs
 // unreadableCallArguments).
-export async function fakeModel({ slots = 0, counts = null, strict = true } = {}) {
+export async function fakeModel({ slots = 0, counts = null, strict = true, noSlotSave = false } = {}) {
   const shapeFaults = [];
   const counted = [];
   let script = [];
@@ -227,6 +227,10 @@ export async function fakeModel({ slots = 0, counts = null, strict = true } = {}
       return json(200, Array.from({ length: slots }, (_, id) => ({ id, id_task: slotState.restarted ? -1 : 7, n_prompt_tokens: slotState.restarted ? 0 : 30_000 })));
     }
     const action = /^\/slots\/(\d+)$/.exec(url.pathname);
+    if (req.method === "POST" && action && noSlotSave) {
+      // Started without --slot-save-path: slots exist, their actions do not.
+      return json(501, { error: { code: 501, message: "This server does not support slots action. Start it with `--slot-save-path`", type: "not_supported_error" } });
+    }
     if (req.method === "POST" && action) {
       const kind = url.searchParams.get("action");
       const file = String(body?.filename ?? "");
