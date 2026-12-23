@@ -4569,7 +4569,7 @@ const CARDS_OUT = new WeakSet<object>();
 async function answerModelCall(
   context: TurnContext,
   turn: DmTurn,
-  toolCall: { id?: string; name: string; rawArguments: string; casting?: OneCasting },
+  toolCall: { id?: string; name: string; rawArguments: string; casting?: OneCasting; engine?: boolean },
 ): Promise<ToolResult> {
   // The same call sent again after an error, with nothing done in between,
   // is not run again (refusedCalls below).
@@ -4616,7 +4616,7 @@ const refusedCalls = new WeakMap<DmTurn, Map<string, ToolError>>();
 async function resolveModelCall(
   context: TurnContext,
   turn: DmTurn,
-  toolCall: { id?: string; name: string; rawArguments: string; casting?: OneCasting },
+  toolCall: { id?: string; name: string; rawArguments: string; casting?: OneCasting; engine?: boolean },
 ): Promise<ToolResult> {
   const { campaign, sheets, sheetsById, realDiceUserIds } = context;
   // The call's arguments as every gate and handler below reads them.
@@ -4672,14 +4672,16 @@ async function resolveModelCall(
   const { name, rawArguments } = routed;
   // At a table in another language, the words of the character this call
   // names are read once before the gates below run (src/lib/dm/player-word.ts).
-  await prepareWordFor(campaign, turn, rawArguments, name);
+  if (!toolCall.engine) {
+    await prepareWordFor(campaign, turn, rawArguments, name);
+  }
   // The model's damage, healing and binding conditions are the server's to
   // roll (src/lib/dm/ai-gate.ts). The encounter and mutation calls and
   // request_roll below run their handlers directly, so they are held to it
   // here, a capped call once it is past its cap (the gate may roll dice or a
   // save the table sees); the rest reach the gate in dispatchAdjudication,
   // and are not gated twice.
-  const gate = () => gateAiCall(name, rawArguments, { campaign, turn, sheetsById });
+  const gate = () => gateAiCall(name, rawArguments, { campaign, turn, sheetsById, engine: toolCall.engine });
   if (ENCOUNTER_NAMES.has(name)) {
     if (turn.encounterCount >= ENCOUNTER_CAP_PER_TURN) {
       return ENCOUNTER_CAP_REFUSAL;
@@ -4696,7 +4698,7 @@ async function resolveModelCall(
     // Held so a roll inside it may wait on its player (src/lib/dm/held-call.ts).
     const result =
       name === "legendary_action" && playsWhole(gated.args)
-        ? await dispatchAdjudication(name, gated.args, { campaign, turn, sheets, sheetsById, realDiceUserIds, toolCallId: toolCall.id ?? null })
+        ? await dispatchAdjudication(name, gated.args, { campaign, turn, sheets, sheetsById, realDiceUserIds, toolCallId: toolCall.id ?? null, engine: toolCall.engine })
         : runHeld(campaign, turn, { name, rawArguments: gated.args, toolCallId: toolCall.id ?? null }, () =>
             applyEncounterCall(campaign, turn, name, gated.args, sheets, sheetsById, {
               realDiceUserIds,
@@ -4811,7 +4813,7 @@ async function resolveModelCall(
       ? { ...result, note: ROLL_RESULT_NOTE }
       : result;
   }
-  const result = await dispatchAdjudication(name, rawArguments, { campaign, turn, sheets, sheetsById, realDiceUserIds, toolCallId: toolCall.id ?? null });
+  const result = await dispatchAdjudication(name, rawArguments, { campaign, turn, sheets, sheetsById, realDiceUserIds, toolCallId: toolCall.id ?? null, engine: toolCall.engine });
   return isHeldPark(result) ? { [PARKED]: true, ...heldStop(result) } : result;
 }
 
@@ -5078,7 +5080,7 @@ function castSlotlessFor(context: TurnContext, turn: DmTurn): (cast: { casterId:
     const id = `slotless_${turn.conversation.length}`;
     const rawArguments = JSON.stringify(call.args);
     turn.conversation.push({ role: "assistant", content: "", tool_calls: [{ id, type: "function", function: { name: call.name, arguments: rawArguments } }] });
-    const outcome = await answerModelCall(context, turn, { id, name: call.name, rawArguments });
+    const outcome = await answerModelCall(context, turn, { id, name: call.name, rawArguments, engine: true });
     turn.conversation.push({ role: "tool", tool_call_id: id, content: JSON.stringify(outcome) });
     saveDmTurn(turn);
     if (typeof outcome.error === "string") {
@@ -5096,7 +5098,7 @@ async function runItemCall(context: TurnContext, turn: DmTurn, call: EngineItemC
   const id = `item_${turn.conversation.length}`;
   const rawArguments = JSON.stringify(call.args);
   turn.conversation.push({ role: "assistant", content: "", tool_calls: [{ id, type: "function", function: { name: call.name, arguments: rawArguments } }] });
-  const outcome = await answerModelCall(context, turn, { id, name: call.name, rawArguments });
+  const outcome = await answerModelCall(context, turn, { id, name: call.name, rawArguments, engine: true });
   turn.conversation.push({ role: "tool", tool_call_id: id, content: JSON.stringify(outcome) });
   saveDmTurn(turn);
   return outcome as Record<string, unknown>;

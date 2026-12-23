@@ -134,6 +134,9 @@ const SYSTEM_OPENINGS = [
   // turn-end-words-logic.ts declaredTurnPrompt, which opens on the
   // character's name.
   "[^\\n]*?'s player declared what ",
+  // turn-end-words-logic.ts declaredAttackPrompt, which opens on the
+  // player's own quoted words.
+  "A player declared an attack \\(",
 ];
 const SERVER_TAGS = [
   "Table note\\]",

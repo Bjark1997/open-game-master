@@ -65,6 +65,11 @@ export type GateContext = {
   campaign: Campaign;
   turn: DmTurn;
   sheetsById: Map<string, CharacterSheet>;
+  // The server's own call, carried out for something the narration or a
+  // player's words already settled (turn.ts runItemCall, a slotless cast):
+  // the players'-words gates below hold the model's calls, never the
+  // engine's, and no read of those words is made for it.
+  engine?: boolean;
 };
 
 // The call to run (its arguments, perhaps with the server's own roll in
@@ -112,7 +117,7 @@ export function gateAiCall(name: string, rawArguments: string, ctx: GateContext)
   }
   // Dice sent to a damage or healing tool are rolled by the server whoever
   // sends them (the console's forms take dice too).
-  if (ctx.turn.actor !== "ai") {
+  if (ctx.turn.actor !== "ai" || ctx.engine) {
     return NUMBER_TOOLS.has(name) && typeof args.dice === "string" ? number(ctx, args, name === "heal" ? "healing" : "damage", targetOf(name, args)) : { args: rawArguments };
   }
   // A stand-in plays a lent hero with what it carries; giving its gear away
