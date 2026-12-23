@@ -56,9 +56,11 @@ const REGISTRY = {
   // of Souls, Form of the Beast's bite and the hoards a turn paid were here;
   // the database keeps their marks now (src/lib/dm/turn-marks.ts). ----
   // ---- game state, the loss written down in the file ----
+  "ai-gate.ts:sharesAsked": { kind: "ruling", what: "\"A restart forgets them, and the question is asked once more, which costs the turn one call.\"" },
   "feature-teleport.ts:credits": { kind: "ruling", what: "\"A restart forgets them; the move is then refused as an unpaid teleport, and nothing was moved for free.\"" },
   "hands-full-ask.ts:asked": { kind: "ruling", what: "\"A restart forgets which characters' full hands wait on their player; the storyteller turn it was noted in ends with the restart, so nothing waits on it.\"" },
   "manual-ticks.ts:ticks": { kind: "ruling", what: "\"A restart forgets them, which costs only the old behaviour (the cast spends).\"" },
+  "world-tools.ts:marchesAsked": { kind: "ruling", what: "\"A restart forgets the question, and it is asked once more.\"" },
   // ---- plumbing ----
   "call-tracker.ts:__odmUtilityCalls": { kind: PLUMBING, what: "model calls in flight" },
   "cast.ts:__odmCastSent": { kind: PLUMBING, what: "digests of the cast last sent: empty, the next write sends it again" },
@@ -66,6 +68,7 @@ const REGISTRY = {
   "cast.ts:__odmCastNames": { kind: PLUMBING, what: "the cast's names as last seen: empty, the next table open records them and the backfill reads the transcript again" },
   "fight-portraits.ts:__odmFightPortraits": { kind: PLUMBING, what: "Cast members sent to the painter at a fight: empty, one still without a face is asked for again at their next fight" },
   "speech-reread.ts:__odmSpeechBackfilled": { kind: PLUMBING, what: "campaigns whose transcript was read again this start: empty, the next table open reads it again, and a line already given keeps its speaker" },
+  "session-recap.ts:__odmSessionRecaps": { kind: PLUMBING, what: "the recap jobs queued and running: each one's row is stored, and a restart takes up every recap left queued or half written (resumeSessionRecaps)" },
   "chapter-close.ts:__odmChapterPacing": { kind: PLUMBING, what: "chapter pacing counters, rebuilt from the transcript" },
   "chronal-shift.ts:__odmArmedShifts": { kind: PLUMBING, what: "armed only while one call runs" },
   "claims.ts:__odmReaderReplies": { kind: PLUMBING, what: "a cache of reader replies" },
@@ -87,6 +90,7 @@ const REGISTRY = {
   "model.ts:__odmUtilityBreakers": { kind: PLUMBING, what: "circuit breakers" },
   "narration-slot.ts:__odmNarrationSlots": { kind: PLUMBING, what: "narration in flight; the place a parked turn's narration holds is kept on its row and its slot opened again at boot (test-real-dice-restart)" },
   "player-word-read.ts:readings": { kind: PLUMBING, what: "a cache of a model's reading of a player's words; read again when empty" },
+  "narration-tidy-logic.ts:foreignScriptCache": { kind: PLUMBING, what: "two compiled patterns by table script (Cyrillic or not); rebuilt when empty" },
   "prompt-snapshot.ts:__odmSnapshotNarrators": { kind: PLUMBING, what: "prompt snapshots: what each narrator's slots hold, restored from the saved files when forgotten" },
   "prompt-snapshot.ts:__odmSnapshotProbes": { kind: PLUMBING, what: "prompt snapshots: a narrator being asked whether it keeps them" },
   "scare.ts:agentPictures": { kind: PLUMBING, what: "the picture a connected agent program asked for this turn, for its sting to find: empty, a scream after a restart plays as a sting and the picture lands as an ordinary one" },
@@ -112,6 +116,7 @@ const REGISTRY = {
   "tool-cost.ts:__odmToolCostProbes": { kind: PLUMBING, what: "the counts being asked for right now, so two turns ask once" },
   "tool-cost.ts:__odmToolBaselines": { kind: PLUMBING, what: "what a llama-server counts for a request with no tools, taken off each count: empty, it is counted again" },
   "tool-profiles.ts:GROUPED": { kind: PLUMBING, what: "built at load" },
+  "suggest.ts:__odmSuggestSeats": { kind: PLUMBING, what: "Suggest: each player's last answer, the ask under way and their recent asks; a restart costs one repeated ask" },
   "turn-warmup.ts:__odmTurnHeads": { kind: PLUMBING, what: "prompt warm-ups" },
   "turn-warmup.ts:__odmTurnWarmups": { kind: PLUMBING, what: "prompt warm-ups" },
   "turn-warmup.ts:__odmTurnHeadChecks": { kind: PLUMBING, what: "prompt warm-ups: the check waiting after a change between turns" },
@@ -123,6 +128,7 @@ const REGISTRY = {
   "ar-ws-after-call.ts:waiting": { kind: PLUMBING, what: "one call's scratch: what a held call left for its own end, landed or dropped inside that call's transaction, never across calls" },
   "turn.ts:toolsSentByTurn": { kind: PLUMBING, what: "the tools a running turn was sent" },
   "turn.ts:toolFieldsByName": { kind: PLUMBING, what: "a cache of each tool's parameter shapes for the argument door, built again from the tool catalogue when empty" },
+  "feature-action-answering.ts:answering": { kind: PLUMBING, what: "one call's scratch: the workshop reaction use_reaction is answering, marked and cleared inside that call, so the cast guard lets only it through" },
   "turn.ts:refusedCalls": { kind: PLUMBING, what: "the calls one run of a turn answered with an error, so the same call sent again is not run again: after a restart the copy runs once more and is refused as before" },
 };
 

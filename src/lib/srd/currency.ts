@@ -1,4 +1,4 @@
-import type { Locale } from "../i18n/translate.ts";
+import { translateContext, type Locale } from "../i18n/translate.ts";
 // Money, in more than one denomination.
 //
 // ODM stored a single integer `gold` per sheet, which cannot say "340
@@ -87,12 +87,17 @@ export function breakdown(total: number): Array<{ denomination: Denomination; co
 
 // "3 gp 4 sp 2 cp". An empty purse reads "0 gp" rather than empty, because a
 // blank where a number belongs reads as a bug.
-export function formatCopper(total: number): string {
+export function coinLabel(coin: Denomination, locale: Locale = "en"): string {
+  if (locale === "fr") return ({ cp: "pc", sp: "pa", ep: "pe", gp: "po", pp: "pp" })[coin];
+  return translateContext(locale, coin, "currency.code");
+}
+
+export function formatCopper(total: number, locale: Locale = "en"): string {
   const rows = breakdown(total);
   if (!rows.length) {
-    return "0 gp";
+    return `0 ${translateContext(locale, "gp", "currency.code")}`;
   }
-  return rows.map((row) => `${row.count} ${row.denomination}`).join(" ");
+  return rows.map((row) => `${row.count} ${translateContext(locale, row.denomination, "currency.code")}`).join(" ");
 }
 
 // A price as a price list writes it, in gold, with silver and copper only
@@ -103,9 +108,9 @@ export function formatCopper(total: number): string {
 // no-break space, so it breaks between coins and never inside one.
 export function formatPrice(total: number, space = " ", locale: Locale = "en"): string {
   const value = Math.max(0, Math.round(total));
-  const gp = locale === "fr" ? "po" : "gp";
-  const sp = locale === "fr" ? "pa" : "sp";
-  const cp = locale === "fr" ? "pc" : "cp";
+  const gp = coinLabel("gp", locale);
+  const sp = coinLabel("sp", locale);
+  const cp = coinLabel("cp", locale);
   const parts = [
     [Math.floor(value / COPPER_PER_GOLD), gp],
     [Math.floor((value % COPPER_PER_GOLD) / DENOMINATION_COPPER.sp), sp],
@@ -128,8 +133,8 @@ export function priceText(text: string): string {
   return copper !== null && /\.|^[\d,]+$/.test(written) ? formatPrice(copper) : written;
 }
 
-export function formatPurse(purse: Purse): string {
-  return formatCopper(purseCopper(purse));
+export function formatPurse(purse: Purse, locale: Locale = "en"): string {
+  return formatCopper(purseCopper(purse), locale);
 }
 
 // Amounts in the coins' codes, the SRD's notation, which formatCopper
@@ -219,6 +224,54 @@ export function coinMove(delta: unknown, coins: unknown, t: T = enT): CoinMove {
   return sign
     ? { copper: sign * copper }
     : { problem: `"${written}" does not say gain or spend: write "-${written}" to spend it or "+${written}" to gain it` };
+}
+
+// The coin a reason counts a whole-gold amount in, when that coin is not
+// gold, in English, German, French or Spanish: for 3, "Kara findet 3
+// Kupfermünzen" is "cp". A whole-gold delta sent with such a reason moved
+// gold: Qwen found three copper and paid three gold (play-test 2026-12-18).
+// Only the amount's own number, written in digits before an amount of that
+// coin, is read: the coin's code ("3 sp"), the metal with its coin word
+// ("3 copper pieces", "3 Silberstücke", "3 pièces d'argent", "3 monedas de
+// plata"), or the metal alone where the reason stops ("pays 3 silver.").
+// A metal named any other way is a thing or a price, and the gold stands:
+// "Bought a silver dagger", "Silberschwert gekauft", "de l'argent" (which
+// is French for money), and "10 silver pieces" sent as the 1 gp they are
+// worth, which a hint of "+1 sp" would have made one silver. Null when the
+// words name gold too. A miss moves the delta as before.
+// Whole words by Unicode letters, so a code ("cp") is not read inside a word.
+const EDGE = "\\p{L}\\p{N}_";
+const coinWords = (body: string) => new RegExp(`(?<![${EDGE}.,])(?:${body})`, "iu");
+const whole = (body: string) => `(?:${body})(?![${EDGE}])`;
+const coinAmount = (code: string, english: string, german: string, french: string, spanish: string) =>
+  [
+    whole(code),
+    whole(`${english}\\s+(?:coins?|pieces?)`),
+    whole(`${german}(?:münzen?|stücke?n?|linge?n?)`),
+    whole(`pi[eè]ces?\\s+(?:de\\s+|d['’])${french}`),
+    whole(`(?:monedas?|piezas?)\\s+de\\s+${spanish}`),
+    `(?:${english}|${german})(?=\\s*(?:$|[.,;:!?)\\]]))`,
+  ].join("|");
+const OTHER_COINS: Array<[Denomination, string]> = [
+  ["cp", coinAmount("cp", "copper", "kupfer", "cuivre", "cobre")],
+  ["sp", coinAmount("sp", "silver", "silber", "argent", "plata")],
+  ["ep", coinAmount("ep", "electrum", "elektrum", "[ée]lectrum", "electro")],
+  ["pp", coinAmount("pp", "platinum", "platin", "platine", "platino")],
+];
+const GOLD_WORDS = `(?:${whole("gold\\p{L}*|gp|gm|po|mo|oro|d['’]or|\\p{L}*gold\\p{L}*")})`;
+
+export function otherCoinCounted(reason: unknown, count: number): Denomination | null {
+  const text = String(reason ?? "");
+  if (!Number.isInteger(count) || count < 1 || coinWords(GOLD_WORDS).test(text)) {
+    return null;
+  }
+  for (const [code, amount] of OTHER_COINS) {
+    // One word may stand between the number and its coin ("3 alte Kupfermünzen").
+    if (coinWords(`${count}\\s*(?:\\p{L}+\\s+)?(?:${amount})`).test(text)) {
+      return code;
+    }
+  }
+  return null;
 }
 
 export type PurseChange = {

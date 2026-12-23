@@ -6,6 +6,34 @@ Open Game Master is its own application, MIT licensed; see
 [LICENSE](../LICENSE). The parts of it that came from other projects are
 listed below, each under its own terms.
 
+## Optional local narration
+
+Built-in Kokoro is not part of Open Game Master's code, its Docker image or
+its apps. When an admin selects **Download Kokoro**, the host fetches these
+itself, each at a pinned version and checked against its SHA-256 digest:
+
+- the English voices and quantized weights of
+  [hexgrad's Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) from
+  [ONNX Community](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX)
+  (Apache-2.0);
+- [phonemizer](https://github.com/xenova/phonemizer.js) 1.2.1 from npm. Its
+  package lists Apache-2.0, but its build embeds
+  [eSpeak NG](https://github.com/espeak-ng/espeak-ng) compiled to
+  WebAssembly, which is GPL-3.0-or-later;
+- [LAME](https://lame.sourceforge.net/), the MP3 encoder, as the unmodified
+  [@breezystack/lamejs](https://github.com/shijinyu/lamejs) 1.2.7 from npm
+  (LGPL-3.0).
+
+Narration from an OpenAI Realtime model arrives as raw audio and is encoded
+to MP3 with the same pinned lamejs file. A host that never downloaded Kokoro
+fetches that one file, with the same digest check, before its first Realtime
+clip.
+
+Because these copyleft parts are downloaded by the host rather than shipped,
+nothing Open Game Master distributes includes them. The speech worker runs them
+with [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT), which the
+server already ships for its memory search.
+
 ## Game rules data (SRD 5.1)
 
 The rules data in `src/lib/srd/` (skills, classes, races, backgrounds, and
@@ -149,7 +177,13 @@ from Russian speakers. The translated rules and SRD names
 license, and the book's legal page keeps Wizards' attribution statement. The
 Russian interface catalog (`src/lib/i18n/ru.json`) began as the same
 contributor's translation, was completed by a machine pass, and follows this
-project's license.
+project's license. The Russian readings of the content pack
+(`src/lib/content/reading-ru/`, with the creature descriptions in
+`src/lib/content/creature-descriptions-ru.json`) translate the pack's own
+entries, the SRD 5.1's and the third-party books' alike, and each is shown
+beside the book its English names. They are machine-assisted translations
+with a Russian speaker's edits; not every line has had a second native
+review.
 
 ### The SRD 5.1 goods in the content pack
 
@@ -280,6 +314,52 @@ line too (`src/app/licenses/page.tsx`, held there by
 
 An export's `settings` (where WorldForge keeps API keys) is never read or
 stored.
+
+## Decoders for uploaded session recordings
+
+A session recording uploaded as WAV, or recorded in the page, is read by
+Open Game Master's own code. For the compressed formats the host fetches a
+decoder from npm's published files the first time a recording needs it,
+each pinned by version and checked against its SHA-256 digest
+(`src/lib/session-upload/decoder-assets.ts`), and keeps it under
+`models/speech/decoders`:
+
+- MP3: [mpg123-decoder](https://github.com/eshaz/wasm-audio-decoders) 1.0.3
+  (MIT), which embeds [mpg123](https://www.mpg123.de/) compiled to
+  WebAssembly (LGPL-2.1);
+- FLAC and Ogg Vorbis: `@wasm-audio-decoders/flac` 0.2.12 and
+  `@wasm-audio-decoders/ogg-vorbis` 0.1.20 (MIT), which embed libFLAC and
+  libvorbis (BSD-3-Clause) and codec-parser (LGPL-3.0-or-later);
+- Opus (Ogg and WebM) and AAC (M4A, MP4): [@moq/libav](https://www.npmjs.com/package/@moq/libav)
+  0.22.0, a [libav.js](https://github.com/Yahweasel/libav.js) build of
+  ffmpeg's decoders with Opus (LGPL-2.1-or-later).
+
+They are copyleft, so they are fetched by the host rather than shipped:
+nothing Open Game Master distributes includes them. The repository lists
+them as development dependencies only, so its tests can run offline.
+
+## Telling voices apart in session recordings
+
+A session recorded with one microphone has its voices told apart by Open
+Game Master's own code (`src/lib/speaker-separation`), which runs two
+small models on the ONNX runtime the server already ships. Neither ships
+with the application: an admin downloads them from Admin > Speech, from
+Hugging Face at pinned commits, each checked against its SHA-256 digest
+(`src/lib/speaker-separation/models.ts`), into `models/speech/voices-1`:
+
+- [pyannote segmentation 3.0](https://huggingface.co/pyannote/segmentation-3.0)
+  (MIT, CNRS), in the ONNX export published by the
+  [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) project;
+- [3D-Speaker](https://github.com/modelscope/3D-Speaker) CAM++ trained on
+  VoxCeleb (Apache-2.0, Alibaba DAMO Academy), in the same project's ONNX
+  export.
+
+The test excerpt `scripts/fixtures/audio/table-voices.flac` (30 seconds of
+meeting ES2004a, headset mix) and the measurements in the pull request come
+from the [AMI Meeting Corpus](https://groups.inf.ed.ac.uk/ami/corpus/)
+(CC BY 4.0), with speaker references from
+[pyannote/AMI-diarization-setup](https://github.com/pyannote/AMI-diarization-setup)
+(MIT).
 
 ## pdf.js (the adventure PDF reader)
 

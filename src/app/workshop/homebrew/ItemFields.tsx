@@ -1,5 +1,7 @@
 "use client";
 
+import { hasContext } from "@/lib/i18n/translate";
+import { itemTagLabel } from "@/lib/workshop/option-labels";
 import {
   ARMOR_CATEGORIES,
   GEAR_LIMITS,
@@ -24,6 +26,7 @@ import {
 } from "@/app/workshop/homebrew/fields";
 import { DAMAGE_TYPES } from "@/app/workshop/homebrew/types";
 import { ItemEffectsBlock } from "@/app/workshop/homebrew/EffectListFields";
+import { FeatureActionsFields } from "@/app/workshop/homebrew/FeatureActionsFields";
 import { SectionHead } from "@/components/ui/SectionHead";
 import { Select } from "@/components/ui/Select";
 import type { Data } from "@/app/workshop/homebrew/draft";
@@ -42,6 +45,8 @@ import { WhenUsedField } from "@/app/workshop/homebrew/WhenUsedField";
 import { WeaponBaseField } from "@/app/workshop/homebrew/WeaponBaseField";
 import { DAMAGE_TYPE_BLURBS, WEAPON_PROPERTY_BLURBS, glossaryFor } from "@/lib/help/terms";
 import { useT } from "@/lib/locale";
+import { hostOffers, useCapabilities } from "@/lib/use-capabilities";
+import { CraftCostFields, EnhanceSlotsField, GrowthBlock } from "@/app/workshop/homebrew/ItemGrowthFields";
 
 // "1d8 slashing" as the two things a DM actually decides. A type the list
 // does not know (a homebrew "1d6 chitin-shredding") stays in the dice box
@@ -137,6 +142,7 @@ function WeaponBlock({ weapon, onChange }: { weapon: Weapon; onChange: (next: We
         />
         <NumberField
           label={t("Range (ft)")}
+          distance
           value={num(weapon.rangeFt)}
           min={0}
           max={600}
@@ -147,6 +153,7 @@ function WeaponBlock({ weapon, onChange }: { weapon: Weapon; onChange: (next: We
         {num(weapon.rangeFt) ? (
           <NumberField
             label={t("Long range (ft)")}
+            distance
             value={num(weapon.longRangeFt)}
             min={0}
             max={1200}
@@ -264,6 +271,8 @@ export function ItemFields({ data, onChange }: { data: Data; onChange: (next: Da
   const weapon = (data.weapon ?? {}) as Weapon;
   const armor = (data.armor ?? {}) as Armor;
   const effects = Array.isArray(data.effects) ? (data.effects as MagicItemEffect[]) : [];
+  // Growth, a recipe and enhancement slots save only where the host keeps them.
+  const evolving = hostOffers(useCapabilities(), "evolvingItems");
 
   return (
     <div className="space-y-3">
@@ -319,7 +328,7 @@ export function ItemFields({ data, onChange }: { data: Data; onChange: (next: Da
           options={ITEM_TAGS}
           selected={Array.isArray(data.tags) ? (data.tags as string[]) : []}
           onChange={(next) => set({ tags: next.length ? next : undefined })}
-          labels={TAG_LABELS}
+          labels={hasContext(t.locale, "item.tag") ? Object.fromEntries(ITEM_TAGS.map(tag => [tag, itemTagLabel(tag, t.locale)])) : TAG_LABELS}
         />
       </Field>
       {hasItemTag({ name: "", tags: listedItemTags(data.tags) }, "scroll") ? <ScrollSpellField data={data} set={set} /> : null}
@@ -346,6 +355,7 @@ export function ItemFields({ data, onChange }: { data: Data; onChange: (next: Da
             />
           </div>
           <ItemEffectsBlock effects={effects} onChange={(next) => set({ effects: next })} />
+          <FeatureActionsFields value={data.actions} item canSpendUses={Boolean(data.charges)} onChange={(actions) => set({ actions })} />
           <div className="flex flex-wrap gap-3">
             <CheckField
               label={t("It is also a weapon")}
@@ -367,6 +377,13 @@ export function ItemFields({ data, onChange }: { data: Data; onChange: (next: Da
           <ChecksBlock data={data} set={set} />
           <AttunementBlock data={data} set={set} />
           <SentienceBlock data={data} set={set} />
+          {evolving ? (
+            <>
+              <GrowthBlock data={data} set={set} />
+              <CraftCostFields value={data.recipe} onChange={(recipe) => set({ recipe })} title={t("Made by downtime")} empty={t("no recipe: it cannot be crafted")} />
+              <EnhanceSlotsField data={data} set={set} />
+            </>
+          ) : null}
         </div>
       ) : null}
     </div>

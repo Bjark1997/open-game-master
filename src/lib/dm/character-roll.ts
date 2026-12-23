@@ -22,16 +22,17 @@
 
 import { playerIdOf } from "@/lib/lent-character-logic";
 import { beforeRollWords, ownBeforeRollChoices } from "@/lib/dm/before-roll-logic";
-import { entryDice, rollExpression, type Advantage, type RollResult } from "@/lib/dice";
+import { entryDice, rolledAdvantage, rollExpression, type Advantage, type RollResult } from "@/lib/dice";
 import { heroRollTag, type RollTag } from "@/lib/dice-script-logic";
 import { dicePreferencesOf, type DecidedRoll, type DmTurn } from "@/lib/db/dm-turns";
 import type { Campaign } from "@/lib/db/campaigns";
 import type { RollKind, RollVisibility, StoredRoll } from "@/lib/db/rolls";
 import { getSheetById } from "@/lib/db/sheets";
 import { parkReasonFor } from "@/lib/dice/held-rolls";
-import { afterAttackOptions, afterRollOptions, type AfterRollOption } from "@/lib/dm/after-roll-logic";
+import { afterAttackOptions, afterRollOptions, gmSituationalOptions, type AfterRollOption } from "@/lib/dm/after-roll-logic";
 import { afterRollRow } from "@/lib/dm/after-roll-table";
 import { allyChoicesFor, reactionFreeFor, rollsCanWait } from "@/lib/dm/after-roll";
+import { gmOf, gmSettles } from "@/lib/dm/situational-auto";
 import { afterRollDeadline } from "@/lib/dm/after-roll-timer";
 import { heldDieWaits, settleHeldDie } from "@/lib/dm/forced-save";
 import { foretoldLeft } from "@/lib/dm/foretold-logic";
@@ -196,7 +197,9 @@ function rollAtDoor(campaign: Campaign, stale: CharacterSheet, asked: CharacterR
     kind: roll.kind,
     detail: roll.detail,
     expression: roll.expression,
-    advantage: roll.advantage ?? "none",
+    // The card tells a player on their own dice to roll both: the merged
+    // state the site says, else what the expression holds.
+    advantage: rolledAdvantage(roll.expression, roll.advantage),
     // An attack's card names the number it must reach, as a check's does.
     dc: roll.attack ? roll.attack.ac : typeof roll.dc === "number" ? roll.dc : null,
     reason: roll.reason ?? roll.detail,
@@ -214,6 +217,10 @@ function rollAtDoor(campaign: Campaign, stale: CharacterSheet, asked: CharacterR
   // answer is armed and taken as the roll lands, so the card does not ask
   // again (foresight.ts, chronal-shift.ts).
   const waits = mayWait && roll.kind !== "damage" && roll.kind !== "custom" && rollsCanWait(sheet) && !shiftArmedFor(campaign.id, tag);
+  // A sheet the storyteller plays waits only on its GM's tap, for a
+  // situational bonus to a save or a check the engine cannot read
+  // (situational-auto.ts).
+  const settledBy = !waits && mayWait && !roll.attack && !rollsCanWait(sheet) && gmSettles(sheet, [roll.kind === "saving_throw" ? "save" : "check"]) ? gmOf(campaign) : null;
   // Portent replaces the d20 before it is thrown: a wizard holding a number
   // decides here, as on a requested check (invoke-roll.ts). So does a druid's
   // Weal or a sorcerer's Restore Balance (before-roll-logic.ts, issue #908).
@@ -224,6 +231,22 @@ function rollAtDoor(campaign: Campaign, stale: CharacterSheet, asked: CharacterR
   const mark = tapeMark();
   const throwOnce = () => (roll.throwIt ? roll.throwIt() : rollExpression(roll.expression, undefined, { ...(tag ? { purpose: tag } : {}) }));
   const thrown = throwOnce();
+  if (settledBy) {
+    const options = gmSituationalOptions(sheet, { kind: roll.kind, outcome: thrown, dc: typeof roll.dc === "number" ? roll.dc : null });
+    if (options.length) {
+      parkHeldCall(
+        {
+          ...card,
+          sheet: { ...card.sheet, userId: settledBy },
+          parkedFor: "after_roll",
+          thrown: { outcome: thrown, options, choosing: false, landing: { status: "fallback", physical: false, source: "digital" }, deadline: afterRollDeadline(campaign.id, settledBy), gmSettles: true },
+          note: `Waiting on the GM to say whether ${sheet.name}'s bonus holds.`,
+        },
+        mark,
+      );
+    }
+    return thrownHere(thrown);
+  }
   if (waits) {
     const options = choicesFor(campaign, sheet, roll, thrown);
     if (options.length) {

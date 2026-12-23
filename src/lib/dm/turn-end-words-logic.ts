@@ -16,7 +16,15 @@
 // anywhere before it in the sentence makes it a plan, not the end ("Wenn ich
 // treffe, beende ich meinen Zug", "Si je touche, je termine mon tour").
 
-type TurnWords = { ends: RegExp[]; not: RegExp; condition: RegExp };
+// `turn` holds every word a player could end a turn with, the plain phrasings
+// above and the looser ones the reader still reads ("Weiter zum Goblin",
+// "Au suivant", "Listo, siguiente"). Words with none of them only declare
+// what the character does ("Kara greift Kaelen mit dem Holzschwert an."),
+// and end nothing: Qwen as the reader read that line as the end of Kara's
+// turn and the foes went before she could move (play-test 2026-12-18), as
+// the helper model did in English (claims-logic.ts englishOnlyDeclares,
+// issue 966). The list errs wide: a word too many only asks the reader.
+type TurnWords = { ends: RegExp[]; not: RegExp; condition: RegExp; turn: RegExp };
 
 // Letters by Unicode: \b would take "è" or "ñ" for a gap.
 const L = "\\p{L}\\p{N}_";
@@ -38,6 +46,7 @@ const WORDS: Partial<Record<string, TurnWords>> = {
     ],
     not: word("nicht|kein|keinen|nie|niemals"),
     condition: word("wenn|falls|sobald|bevor|ob|bis|ohne|sollte"),
+    turn: word("z(?:u|ü)g(?:e|es)?|runden?|fertig|vorbei|war['’]?s|wär['’]?s|war\\s+es|alles|reicht|mehr\\s+nicht|pass(?:e|en|t)?|ende|beend\\p{L}*|schluss|nichts\\s+(?:mehr|weiter)|weiter|dran|nächste\\p{L}*|durch|erledigt"),
   },
   french: {
     ends: [
@@ -51,6 +60,7 @@ const WORDS: Partial<Record<string, TurnWords>> = {
     ],
     not: new RegExp(`(?<![${L}])(?:ne|pas|jamais)(?![${L}])|(?<![${L}])n['’]`, "iu"),
     condition: new RegExp(`(?<![${L}])(?:si|quand|lorsque|dès\\s+que|avant\\s+de|avant\\s+que|sans|jusqu['’]à)(?![${L}])|(?<![${L}])s['’]il`, "iu"),
+    turn: word("tours?|fini\\p{L}*|finis|termin\\p{L}*|ach[eè]v\\p{L}*|clos|fin|tout|pass\\p{L}*|rien\\s+(?:d['’]autre|de\\s+plus)|c['’]est\\s+bon|voilà|fait|suivant\\p{L}*|à\\s+toi|a\\s+toi|à\\s+vous|prochain\\p{L}*"),
   },
   spanish: {
     ends: [
@@ -64,15 +74,22 @@ const WORDS: Partial<Record<string, TurnWords>> = {
     ],
     not: word("no|nunca|jamás|jamas"),
     condition: word("si|cuando|antes\\s+de|antes\\s+que|sin|hasta|en\\s+cuanto|mientras"),
+    turn: word("turnos?|termin\\p{L}*|acab\\p{L}*|finaliz\\p{L}*|cierro|fin|todo|paso|pas[aoé]\\p{L}*|nada|ya\\s+est[aá]|hecho|siguiente|listo|lista|te\\s+toca|os\\s+toca|pr[oó]xim\\p{L}*"),
   },
 };
+
+// A player may write English at any table ("then I end my turn" at a French
+// one): its words of a turn's end leave the line to the reader too, as
+// claims-logic.ts ENGLISH_TURN_WORDS.
+const ENGLISH_TURN = word("turn|done|finish(?:ed|es)?|over|pass(?:es|ing)?|end(?:s|ed|ing)?|nothing\\s+(?:else|more)|that['’]?s\\s+(?:it|all)|next");
 
 const SENTENCE_END = /[.!?\n]/g;
 const CLAUSE_MARK = /[,;:]/;
 
 // True when the words end the turn now, false when they name its end only to
-// keep it open, ask about it or plan it, and null when they say nothing of
-// it or the language has no list (the reader decides).
+// keep it open, ask about it or plan it, or hold no word of a turn's end at
+// all, and null when they end it some other way or the language has no list
+// (the reader decides).
 export function turnEndInWords(text: string, language: string): boolean | null {
   const words = WORDS[language];
   if (!words) {
@@ -100,5 +117,21 @@ export function turnEndInWords(text: string, language: string): boolean | null {
       }
     }
   }
-  return named ? false : null;
+  return named || !(words.turn.test(text) || ENGLISH_TURN.test(text)) ? false : null;
+}
+
+// The send-back for a fight turn its player declared and ended in words that
+// the reply told with no call (turn.ts): the move, the attack and the end
+// are the engine's, and only a call makes them.
+export function declaredTurnPrompt(name: string): string {
+  return `[System] ${name}'s player declared what ${name} does and said the turn ends, but your reply called no tool, so nothing happened on the board: no move, no attack, and the turn is still ${name}'s. Resolve what the player declared with the tools now, in order (move_token to walk toward the target as far as their speed allows, then pc_attack if the target is in reach), then end_turn for ${name} as the player said. Do not tell a walk or a blow the tools did not make; narrate from their results.`;
+}
+
+// The send-back for an attack the player's own words declared with no fight
+// running, which the reply only told (turn.ts): the fight, the walk and the
+// blow are the engine's, and only calls make them. The way out stays open: a
+// reader may have taken a remark for an attack.
+export function declaredAttackPrompt(words: string): string {
+  const quote = words.length > 160 ? `${words.slice(0, 157)}...` : words;
+  return `[System] A player declared an attack ("${quote}") and no encounter is running, but your reply called no tool, so nothing was resolved: no fight, no initiative, no move, no blow. If they attack a creature, call start_encounter now with the foes involved, then resolve the attack with the combat tools in order (move_token to close the distance as far as their speed allows, then pc_attack if the target is in reach). Narrate only what the results show. If the words attack no one, call no tool and give the same narration again.`;
 }

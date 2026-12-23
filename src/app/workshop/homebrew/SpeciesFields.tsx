@@ -1,5 +1,6 @@
 "use client";
 
+import { workshopChoiceLabel } from "@/lib/workshop/option-labels";
 import { Plus, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { ui } from "@/lib/ui";
@@ -23,6 +24,8 @@ import { speciesHoldsTrait } from "@/lib/srd/race-id";
 import { heldTraitNames, MOVE_MODES, movesByTraits, resistanceTrait, resistedByTraits, speedTrait, traitParagraphs, withTrait, type MoveMode } from "@/lib/workshop/species-traits";
 import { FeatureUsesFields } from "@/app/workshop/homebrew/FeatureUsesFields";
 import { FeatureEffectsFields } from "@/app/workshop/homebrew/EffectListFields";
+import { FeatureActionsFields } from "@/app/workshop/homebrew/FeatureActionsFields";
+import { workshopCounterPicks } from "@/lib/srd/feature-action-presets";
 import type { MagicItemEffect } from "@/lib/srd/magic-items";
 import type { WorkshopUse } from "@/lib/srd/workshop-uses";
 import { textKey } from "@/lib/language/text-logic";
@@ -30,6 +33,8 @@ import { DAMAGE_TYPES } from "@/lib/dm/damage-logic";
 import { AddFromList } from "@/components/ui/AddFromList";
 import { RACE_LIMITS } from "@/lib/homebrew/race-data";
 import { useT } from "@/lib/locale";
+import { SpeedFields } from "@/app/workshop/homebrew/SpeedFields";
+import { readSpeciesSpeeds, speedWords } from "@/lib/homebrew/species-speeds";
 
 // A species: the numbers the builder reads (scores, speed, size, languages),
 // the structured grants the SRD's races carry (skills, tools, weapon and
@@ -128,7 +133,7 @@ function Languages({ data, set }: Props) {
   return (
     <div className="space-y-1.5 text-sm">
       <SectionHead title={t("Languages")} glyph="system-lore" className="mb-1" />
-      <ChipList items={known} onChange={(languages) => set({ languages })} options={LANGUAGES} prompt={t("Add a language")} max={12} />
+      <ChipList items={known} onChange={(languages) => set({ languages })} options={LANGUAGES} labelFor={(value) => workshopChoiceLabel(value, LANGUAGES, t.locale)} prompt={t("Add a language")} max={12} />
       <div className="flex flex-wrap items-center gap-2 text-[11px] text-stone-400">
         <span>{t("Plus")}</span>
         <NumberStepper size="sm" label={t("Languages of the player's choice")} value={num(data.bonusLanguages)} min={0} max={4} onChange={(bonusLanguages) => set({ bonusLanguages: bonusLanguages || undefined })} />
@@ -136,7 +141,7 @@ function Languages({ data, set }: Props) {
       </div>
       <div className="space-y-1">
         <span className="text-[11px] text-stone-400">{t("Or a pick from a short list (\"Common or Undercommon\")")}</span>
-        <ChipList items={from} onChange={(next) => putChoice({ from: next })} options={LANGUAGES} prompt={t("Offer a language")} max={12} />
+        <ChipList items={from} onChange={(next) => putChoice({ from: next })} options={LANGUAGES} labelFor={(value) => workshopChoiceLabel(value, LANGUAGES, t.locale)} prompt={t("Offer a language")} max={12} />
         {from.length ? (
           <span className="live-in flex items-center gap-2 text-[11px] text-stone-400">
             {t("The player picks")}
@@ -197,11 +202,11 @@ function Training({ data, set }: Props) {
       ) : null}
       <div className="col-span-2 space-y-1 sm:col-span-4">
         <span className="text-[11px] text-stone-400">{t("Tools it is proficient with")}</span>
-        <ChipList items={tools} onChange={(next) => set({ tools: next.length ? next : undefined })} options={TOOLS} prompt={t("Add a tool")} max={6} />
+        <ChipList items={tools} onChange={(next) => set({ tools: next.length ? next : undefined })} options={TOOLS} labelFor={(value) => workshopChoiceLabel(value, TOOLS, t.locale)} prompt={t("Add a tool")} max={6} />
       </div>
       <div className="col-span-2 space-y-1 sm:col-span-4">
         <span className="text-[11px] text-stone-400">{t("Or one tool of the player's choice from")}</span>
-        <ChipList items={toolFrom} onChange={(from) => putToolChoice({ from })} options={TOOLS} prompt={t("Offer a tool")} max={12} />
+        <ChipList items={toolFrom} onChange={(from) => putToolChoice({ from })} options={TOOLS} labelFor={(value) => workshopChoiceLabel(value, TOOLS, t.locale)} prompt={t("Offer a tool")} max={12} />
       </div>
       <div className="col-span-2 space-y-1 sm:col-span-4">
         <span className="text-[11px] text-stone-400">{t("Armor training")}</span>
@@ -209,7 +214,7 @@ function Training({ data, set }: Props) {
       </div>
       <div className="col-span-2 space-y-1 sm:col-span-4">
         <span className="text-[11px] text-stone-400">{t("Weapon training")}</span>
-        <ChipList items={weapons} onChange={(next) => set({ weapons: next.length ? next : undefined })} options={WEAPONS} prompt={t("Add a weapon")} max={12} />
+        <ChipList items={weapons} onChange={(next) => set({ weapons: next.length ? next : undefined })} options={WEAPONS} labelFor={(value) => workshopChoiceLabel(value, WEAPONS, t.locale)} prompt={t("Add a weapon")} max={12} />
       </div>
       <SelectField
         label={t("A cantrip from")}
@@ -280,7 +285,13 @@ function Spells({ data, set }: Props) {
 export function SpeciesFields({ data, set }: Props) {
   const t = useT();
   const speed = (data.speed as { walk?: number } | undefined)?.walk ?? 30;
-  const spells = hostOffers(useCapabilities(), "speciesSpells");
+  const capabilities = useCapabilities();
+  const spells = hostOffers(capabilities, "speciesSpells");
+  // Flying, swimming and climbing as speeds of their own, on a host that
+  // keeps them (src/lib/homebrew/species-speeds.ts); an older one keeps the
+  // walking speed only, and its speeds stay trait words.
+  const speeds = hostOffers(capabilities, "speciesSpeeds");
+  const speedBlock = (data.speed && typeof data.speed === "object" ? data.speed : {}) as Data;
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -291,7 +302,7 @@ export function SpeciesFields({ data, set }: Props) {
           onChange={(size) => set({ size })}
           hint={t("A Small creature swings a heavy weapon at disadvantage.")}
         />
-        <NumberField label={t("Speed (ft)")} value={speed} min={5} max={120} step={5} onChange={(walk) => set({ speed: { walk: walk === "" ? 30 : walk } })} />
+        <NumberField distance label={t("Speed (ft)")} value={speed} min={5} max={120} step={5} onChange={(walk) => set({ speed: { ...speedBlock, walk: walk === "" ? 30 : walk } })} />
         <TextField
           label={t("Vision")}
           value={String(data.vision ?? "")}
@@ -310,6 +321,12 @@ export function SpeciesFields({ data, set }: Props) {
           {t("Heavy armor never slows it")}
         </label>
       </div>
+      {speeds ? (
+        <div className="space-y-1">
+          <SpeedFields value={speedBlock} walk={speed} onChange={(picked) => set({ speed: { walk: speed, ...picked } })} />
+          <p className="text-[11px] text-stone-500">{t("Every one of its people moves this way. The board, the swimming and falling rules and the sheet read these as they read a magic item's speeds.")}</p>
+        </div>
+      ) : null}
       <AbilityIncreases data={data} set={set} />
       <Languages data={data} set={set} />
       <Training data={data} set={set} />
@@ -319,7 +336,7 @@ export function SpeciesFields({ data, set }: Props) {
         <SpeciesTraitPicker traits={String(data.traits ?? "")} onChange={(traits) => set({ traits })} />
         <TextArea
           label={t("Traits")}
-          value={String(data.traits ?? "")}
+          value={String(data.traits ?? "")} readingPath="traits"
           onChange={(traits) => set({ traits })}
           placeholder={"**_Marsh Stride._** Difficult terrain in wetlands costs you no extra movement.\n\n**_Reed Sight._** You have advantage on Perception checks in tall grass."}
           rows={6}
@@ -328,7 +345,7 @@ export function SpeciesFields({ data, set }: Props) {
         />
         <TraitsRead traits={String(data.traits ?? "")} />
         <Resistances traits={String(data.traits ?? "")} onChange={(traits) => set({ traits })} />
-        <Moves traits={String(data.traits ?? "")} walk={speed} onChange={(traits) => set({ traits })} />
+        <Moves traits={String(data.traits ?? "")} walk={speed} onChange={(traits) => set({ traits })} fields={speeds ? speedWords(readSpeciesSpeeds(speedBlock)) : null} />
         <TraitUses data={data} set={set} />
         <DraconicNote traits={String(data.traits ?? "")} choice={Boolean(data.variants)} />
       </div>
@@ -352,10 +369,20 @@ function TraitsRead({ traits }: { traits: string }) {
 // How the species moves at the table besides walking, and a pick for
 // another speed, written as a trait the board reads (species-traits.ts
 // speedTrait) at the species' walking speed, where it stays editable.
-function Moves({ traits, walk, onChange }: { traits: string; walk: number; onChange: (traits: string) => void }) {
+// `fields`: the speeds picked above, in words, on a host that keeps them;
+// the traits' own speeds are said beside them, and no trait is written.
+function Moves({ traits, walk, onChange, fields }: { traits: string; walk: number; onChange: (traits: string) => void; fields: string | null }) {
   const t = useT();
   const moves = movesByTraits(traits);
   const words: Record<MoveMode, string> = { fly: t("flies"), swim: t("swims"), climb: t("climbs") };
+  if (fields !== null) {
+    const all = [fields, ...(moves.length ? [t("its traits say it {list}", { list: moves.map((mode) => words[mode]).join(", ") })] : [])].filter(Boolean);
+    return (
+      <p className="live-in text-[11px] text-stone-400" data-species-moves>
+        {all.length ? t("Moves at the table: walks, and {list}.", { list: all.join("; ") }) : t("Only walks at the table.")}
+      </p>
+    );
+  }
   return (
     <div className="flex flex-wrap items-center gap-2 text-[11px] text-stone-400" data-species-moves>
       <span>{moves.length ? t("Moves at the table: walks, and {list}.", { list: moves.map((mode) => words[mode]).join(", ") }) : t("Only walks at the table.")}</span>
@@ -390,6 +417,12 @@ function TraitUses({ data, set }: Props) {
     const rest = heldEffects.filter((entry) => textKey(entry.trait) !== textKey(trait) && named(entry.trait));
     set({ traitEffects: effects ? [...rest, { trait, effects }] : rest.length ? rest : undefined });
   };
+  const heldActions = Array.isArray(data.traitActions) ? (data.traitActions as Array<{ trait: string; actions: Data[] }>) : [];
+  const writeActions = (trait: string, actions: Data[] | undefined) => {
+    const rest = heldActions.filter((entry) => textKey(entry.trait) !== textKey(trait) && named(entry.trait));
+    set({ traitActions: actions ? [...rest, { trait, actions }] : rest.length ? rest : undefined });
+  };
+  const traitCounters = workshopCounterPicks(held.map((entry) => ({ name: entry.trait, uses: entry })));
   return (
     <div className="space-y-1" data-species-trait-uses>
       {names.map((name) => (
@@ -397,6 +430,12 @@ function TraitUses({ data, set }: Props) {
           <span className="text-[11px] text-stone-300">{name}</span>
           <FeatureUsesFields value={held.find((entry) => textKey(entry.trait) === textKey(name))} onChange={(uses) => write(name, uses)} />
           <FeatureEffectsFields value={heldEffects.find((entry) => textKey(entry.trait) === textKey(name))?.effects} onChange={(effects) => writeEffects(name, effects)} />
+          <FeatureActionsFields
+            value={heldActions.find((entry) => textKey(entry.trait) === textKey(name))?.actions}
+            canSpendUses={held.some((entry) => textKey(entry.trait) === textKey(name))}
+            counters={traitCounters.filter((pick) => textKey(pick.label) !== textKey(name))}
+            onChange={(actions) => writeActions(name, actions)}
+          />
         </div>
       ))}
       <p className="text-[11px] text-stone-500">{t("A trait with limited uses is a card in a fight; the rest are words for the GM and the rules the table reads.")}</p>

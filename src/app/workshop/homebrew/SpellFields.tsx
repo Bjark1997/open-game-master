@@ -21,7 +21,9 @@ import type { Data } from "@/app/workshop/homebrew/draft";
 import { effectiveSpellPreview } from "@/lib/workshop/spell-preview";
 import { bundledSpellNames, materialCostFrom } from "@/lib/srd/spell-facts";
 import { useT } from "@/lib/locale";
+import { contentName } from "@/lib/content/names";
 import { hostOffers, useCapabilities } from "@/lib/use-capabilities";
+import { BalanceReadout } from "@/app/workshop/homebrew/BalanceReadout";
 
 // The spell form. The description is the part the engine reads its damage
 // out of, the same way it reads the SRD's, unless the block underneath says
@@ -116,7 +118,7 @@ export function SpellFields({
           <TextField
             label={t("Material", { context: "workshop.homebrew.spell.material" })}
             className="col-span-2"
-            value={String(data.material ?? "")}
+            value={String(data.material ?? "")} readingPath="material"
             onChange={(material) => {
               // A price in the words fills the price, as the books print it.
               const stated = materialCostFrom(material);
@@ -163,7 +165,7 @@ export function SpellFields({
           selected={tagged}
           onChange={(classes) => set({ classes })}
           labels={Object.fromEntries([
-            ...CLASS_IDS.map((id) => [id, id.charAt(0).toUpperCase() + id.slice(1)]),
+            ...CLASS_IDS.map((id) => [id, contentName("classes", id.charAt(0).toUpperCase() + id.slice(1), t.locale)]),
             ...ownClasses.map((klass) => [klass.id, klass.name]),
           ])}
         />
@@ -174,7 +176,7 @@ export function SpellFields({
 
       <TextField
         label={t("At higher levels")}
-        value={String(data.higher_level ?? "")}
+        value={String(data.higher_level ?? "")} readingPath="higher_level"
         onChange={(higher_level) => set({ higher_level })}
         placeholder="The damage increases by 1d6 for each slot level above 1st."
         maxLength={2000}
@@ -191,6 +193,7 @@ export function SpellFields({
           <p key={conflict} className="text-amber-300">{conflict}</p>
         ))}
       </div>
+      <BalanceReadout kind="spell" name="" data={data} />
 
       <SpellMechFields data={data} onChange={onChange} />
     </div>

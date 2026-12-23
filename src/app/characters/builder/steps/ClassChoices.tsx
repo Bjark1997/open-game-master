@@ -11,10 +11,11 @@ import type { BuilderActions, BuilderDerived } from "../useBuilderDerived";
 import type { BuilderState } from "../useBuilderState";
 import { PickPill, StepPanel } from "./shared";
 import { textKey } from "@/lib/language/text-logic";
+import { countedTools } from "../tool-count-logic";
 import { splitToolGrants, toolLabel } from "@/lib/srd/tool-choices";
 import { contentName } from "@/lib/content/names";
 import { builderSpeaks } from "@/lib/i18n/translate";
-import { optionFeatureName, optionKindRule, optionPicksSpells } from "@/lib/srd/options";
+import { optionFeatureName, optionKindRule, optionPicksSpells, optionReqWords } from "@/lib/srd/options";
 import { contentSlug } from "@/lib/help";
 import { useLocale, useT, useTp } from "@/lib/locale";
 import { subclassChoiceSummary } from "@/lib/content/subclass-choices";
@@ -213,9 +214,9 @@ export function ClassChoices({
                     className="min-h-10 grow text-left disabled:cursor-not-allowed"
                   >
                     <span className="block text-xs">{option.n}</span>
-                    {notYet || option.req || !spells ? (
+                    {notYet || optionReqWords(option) || !spells ? (
                       <span className="block text-sm text-stone-500">
-                        {notYet ? `Not yet: ${notYet} ` : option.req ? t("Requires {req}. ", { req: option.req }) : ""}
+                        {notYet ? t("Not yet: {reason}", { reason: notYet }) + " " : optionReqWords(option) ? t("Requires {req}. ", { req: optionReqWords(option) ?? "" }) : ""}
                         {spells ? "" : option.d}
                       </span>
                     ) : null}
@@ -225,7 +226,7 @@ export function ClassChoices({
                   ) : (
                     <InfoButton
                       label={option.n}
-                      meta={option.req ? t("Requires {req}", { req: option.req }) : undefined}
+                      meta={optionReqWords(option) ? t("Requires {req}", { req: optionReqWords(option) ?? "" }) : undefined}
                       text={option.d}
                     />
                   )}
@@ -331,6 +332,7 @@ export function ToolGrantPanels({
         // tool, so a pick is this panel's only where it was placed.
         const mine = toolGrants.chosen.filter((_, at) => toolGrants.placedIn[at] === index);
         const left = toolGrants.left[index] ?? 0;
+        const tools = countedTools(t, choice.label, choice.count);
         // Whose grant it is; a class taken second names its own levels
         // (derived.toolSources, backlog F9).
         const rawSource = derived.toolSources?.[index];
@@ -360,7 +362,7 @@ export function ToolGrantPanels({
           <StepPanel
             key={`${choice.label}-${index}`}
             anchor="tools"
-            title={tp("Tool proficiency: {count} {label}", "Tool proficiency: {count} {label}s", { count: choice.count, label: t(choice.label) })}
+            title={tools ? t("Tool proficiency: {tools}", { tools }) : tp("Tool proficiency: {count} {label}", "Tool proficiency: {count} {label}s", { count: choice.count, label: t(choice.label) })}
             help={
               left > 0 || source ? (
                 <>

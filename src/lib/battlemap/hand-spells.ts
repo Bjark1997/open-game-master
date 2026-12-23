@@ -1,6 +1,7 @@
 // Spell and class-feature cards for the Hand (docs/visual-overhaul-plan.md
 // 5.2): what a prepared spell or a limited-use feature costs, rolls and
 // spends, read from the same tables the cast and use_resource tools read.
+import { nameTables } from "@/lib/i18n/fr-tables";
 import { cardMetamagic } from "@/lib/dm/mt-srd-metamagic-logic";
 import { takesTheDead } from "@/lib/srd/dead-targets";
 import { BEST_EFFORT_NOTE, BEST_EFFORT_SHORT } from "@/lib/content/reading-logic";
@@ -21,7 +22,7 @@ import { breathChoices } from "@/lib/battlemap/mt-mr-hand";
 import { grantUses } from "@/lib/srd/granted-casts";
 import { computeSheetDerived, spellAttackFor, spellSaveDcFor } from "@/lib/srd";
 import { formulaMods } from "@/lib/srd/proficiency";
-import { counterSpendCards, pickLabel, playedAsSpendCard } from "@/lib/battlemap/hand-subclass";
+import { counterSpendCards, pickOption, playedAsSpendCard } from "@/lib/battlemap/hand-subclass";
 import { authoredSpendFor, gateHolds } from "@/lib/srd/authored-effects";
 import { nameChoice } from "@/lib/srd/feature-names";
 import { affinityCastType } from "@/lib/srd/dragon-ancestor";
@@ -82,6 +83,8 @@ import { compareNames, textKey } from "@/lib/language/text-logic";
 import { featureSpellReachFeet } from "@/lib/dm/ar-wbf-bard-casting-logic";
 import { forPlayers } from "@/lib/language/player-text";
 import { INFUSE_COUNTER, infusionPicks } from "@/lib/srd/infusion-picks";
+import { countersSpentByActions } from "@/lib/srd/action-cost";
+import { heldFeatureActions } from "@/lib/srd/workshop-actions";
 
 // ---- spells ----
 
@@ -212,7 +215,7 @@ export function castingCost(castingTime: string): HandCost | null {
 // How many darts, rays, beams or creatures one casting holds at this slot
 // and caster level, when more than one (castShares, the count the cast
 // tools hold the casting to).
-function spellShares(mech: SpellMech, spellLevel: number, slotLevel: number | null, casterLevel: number): HandShares | null {
+export function spellShares(mech: SpellMech, spellLevel: number, slotLevel: number | null, casterLevel: number): HandShares | null {
   if (!mech.darts && !mech.attacks && !mech.targets) return null;
   const count = castShares(mech, { spellLevel, slotLevel, casterLevel });
   if (count < 2) return null;
@@ -383,8 +386,9 @@ export function spellCard(sheet: CharacterSheet, turn: HandTurn, riders: CombatR
       : (typed && struck?.onHit ? t("{dice} {onHit}", { dice: typed, onHit: struck.onHit.replace(/^\+/, "+ ") }) : typed) ||
         (mech.buff
           ? // A buff with an aura that hurts (Spirit Guardians) names the
-            // engine's dice beside it; the card itself aims at no enemy.
-            `${mech.buff.condition}${mech.resolution === "buff" && rolled ? `, ${typedDice(rolled.dice, mech, null, t, locale)}` : ""}`
+            // engine's dice beside it; the card itself aims at no enemy. The
+            // effect reads in the reader's word, as a feature card's does.
+            `${conditionWord(mech.buff.condition, t, locale, name)}${mech.resolution === "buff" && rolled ? `, ${typedDice(rolled.dice, mech, null, t, locale)}` : ""}`
           : "");
   const roll =
     struck
@@ -400,8 +404,16 @@ export function spellCard(sheet: CharacterSheet, turn: HandTurn, riders: CombatR
     notes.push(t("Ends your concentration on {spell}.", { spell: sheet.concentratingOn }));
   }
   // A note the model reads too: its tool directions are not the player's
-  // (src/lib/language/player-text.ts).
-  const note = mech.note ? forPlayers(mech.note) : "";
+  // (src/lib/language/player-text.ts). The player's part goes through t() so
+  // a catalog can carry it; none does yet, so it reads in English until a
+  // translation pass covers the spell notes (issue #1499).
+  // A die that follows the target (Toll the Dead, issue 1539): the card is
+  // drawn before a target is picked, so it shows the plain dice and says
+  // what a creature missing hit points takes; the engine rolls the right one.
+  if (rolled?.wounded && damage && !beam) {
+    notes.push(t("{dice} against a creature missing hit points.", { dice: rolled.wounded }));
+  }
+  const note = mech.note ? t(forPlayers(mech.note)) : "";
   if (note) notes.push(note);
   if (slot && slot.level > fact.level) notes.push(t("Cast with a level {level} slot.", { level: slot.level }));
   if (free?.free && free.note) notes.push(free.note);
@@ -566,7 +578,7 @@ export function spellCard(sheet: CharacterSheet, turn: HandTurn, riders: CombatR
   const shared = plain || area ? null : spellShares(mech, fact.level, slotLevel ?? null, sheet.level);
   if (shared) card.shares = shared;
   // Whom or what this casting takes, beside the card's glyph (issue 845).
-  const words = spellTargetWords(card);
+  const words = spellTargetWords(card, t);
   if (words) card.targetWords = words;
   // No components, no slot and no room in the turn's spell rule: the ring asks
   // what use_item asks (src/lib/dm/spell-storing.ts).
@@ -692,7 +704,7 @@ function counterPick(def: ResourceDef, sheet: CharacterSheet, t: T = enT): HandC
   const found = authoredSpendFor(sheet, def.displayName);
   const does = found?.spend.does;
   if (!does || does.kind !== "choose" || found?.spend.pool?.id !== def.id) return null;
-  return { arg: "variant", label: t("Choose"), options: does.options.map((value) => ({ value, label: pickLabel(value) })) };
+  return { arg: "variant", label: t("Choose"), options: does.options.map((value) => pickOption(value, t)) };
 }
 
 export function featureCards(sheet: CharacterSheet, turn: HandTurn, t: T = enT, locale: Locale = "en"): HandCard[] {
@@ -701,6 +713,9 @@ export function featureCards(sheet: CharacterSheet, turn: HandTurn, t: T = enT, 
   // does (resource-tools.ts): Healing Hands' d4s, a Chef's treat.
   const fxMods = formulaMods(derived);
   const cards: HandCard[] = [];
+  // A workshop feature's uses its actions spend are dealt on the action cards
+  // (hand-actions.ts), each saying what it does.
+  const spentByActions = countersSpentByActions(sheet, heldFeatureActions(sheet));
   // An at-will feature (One with Shadows) has no counter on the sheet: its
   // card comes from the feature held, and reads no uses.
   for (const [id, state] of [...Object.entries(sheet.resources), ...heldAtWill(sheet)]) {
@@ -708,7 +723,7 @@ export function featureCards(sheet: CharacterSheet, turn: HandTurn, t: T = enT, 
     const def = sheetResourceDef(id, sheet);
     // A spell's free uses (a race's, a feat's free cast) ride the spell's
     // own card, which spends them (spellCard).
-    if (id.startsWith(RACIAL_COUNTER_PREFIX) || isFreeCastResource(id)) continue;
+    if (id.startsWith(RACIAL_COUNTER_PREFIX) || isFreeCastResource(id) || spentByActions.has(id)) continue;
     // Superiority dice ride attacks (riderCards); recoveries belong to a rest.
     // Ki is spent through its techniques, each a card of its own (hand-class.ts
     // Flurry of Blows, and the bonus-action moves in hand.ts).
@@ -815,6 +830,7 @@ export function featureCards(sheet: CharacterSheet, turn: HandTurn, t: T = enT, 
       id: `feature:${id}`,
       type,
       name,
+      ...(nameTables(locale)?.classResourceNames?.[id] && name !== def.displayName ? { engineName: def.displayName } : {}),
       cost,
       // The reach the spend holds a save to (counter-saves.ts), printed so
       // the card says how near a creature must be.
@@ -845,14 +861,14 @@ export function featureCards(sheet: CharacterSheet, turn: HandTurn, t: T = enT, 
             choice: {
               arg: "variant",
               label: t("Choose"),
-              options: effect.variants.map((value) => ({ value, label: pickLabel(nameChoice(value) ?? value) })),
+              options: effect.variants.map((value) => ({ ...pickOption(nameChoice(value) ?? value, t), value })),
             },
           }
         : {}),
       // A damage type the holder picks (Drake's Breath), and the beast a Wild
       // Shape becomes, sent as use_resource reads them.
       ...((effect.kind === "aoe" || effect.kind === "enemy_save") && effect.typeFromVariant?.length
-        ? { choice: { arg: "variant" as const, label: t("Type", { context: "table.hand.preview.type" }), options: breathChoices(sheet, def.id, effect.typeFromVariant).map((value) => ({ value, label: pickLabel(value) })) } }
+        ? { choice: { arg: "variant" as const, label: t("Type", { context: "table.hand.preview.type" }), options: breathChoices(sheet, def.id, effect.typeFromVariant).map((value) => pickOption(value, t)) } }
         : {}),
       ...(effect.kind === "wild_shape" && !sheet.wildShape ? { choice: wildShapeChoice(sheet, t) } : {}),
       ...(picked ? { choice: picked } : {}),

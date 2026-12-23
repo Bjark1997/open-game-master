@@ -41,6 +41,7 @@ import { senseCheckFailure } from "@/lib/srd/sense-checks";
 import { sightRotPenalty } from "@/lib/srd/afflictions";
 import { unknownRef, type ToolError } from "@/lib/dm/tool-errors";
 import { textKey } from "@/lib/language/text-logic";
+import { namesRoll } from "@/lib/dm/asked-check-logic";
 import { askedParts, checkParts, deathSaveParts, initiativeParts, rollAbility, rollSkill, type RollParts, type RollSaid } from "@/lib/roll-parts";
 import type { StoredRoll } from "@/lib/db/rolls";
 import { authoredCheckFloor } from "@/lib/srd/authored-effects-more";
@@ -305,8 +306,18 @@ export function rollAsksFromClaims(
   // Insight again). Held to the told total alone, never to being the same
   // roll, so a fresh attempt asked in words still rolls.
   recent: readonly MadeRoll[] = [],
+  // The table's language: words that name no roll ask for none
+  // (asked-check-logic.ts namesRoll).
+  language: string = "",
 ): { text: string; calls: ParsedToolCall[] } {
-  const asks = claims.filter((claim) => claim.kind === "roll_ask");
+  // A difficulty the words themselves state is a roll's, however they name
+  // it ("Der Schwierigkeitsgrad liegt bei 15"): the reader gives a dc only
+  // when one is stated, and a closing question states none.
+  const statesDc = (claim: Extract<NarrationClaim, { kind: "roll_ask" }>) =>
+    claim.dc !== undefined && new RegExp(`(?<!\\d)${claim.dc}(?!\\d)`).test(claim.quote);
+  const asks = claims
+    .filter((claim): claim is Extract<NarrationClaim, { kind: "roll_ask" }> => claim.kind === "roll_ask")
+    .filter((claim) => namesRoll(claim.quote, language) || statesDc(claim));
   if (!text || !asks.length) {
     return { text, calls: [] };
   }
@@ -483,6 +494,14 @@ export function rollsRecorded(rolls: readonly Pick<StoredRoll, "characterId" | "
   return made;
 }
 
+// The advantage a resolved d20 roll is made with, every source merged (an
+// item, a trait, a condition, the call's own ask), or undefined for a roll
+// with no d20 (damage, a custom roll): what the record and the player's roll
+// card say (src/lib/dice.ts rolledAdvantage).
+export function resolvedAdvantage(resolved: object): Advantage | undefined {
+  return (resolved as { advantage?: Advantage }).advantage;
+}
+
 // Resolve a request_roll call into a canonical expression using the sheet as
 // the only source of modifiers. Conditions on the sheet auto-derive
 // advantage/disadvantage (poisoned checks, restrained DEX saves) and can
@@ -581,6 +600,8 @@ function resolveUnfloored(
       // Condition name the caller must clear: an inspiration die was folded
       // into the expression and is now spent.
       spendInspiration?: string;
+      // A d20 roll's merged advantage (resolvedAdvantage).
+      advantage?: Advantage;
     }
   | { autoFail: true; detail: string; notes: string[] }
   | ToolError {
@@ -897,6 +918,9 @@ function resolveUnfloored(
     ];
     return {
       expression: `${base}${bonusDie}${featRider?.die ? `+${featRider.die}` : ""}`,
+      // What the d20 is rolled with, every source merged: what the roll is
+      // recorded with (a luck point's extra die is no advantage).
+      advantage: finalAdvantage,
       detail: skill.id,
       parts: checkParts({ skill: skill.id }),
       said: { parts: askedParts("skill_check", checkParts({ skill: skill.id })) },
@@ -926,6 +950,7 @@ function resolveUnfloored(
     ];
     return {
       expression: `${luckyBase}${bonusDie}`,
+      advantage,
       detail: "death",
       // In fields, as its one caller says it, which adds what rode it
       // (src/lib/dm/death.ts, roll-parts.ts deathSaveParts).
@@ -993,6 +1018,7 @@ function resolveUnfloored(
     return {
       // Jury-Rig: "gives a tool user +1d4 for 1 hour" (genre-cc-a-spends.ts).
       expression: `${luckyBase}${bonusDie}${args.kind === "ability_check" && args.tool && juryRigged(sheet) ? "+1d4" : ""}`,
+      advantage,
       detail: args.ability,
       parts: read,
       said: { parts: askedParts(args.kind, read) },
@@ -1022,6 +1048,7 @@ function resolveUnfloored(
     ];
     return {
       expression: `${luckyBase}${effects.diceSuffix}${bond ? `+${bond.dice}` : ""}`,
+      advantage,
       detail: "initiative",
       said: { parts: initiativeParts() },
       ...(initiativeNotes.length ? { conditionNotes: initiativeNotes } : {}),

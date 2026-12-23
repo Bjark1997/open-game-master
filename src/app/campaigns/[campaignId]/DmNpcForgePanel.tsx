@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { NpcLately, useWorldNews } from "@/app/campaigns/[campaignId]/WorldNewsPanel";
+import type { Genre, TableLanguage } from "@/lib/schemas/game-settings-options";
 import { Listed, PanelError } from "@/app/campaigns/[campaignId]/PanelKit";
 import { readLoad, readWrite, useLoadStatus } from "@/lib/load-state";
 import {
@@ -37,6 +39,9 @@ import { NpcEditorFields } from "@/app/workshop/cast/NpcEditorFields";
 import { compareNames, textKey } from "@/lib/language/text-logic";
 import { useT } from "@/lib/locale";
 import { StarterPicker } from "@/app/workshop/StarterPicker";
+import { SharedRecordNotices, useSharedRecord } from "@/app/workshop/coauthors/SharedRecord";
+import { refOf } from "@/lib/worldforge/model";
+import { personStarterOf } from "@/lib/workshop/starters/saved-logic";
 
 // The NPC forge.
 //
@@ -96,7 +101,8 @@ export function DmNpcForgePanel({
     };
   }, [campaignId]);
   // The table's setting, for the role picker's ordering.
-  const [genre, setGenre] = useState("");
+  const [genre, setGenre] = useState<Genre>();
+  const [language, setLanguage] = useState<TableLanguage>();
   // Whether "Before the story" can still matter here (issue 731).
   const [knownBeforeOpen, setKnownBeforeOpen] = useState(false);
   // The world's named places, for the location field's dropdown.
@@ -112,6 +118,9 @@ export function DmNpcForgePanel({
   const canSuggest = offersStoryModel(capabilities);
   const canPaint = offersImages(capabilities);
   const rows = layout === "rows";
+  // What the world has said of them lately (the living world), the GM's
+  // untold news marked: read again with the cast.
+  const news = useWorldNews(campaignId, refreshKey ?? 0);
 
   // The state lands in a .then callback rather than after an await, so the
   // refetch reads as "subscribe to an external system" to React and to the
@@ -121,12 +130,13 @@ export function DmNpcForgePanel({
   const { loaded, loadError, settle } = useLoadStatus();
   const load = useCallback(
     () =>
-      readLoad<{ npcs: Npc[]; graph: RelationGraph; genre?: string; knownBeforeOpen?: boolean }>(t, fetch(`/api/campaigns/${campaignId}/dm/npcs`), t("The cast", { context: "load.label.cast" })).then(
+      readLoad<{ npcs: Npc[]; graph: RelationGraph; genre?: Genre; tableLanguage?: TableLanguage; knownBeforeOpen?: boolean }>(t, fetch(`/api/campaigns/${campaignId}/dm/npcs`), t("The cast", { context: "load.label.cast" })).then(
         (outcome) => {
           if (outcome.payload) {
             setNpcs(outcome.payload.npcs);
             setGraph(outcome.payload.graph);
-            setGenre(outcome.payload.genre ?? "");
+            setGenre(outcome.payload.genre);
+            setLanguage(outcome.payload.tableLanguage);
             setKnownBeforeOpen(outcome.payload.knownBeforeOpen === true);
           }
           settle(outcome);
@@ -168,6 +178,11 @@ export function DmNpcForgePanel({
   }, [campaignId]);
 
   const selected = npcs.find((npc) => npc.id === selectedId) ?? null;
+  // In a shared workshop: a turn on the person open, one hold with their World
+  // tab page, and a save over another author's newer one refused to compare
+  // (SharedRecord.tsx). Nothing at a play table.
+  const shared = useSharedRecord("world", selected ? refOf("npc", selected.id) : null, Boolean(selected) && (!rows || editorOpen));
+  const lately = selected ? <NpcLately items={news?.items} names={[selected.name, ...(selected.aliases ?? [])]} /> : null;
   useOpenOnArrival(openId, loaded ? npcs : null, open);
   // In the workshop, an editor with changes is asked about before leaving.
   useUnsavedDraft(
@@ -206,21 +221,22 @@ export function DmNpcForgePanel({
     if (sent.unanswered) void load();
   }
 
-  async function save() {
+  // `over`: the other author's save that "Keep mine" knowingly replaces.
+  async function save(over?: string) {
+    if (selected && shared.locked) return;
     setBusy(true);
     setError("");
     try {
       const url = selected
         ? `/api/campaigns/${campaignId}/dm/npcs/${selected.id}`
         : `/api/campaigns/${campaignId}/dm/npcs`;
-      const sent = await readWrite<{ npc?: { id: string } }>(t,
-        fetch(url, {
-          method: selected ? "PATCH" : "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ draft }),
-        }),
-        t("That did not save."),
-      );
+      const request = fetch(url, {
+        method: selected ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ draft, ...(selected ? shared.baseFields(over) : {}) }),
+      });
+      if (await shared.clashed(await request.catch(() => null))) return;
+      const sent = await readWrite<{ npc?: { id: string } }>(t, request, t("That did not save."));
       if (sent.error !== null) {
         failed(sent);
         return;
@@ -241,14 +257,13 @@ export function DmNpcForgePanel({
     setBusy(true);
     setError("");
     try {
-      const sent = await readWrite(t,
-        fetch(`/api/campaigns/${campaignId}/dm/npcs/${selected.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        }),
-        t("That did not save."),
-      );
+      const request = fetch(`/api/campaigns/${campaignId}/dm/npcs/${selected.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...body, ...shared.baseFields() }),
+      });
+      if (await shared.clashed(await request.catch(() => null))) return;
+      const sent = await readWrite(t, request, t("That did not save."));
       if (sent.error !== null) {
         failed(sent);
         return;
@@ -384,12 +399,26 @@ export function DmNpcForgePanel({
       </button>
     ) : null;
 
+  const locked = Boolean(selected) && shared.locked;
   const editor = (
     <div className="space-y-3">
-      {selected ? null : (
+      {selected ? (
+        <SharedRecordNotices
+          shared={shared}
+          mine={draft}
+          project={(theirs) => draftFrom(theirs as Parameters<typeof draftFrom>[0])}
+          busy={busy}
+          onKeepTheirs={(theirs) => setDraft(draftFrom(theirs as Parameters<typeof draftFrom>[0]))}
+          onKeepMine={(base) => void save(base)}
+        />
+      ) : null}
+      <fieldset disabled={locked} className="contents">
+      {(
         <StarterPicker
           key={npcs.length}
           kind="person"
+          pickable={!selected}
+          save={{ name: draft.name, build: () => personStarterOf(draft) }}
           hint={t("A personality, wants and a way of talking. The name and the place are yours to give.")}
           draft={draft}
           onChange={setDraft}
@@ -412,12 +441,15 @@ export function DmNpcForgePanel({
         others={others}
         suggest={generateButton}
         genre={genre}
+        language={language}
         places={places}
         factions={factions}
         knownBeforeOpen={knownBeforeOpen}
       />
+      </fieldset>
 
       {onWorldEntry && selected ? <WorldEntryLink onOpen={() => onWorldEntry(selected.id)} /> : null}
+      <fieldset disabled={locked} className="contents">
       <div className="flex flex-wrap items-center gap-1.5">
         <button
           type="button"
@@ -515,6 +547,7 @@ export function DmNpcForgePanel({
           </>
         ) : null}
       </div>
+      </fieldset>
 
       {error ? <PanelError className="text-[11px]">{error}</PanelError> : null}
     </div>
@@ -563,6 +596,7 @@ export function DmNpcForgePanel({
           title={selected ? selected.name : t("Someone new")}
           className="lg:w-[min(92vw,40rem)]"
         >
+          {lately}
           {editor}
         </Sheet>
       </div>
@@ -576,6 +610,7 @@ export function DmNpcForgePanel({
       <Listed loaded={loaded} error={loadError} onRetry={() => void load()} loading="Calling the cast...">
         <CastChips npcs={npcs} selectedId={selectedId} onOpen={open} />
       </Listed>
+      {lately}
       {editor}
     </div>
   );

@@ -1,5 +1,6 @@
 "use client";
 
+import { hasContext } from "@/lib/i18n/translate";
 import { Plus, Wand2 } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/cn";
@@ -37,6 +38,7 @@ import { useLocale, useT } from "@/lib/locale";
 import { contentName } from "@/lib/content/names";
 import { damageWords } from "@/lib/dm/damage-logic";
 import type { Locale } from "@/lib/messages-logic";
+import { translate } from "@/lib/i18n/translate";
 
 // The half of the monster editor that picks rather than types.
 //
@@ -47,11 +49,13 @@ import type { Locale } from "@/lib/messages-logic";
 // MonsterFields already renders, and can be renamed, retyped or deleted
 // afterwards like anything hand-written.
 
+// Compact on a desk; on a phone a finger gets 40px (AGENTS.md), here and
+// wherever the block's chips and boxes are reused (a phase's defences).
 const input =
-  "rounded-md border border-stone-700 bg-stone-950 px-2 py-1 text-xs text-stone-200 focus:border-amber-500/50 focus:outline-none";
+  "rounded-md border border-stone-700 bg-stone-950 px-2 py-1 text-xs text-stone-200 focus:border-amber-500/50 focus:outline-none pointer-coarse:min-h-10";
 
 const chip =
-  "rounded-full border px-2 py-0.5 text-[10px] transition-colors duration-150";
+  "rounded-full border px-2 py-0.5 text-[10px] transition-colors duration-150 pointer-coarse:min-h-10 pointer-coarse:px-3 pointer-coarse:text-xs";
 
 // A term list stored as one comma-joined string. The catalogue is offered as
 // chips; anything not in it stays typeable, because a monster immune to
@@ -141,6 +145,7 @@ const MOVEMENT_WORDS_FR: Record<string, string> = {
 };
 
 function movementModeWord(mode: string, locale: Locale): string {
+  if (hasContext(locale, "monster.creature-type")) return translate(locale, mode);
   if (locale !== "fr") {
     return mode;
   }
@@ -177,6 +182,7 @@ export function SpeedPicker({
               onChange={(feet) => set(mode, feet)}
               label={t("{mode} speed in feet", { mode: movementModeWord(mode, locale) })}
               size="sm"
+              distance
             />
           </div>
         ))}

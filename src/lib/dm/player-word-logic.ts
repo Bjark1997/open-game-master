@@ -43,7 +43,7 @@ export type WordLine = {
 // `declines`: they turn an action down, and `ends`: they end the turn, read
 // as englishDeclines and englishEndsTurn read English (absent from a reply
 // that left them out: then neither is said).
-export type WordReading = { acts: boolean; holds: boolean; declines?: boolean; ends?: boolean };
+export type WordReading = { acts: boolean; holds: boolean; declines?: boolean; ends?: boolean; looks?: boolean; attacks?: boolean };
 
 export type PlayerWord = {
   // Any own line since the DM last spoke.
@@ -75,9 +75,22 @@ const HOLD_UNDONE = /\b(?:don['’]?t|do not|doesn['’]?t|does not|won['’]?t|
 
 // Something done in a fight. Used only where a line could otherwise be a
 // remark about the scene: words from before the fight, and a hold.
+// The verbs that strike or charge at someone are the first part, so a line
+// that declares an attack (englishAttacks) and one that acts (ACTS) read the
+// same words.
+const ATTACK_VERBS = "attack|swing|strike|stab|slash|smash|bash|shoot|loose|hurl|charge|rush|lunge|punch|kick|bite|smite|tackle|thrust|slice";
 const ACT_VERBS =
   "attack|swing|strike|stab|slash|hit|smash|bash|shoot|fire|loose|throw|hurl|cast|charge|rush|lunge|close in|move|run|dash|disengage|dodge|help|hide|grapple|shove|ready|drink|draw|punch|kick|bite|smite|rage|heal|bless|walk|step|approach|advance|retreat|flee|climb|jump|leap|tackle|grab|aim|cut|slice|thrust|parry|go (?:to|for|after|toward|towards)|head (?:to|for|toward|towards)|use";
 const ACTS = new RegExp(`\\b(?:${ACT_VERBS})(?:s|es|ed|ing)?\\b`, "i");
+
+const ATTACKS = new RegExp(`\\b(?:${ATTACK_VERBS})(?:s|es|ed|ing)?\\b`, "i");
+
+// Whether English words declare an attack on someone: a verb that strikes or
+// charges, outside a clause that turns it down ("I won't attack again").
+// Whether the line only asks is the caller's to rule (onlyAsked).
+export function englishAttacks(text: string): boolean {
+  return ATTACKS.test(withoutDeclined(text).rest.replace(STANCE, " "));
+}
 
 // An action named only to turn it down: "I won't attack again", "Don't
 // attack again this turn", "Bryn doesn't attack", "not casting anything
@@ -558,9 +571,58 @@ export function onlyAskedAbout(lines: readonly Pick<WordLine, "content" | "card"
   return onlyAsked(lines, english) && !lines.some((line) => ASKS_LEAVE_TO_USE.test(line.content));
 }
 
+// A line that only looks: "I look at the hole.", "I examine the door closely."
+// The verbs name seeing alone: searching, checking or touching can find or
+// move something, so they are left out. Any "and"/"then"/comma after the look
+// that goes on to another verb makes it more than a look, so the line must
+// hold no more than the look and what it looks at.
+const LOOK_LINE =
+  /^(?:(?:ok|okay|so|now|then)[,\s]+)?(?:i|we)\s+(?:(?:also|just|carefully|closely|quickly|slowly|first)\s+)?(?:look|peer|peek|glance|gaze|stare|examine|inspect|study|observe|watch)(?:s|ed)?\b(?:(?!\b(?:and|then|before|after|while|so|but)\b|[,;])[^.!?\n])*[.!]?$/i;
+
+// Whether every line since the GM spoke only looks, asks or listens, with no
+// Hand card: "Ich schaue mir das Loch an" is seen from what the characters
+// see, and the GM describes it without using, giving, taking or moving
+// anything. A table in another language is read by the utility model's
+// reading (acts false), which player-word.ts passes in.
+export function onlyLooks(lines: readonly Pick<WordLine, "content" | "card">[], english: boolean, readLooks = false): boolean {
+  if (!lines.length || lines.some((line) => line.card || ASKS_LEAVE_TO_USE.test(line.content))) {
+    return false;
+  }
+  if (!english) {
+    return onlyAsked(lines, english) || readLooks;
+  }
+  return lines.every((line) => LOOK_LINE.test(line.content.trim()) || (onlyAsksOrListens(line.content, english) && !asksForCheck(line.content)));
+}
+
+// The answer to a state change sent for a line that only looks.
+export function lookedOnlyRefusal(name: string): string {
+  return `${name}'s player only looked or asked, and nothing in it has ${name} take, use, give, climb or move anything, so nothing was changed. Describe what ${name} sees from where they stand, then stop and let the player choose. Do not narrate ${name} doing more.`;
+}
+
 // The answer to a spend sent for a question.
 export function askedSpendRefusal(name: string): string {
   return `${name}'s player only asked a question, and nothing in it has ${name} use, drink or spend anything, so nothing was used. Answer the question from what ${name} knows (what it does, what it costs, when it comes back), then stop and let the player choose. Do not narrate ${name} using it.`;
+}
+
+// The answer to a chapter close or an XP award sent for words that only ask
+// or look (play test r27: "Was kostet das Seil?" closed the chapter and paid
+// 30 XP each). Experience and a closed beat answer something that was done.
+export function askedCloseRefusal(): string {
+  return "The players only asked or looked since the GM last spoke, and nothing in it is a deed, so no beat was completed and no experience was awarded. Answer the question or describe what they see, then stop and let the players choose. A beat closes, and XP is paid, when the story actually reaches it.";
+}
+
+// The answer to a purchase sent for words that only ask, look or haggle (play
+// tests K6 and K7: "Gebt Ihr mir das Seil für die Hälfte?" was answered with
+// the rope bought at the full price). An offer or a question about the price
+// is not a buy line: the shopkeeper answers it, and the player then says
+// whether they take it.
+export function askedBuyRefusal(): string {
+  return "The players only asked, looked or proposed a price since the GM last spoke, and no line says they buy, so nothing was bought and no coin was paid. Answer the offer or the question in character (accept, refuse or counter the price), then stop and wait for the player to say they take it. Do not narrate the purchase.";
+}
+
+// The answer to a second purchase of one thing for one buy line.
+export function boughtAlreadyRefusal(name: string, item: string): string {
+  return `${name} already bought ${item} for the words the players wrote since the GM last spoke, and no new line asks for another, so nothing more was bought and no more coin was paid. Go on with the story from there, and wait for the player to say they buy more.`;
 }
 
 // A line that is only the character's speech: everything in it stands between

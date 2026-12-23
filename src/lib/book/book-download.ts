@@ -26,11 +26,12 @@ const FONT_FILES: Record<Exclude<keyof BookFonts, "cjk">, string> = {
 // six and a half inches, and a portrait needs far less.
 const MAX_SIDE = 2000;
 
-async function fonts(): Promise<BookFonts> {
+// Also the printed card's (card-download.ts).
+export async function fonts(t: T): Promise<BookFonts> {
   const entries = await Promise.all(
     Object.entries(FONT_FILES).map(async ([name, file]) => {
       const response = await fetch(`/assets/fonts/book/${file}.ttf`);
-      if (!response.ok) throw new Error("The book's typefaces could not be loaded.");
+      if (!response.ok) throw new Error(t("The book's typefaces could not be loaded."));
       return [name, new Uint8Array(await response.arrayBuffer())] as const;
     }),
   );
@@ -62,7 +63,7 @@ function hasTransparency(context: CanvasRenderingContext2D, width: number, heigh
   return false;
 }
 
-async function redraw(src: string): Promise<BookAsset | null> {
+export async function redraw(src: string): Promise<BookAsset | null> {
   try {
     const image = await new Promise<HTMLImageElement>((resolve, reject) => {
       const element = new Image();
@@ -95,7 +96,7 @@ const RASTER_SCALE = 4;
 
 // What the book's typefaces cannot set, measured and drawn by the browser
 // with whatever fonts the system has for it (book-pdf.ts Rasterizer).
-function systemRasterizer(): Rasterizer | undefined {
+export function systemRasterizer(): Rasterizer | undefined {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
   if (!context) return undefined;
@@ -151,7 +152,7 @@ export async function downloadAdventureBook(input: {
   }
   const book = data.book;
   // pdf-lib and the layout load only when somebody asks for a book.
-  const [{ buildAdventureBookPdf }, typefaces] = await Promise.all([import("./book-pdf"), fonts()]);
+  const [{ buildAdventureBookPdf }, typefaces] = await Promise.all([import("./book-pdf"), fonts(input.t)]);
   const images = new Map<string, BookAsset>();
   for (const src of picturesOf(book)) {
     const asset = await redraw(src);

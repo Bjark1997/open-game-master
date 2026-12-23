@@ -1,20 +1,28 @@
 import { configValue, getGlobalConfig } from "@/lib/app-config";
+import { barestSpeechText, plainSpeechMarks } from "@/lib/dm/quote-logic";
+import { isRealtimeNarrationModel } from "@/lib/model-registry/catalog-logic";
 import { soleListedModel } from "@/lib/model-registry/discovery";
 import { openAiSpeechConfig } from "@/lib/openai-images";
+import { VOICES } from "@/lib/kokoro-assets";
+import { builtinVoice } from "@/lib/kokoro-logic";
+import { kokoroInstalled } from "@/lib/kokoro-install";
+import { speakKokoro } from "@/lib/kokoro";
 import { TTS_VOICES } from "@/lib/tts-voices";
+import { REALTIME_ENDPOINT, REALTIME_VOICES, RealtimeSpeechError, realtimeSpeech, realtimeVoice } from "@/lib/tts-realtime";
 
 // Where narration is rendered (issue 89). One setting names the kind of
 // speech server, the way the text model's does, and everything else follows
 // from it:
 //
+//   builtin Kokoro on this host. It shares the Kokoro voice picker.
 //   kokoro  a Kokoro-FastAPI service, the shipped default at 127.0.0.1:8880.
 //   openai  any server that speaks OpenAI's /v1/audio/speech: OpenAI itself,
 //           or a local one (Kokoro-FastAPI, Speaches, openedai-speech, ...)
 //           with its own address, model and key.
 //   off     no narration on this server.
 //
-// Both kinds are the same request on the wire; the kind only picks the
-// defaults, so a server set up before this existed keeps working untouched.
+// Only a Realtime model explicitly picked on OpenAI itself uses a socket.
+// Compatible servers keep the HTTP speech request even for a similar name.
 // An "openai" server's model has no default: it is the admin's pick from
 // what the server lists. With none picked, a server of the host's own that
 // lists exactly one model runs that one (narrationModel below); otherwise
@@ -26,7 +34,8 @@ export type TtsProvider = "kokoro" | "openai" | "off";
 
 export type TtsBackend = {
   provider: TtsProvider;
-  // The /v1 root: speech is POSTed to `${v1}/audio/speech`.
+  builtin?: boolean;
+  // The /v1 root for discovery and HTTP synthesis.
   v1: string;
   model: string;
   apiKey: string;
@@ -36,6 +45,22 @@ export type TtsBackend = {
 
 export const KOKORO_DEFAULT_URL = "http://127.0.0.1:8880";
 export const OPENAI_DEFAULT_URL = "https://api.openai.com/v1";
+
+type SpeechTarget = Pick<TtsBackend, "v1" | "model"> & Partial<Pick<TtsBackend, "provider" | "defaultVoice">>;
+
+function usesRealtime(backend: SpeechTarget): boolean {
+  return backend.provider === "openai" && backend.v1 === OPENAI_DEFAULT_URL && isRealtimeNarrationModel(backend.model);
+}
+
+// Use the same resolved voice for synthesis, deduplication and previews.
+// Several old NPC voices can now share a fallback, and the admin can change it.
+export function speechVoice(voice: string, backend: SpeechTarget): string {
+  return usesRealtime(backend) ? realtimeVoice(voice, backend.defaultVoice ?? "") : voice;
+}
+
+export function speechEndpoint(backend: TtsBackend): string {
+  return usesRealtime(backend) ? REALTIME_ENDPOINT : `${backend.v1}/audio/speech`;
+}
 
 // OpenAI publishes no voice list endpoint; these are the documented voices.
 export const OPENAI_TTS_VOICES = [
@@ -81,16 +106,28 @@ export type TtsBackendInput = {
 };
 
 export function resolveTtsBackend(input: TtsBackendInput): TtsBackend {
+  if (input.provider === "builtin") {
+    return {
+      provider: "kokoro",
+      builtin: true,
+      v1: "",
+      model: "Kokoro-82M-v1.0-q8",
+      apiKey: "",
+      defaultVoice: builtinVoice(input.voice.trim()),
+    };
+  }
   const provider: TtsProvider = input.provider === "openai" || input.provider === "off" ? input.provider : "kokoro";
   if (provider === "openai") {
     const base = input.openaiUrl.trim() || OPENAI_DEFAULT_URL;
     const official = isOpenAiHost(base);
+    const v1 = v1Root(base);
+    const model = input.model.trim();
     return {
       provider,
-      v1: v1Root(base),
-      model: input.model.trim(),
+      v1,
+      model,
       apiKey: input.apiKey.trim() || (official ? input.sharedOpenAiKey.trim() : ""),
-      defaultVoice: input.voice.trim() || (official ? "alloy" : ""),
+      defaultVoice: usesRealtime({ provider, v1, model }) ? realtimeVoice(input.voice, "alloy") : input.voice.trim() || (official ? "alloy" : ""),
     };
   }
   return {
@@ -169,12 +206,26 @@ export function effectiveVoice(voice: string, backend: Pick<TtsBackend, "provide
     return asked;
   }
   const kokoroId = TTS_VOICES.some((entry) => entry.id === asked);
-  return kokoroId && !serverVoices.includes(asked) ? backend.defaultVoice : asked;
+  if (kokoroId) {
+    return serverVoices.includes(asked) ? asked : backend.defaultVoice;
+  }
+  // The voice mixer makes weighted Kokoro blends ("af_nicole(60)+am_onyx(40)")
+  // as easily as a single voice, so one carried to a server without those
+  // voices falls back the same way instead of failing every passage.
+  const parts = asked.split("+").map((part) => /^([a-z][fm]_[a-z0-9]+)\(\d+(?:\.\d+)?\)$/.exec(part.trim())?.[1]);
+  const blend = parts.length > 1 && parts.every(Boolean);
+  return blend && !parts.every((id) => serverVoices.includes(id!)) ? backend.defaultVoice : asked;
 }
 
 // Why a render failed, in words for the table (issue 88). Never the key, and
 // never more of an upstream body than a sentence.
-export function describeSpeechFailure(error: unknown, backend: Pick<TtsBackend, "provider" | "v1">): string {
+export function describeSpeechFailure(error: unknown, backend: Pick<TtsBackend, "provider" | "v1" | "builtin">): string {
+  if (backend.builtin) {
+    return kokoroInstalled()
+      ? "Built-in Kokoro could not read this passage."
+      : "Download built-in Kokoro in Admin > Speech first.";
+  }
+  if (error instanceof RealtimeSpeechError) return error.message;
   const where = backend.provider === "kokoro" ? "The Kokoro speech server" : "The speech server";
   if (error instanceof SpeechHttpError) {
     if (error.status === 401 || error.status === 403) {
@@ -242,8 +293,13 @@ export function upstreamDetail(body: string): string {
     const parsed = JSON.parse(body) as { error?: { message?: unknown } | string; detail?: unknown; message?: unknown };
     const found =
       (typeof parsed.error === "object" && parsed.error ? parsed.error.message : parsed.error) ?? parsed.detail ?? parsed.message;
+    // FastAPI servers answer { detail: { code, message, ... } }: the message
+    // is the sentence, the rest is the server's own bookkeeping.
+    const inner = found && typeof found === "object" ? (found as { message?: unknown }).message : undefined;
     if (typeof found === "string") {
       text = found;
+    } else if (typeof inner === "string") {
+      text = inner;
     } else if (found !== undefined) {
       text = JSON.stringify(found);
     }
@@ -298,15 +354,8 @@ async function requestSpeechOnce(backend: TtsBackend, input: string, voice: stri
 }
 
 // A request that timed out is asked once more: a provider that stalls on one
-// request usually answers the next in seconds. Any other failure is final.
-async function requestSpeech(
-  backend: TtsBackend,
-  input: string,
-  voice: string,
-  speed: number,
-  options: SpeechRequestOptions = {},
-): Promise<Buffer> {
-  const timeoutMs = options.timeoutMs ?? speechTimeoutMs(input.length);
+// request usually answers the next in seconds.
+async function requestSpeechPatiently(backend: TtsBackend, input: string, voice: string, speed: number, timeoutMs: number): Promise<Buffer> {
   try {
     return await requestSpeechOnce(backend, input, voice, speed, timeoutMs);
   } catch (error) {
@@ -315,6 +364,30 @@ async function requestSpeech(
     }
     console.warn(`[tts] speech request timed out after ${timeoutMs} ms; asking once more`);
     return requestSpeechOnce(backend, input, voice, speed, timeoutMs);
+  }
+}
+
+// The answers that judge what was sent, not who sent it (401, 403), where
+// (404) or how often (429): only these are worth asking again in plainer words.
+const REFUSED_CONTENT = new Set([400, 415, 422]);
+
+// A passage the server refuses is asked once more, cut down to letters,
+// digits and plain punctuation (issue 1541): a strict engine refuses a whole
+// passage for one character it has no sound for, and the first failure stops
+// the passage (renderSpeech), so the table heard nothing at all. Words already
+// that plain are not sent twice: the same request would get the same answer.
+// A second refusal is final and is the one the table is told.
+async function requestSpeech(backend: TtsBackend, input: string, voice: string, speed: number, options: SpeechRequestOptions = {}): Promise<Buffer> {
+  const timeoutMs = options.timeoutMs ?? speechTimeoutMs(input.length);
+  try {
+    return await requestSpeechPatiently(backend, input, voice, speed, timeoutMs);
+  } catch (error) {
+    const barest = error instanceof SpeechHttpError && REFUSED_CONTENT.has(error.status) ? barestSpeechText(input) : "";
+    if (!barest || barest === input) {
+      throw error;
+    }
+    console.warn(`[tts] the speech server refused a passage (HTTP ${(error as SpeechHttpError).status}); asking once more in plain characters`);
+    return requestSpeechPatiently(backend, barest, voice, speed, timeoutMs);
   }
 }
 
@@ -338,20 +411,32 @@ export async function withNarrationModel(backend: TtsBackend): Promise<TtsBacken
   return model === backend.model ? backend : { ...backend, model };
 }
 
-// One clip of speech from the configured server.
-export async function synthesizeSpeech(
-  input: string,
-  voice: string,
-  speed = 1,
-  configured: TtsBackend = ttsBackend(),
-  options: SpeechRequestOptions = {},
-): Promise<Buffer> {
+// One clip of speech from the configured server. Every kind of server is
+// handed the words with plain quotation marks (plainSpeechMarks): this is
+// the one door narration, previews and the admin's test all go through.
+export async function synthesizeSpeech(text: string, voice: string, speed = 1, configured: TtsBackend = ttsBackend(), options: SpeechRequestOptions = {}): Promise<Buffer> {
+  const input = plainSpeechMarks(text);
+  if (configured.builtin) {
+    return speakKokoro(input, builtinVoice(voice.trim(), configured.defaultVoice), speed);
+  }
   if (configured.provider === "off") {
     throw new Error("Narration is switched off on this server.");
   }
   const backend = await withNarrationModel(configured);
   if (!backend.model) {
     throw new SpeechModelMissingError();
+  }
+  if (usesRealtime(backend)) {
+    // A timed-out generation may already be billed. Never retry it or
+    // silently switch providers. Allow real-time playback of longer clips.
+    return realtimeSpeech({
+      model: backend.model,
+      apiKey: backend.apiKey,
+      text: input,
+      voice: speechVoice(voice, backend),
+      speed,
+      timeoutMs: options.timeoutMs ?? Math.min(240_000, 30_000 + input.length * 120),
+    });
   }
   const voices = backend.provider === "openai" ? await serverVoiceIds(backend) : [];
   // A local server with no default named falls back to the first voice it
@@ -372,9 +457,11 @@ const VOICE_CACHE_MS = 60_000;
 // minute per address: every passage asks on an OpenAI-kind server, and the
 // picker asks whenever a settings panel opens.
 export async function serverVoices(backend: TtsBackend = ttsBackend(), fresh = false): Promise<{ ids: string[]; listed: boolean }> {
+  if (backend.builtin) return { ids: [...VOICES], listed: true };
   if (backend.provider === "off") {
     return { ids: [], listed: false };
   }
+  if (usesRealtime(backend)) return { ids: [...REALTIME_VOICES], listed: false };
   const cache = (globalThis.__odmTtsVoices ??= new Map());
   const key = `${backend.provider}|${backend.v1}`;
   const hit = cache.get(key);

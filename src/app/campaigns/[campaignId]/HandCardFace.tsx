@@ -1,13 +1,15 @@
 "use client";
 
 import * as RadixTooltip from "@radix-ui/react-tooltip";
-import { memo, useMemo } from "react";
+import { HandSuggestBadge, useSuggestionMark } from "@/app/campaigns/[campaignId]/HandSuggestMarks";
+import { memo, useId, useMemo } from "react";
 import type { CSSProperties } from "react";
 import { GameIcon } from "@/components/ui/GameIcon";
 import { cardArtwork } from "@/lib/battlemap/card-art";
 import type { HandCard, HandCardType, HandCost } from "@/lib/battlemap/hand";
 import { previewRows, type HandAim, type PreviewRow } from "@/lib/battlemap/hand-play";
 import { cardDisplayName, conditionWord } from "@/lib/battlemap/hand-display";
+import { castRefusalLine } from "@/lib/battlemap/cast-refusal-words";
 import { useLocale, useT } from "@/lib/locale";
 import { spellGlyphLabel, spellGlyphSrc, targetLines, type SpellGlyph } from "@/lib/battlemap/spell-glyph-logic";
 import { WIELD_LABEL as SHEET_WIELD_LABEL } from "@/components/sheet/sheet-state";
@@ -188,6 +190,10 @@ function HandCardFaceInner({
   } as CSSProperties;
   const type = typeLabel(t, card.type);
   const cost = costShort(t, card.cost);
+  // One of the moves Suggest picked for this turn (issue 1410): the card
+  // wears a gold rim and its place among the picks, wherever it is drawn.
+  const mark = useSuggestionMark(card.disabled ? null : card.id);
+  const markId = useId();
   const button = (
     <button
       type="button"
@@ -199,6 +205,8 @@ function HandCardFaceInner({
       data-cost={card.cost}
       data-tilt="16"
       data-picked={picked ? "true" : undefined}
+      data-suggested={mark ? String(mark.rank) : undefined}
+      aria-describedby={mark ? markId : undefined}
       data-spent={card.spent ? "true" : undefined}
       data-played={played ? "true" : undefined}
       // aria-disabled, not disabled: a spent card still takes a press and a
@@ -207,7 +215,7 @@ function HandCardFaceInner({
       aria-pressed={card.type === "rider" ? attached : undefined}
       aria-label={
         card.disabled
-          ? t("{name}, {cost}. {reason}", { name: `${name}${card.wield ? `, ${WIELD_SPOKEN[card.wield]}` : ""}${spellAside(card)}`, cost, reason: card.disabled })
+          ? t("{name}, {cost}. {reason}", { name: `${name}${card.wield ? `, ${WIELD_SPOKEN[card.wield]}` : ""}${spellAside(card)}`, cost, reason: castRefusalLine(card.disabled, t, locale) })
           : t("{name}, {cost}", { name: `${name}${card.wield ? `, ${WIELD_SPOKEN[card.wield]}` : ""}${spellAside(card)}`, cost })
       }
       onClick={() => onPick(card)}
@@ -220,6 +228,14 @@ function HandCardFaceInner({
       <span className="hand-card-edge" aria-hidden="true" />
       <span className="hand-card-corner" data-at="tl" />
       <span className="hand-card-corner" data-at="br" />
+      {mark ? (
+        <>
+          <HandSuggestBadge rank={mark.rank} />
+          <span id={markId} hidden>
+            {mark.why ? t("Suggested move {rank}: {why}", { rank: mark.rank, why: mark.why }) : t("Suggested move {rank}", { rank: mark.rank })}
+          </span>
+        </>
+      ) : null}
       <span className="hand-card-body">
         <span className="hand-card-top">
           <span className="hand-cost" data-cost={card.cost}>
@@ -291,7 +307,7 @@ function HandCardFaceInner({
                 collisionPadding={8}
                 className="z-[70] max-w-60 rounded-md border border-stone-600/60 bg-stone-950 px-2.5 py-1.5 text-xs leading-snug text-stone-300 shadow-elev-2"
               >
-                {card.disabled}
+                {castRefusalLine(card.disabled, t, locale)}
               </RadixTooltip.Content>
             </RadixTooltip.Portal>
           ) : null}

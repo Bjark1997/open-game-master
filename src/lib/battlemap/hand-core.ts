@@ -103,6 +103,9 @@ export type HandCard = {
   id: string;
   type: HandCardType;
   name: string;
+  // Canonical phrase name when the card itself already carries a read label.
+  engineName?: string;
+
   cost: HandCost;
   range: string;
   // The headline line ("1d8+3 slashing", "heals 1d8+3", "WIS save DC 13").
@@ -203,6 +206,10 @@ export type HandCard = {
   // its range. deriveHand gives the card the swing of the weapon pc_attack
   // casts it through (hand-weapon-spell.ts). Absent on every other card.
   castThrough?: { reach: "melee" | "ranged"; extra: { dice: string; type: string } | null; range: { kind: string; feet?: number; areaFeet?: number } | null };
+  // A card that is a weapon attack though it is played as a spell (a
+  // workshop action's strike, src/lib/srd/feature-actions.ts actionStrike):
+  // the riders a swing takes ride it (Divine Smite), sent with its call.
+  ridden?: boolean;
   // A cantrip that is one attack of the Attack action (the Bladesinger's
   // Extra Attack, src/lib/dm/ar-ws-cantrip-attack.ts): afterCommit counts it
   // as the engine does.
@@ -273,7 +280,7 @@ export type HandChoice = {
   // `note` is the option's longer words, shown on hover or focus; `detail`
   // a few words the chip itself shows, for what a finger on a phone must see
   // before it picks (what a loaf or a potion heals).
-  options: Array<{ value: string; label: string; note?: string; detail?: string }>;
+  options: Array<{ value: string; label: string; engineLabel?: string; note?: string; detail?: string }>;
   // What is sent when the player picks none (the first option otherwise).
   fallback?: string;
   // A readied spell's slot level, by spell name (take_action's `level`).

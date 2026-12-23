@@ -14,7 +14,11 @@ import type { TableLanguage } from "../schemas/game-settings-options.ts";
 // "Run!", a chant, a name called again.
 const MIN_REPEAT_CHARS = 30;
 
-const SENTENCE = /[^.!?\n]+(?:[.!?]+["'”’)\]]*)?\s*|\s+/g;
+// A “ straight after the stop closes a German line („Gut.“), as ” closes an
+// English one, and so does the « of a line set »…«. A French line closes on
+// a » after a space (« Bien. »), unless a word follows it at once: that » opens
+// the next line set the German way.
+const SENTENCE = /[^.!?\n]+(?:[.!?]+(?:["'”’“«)\]]|[ \u00a0\u202f]»(?![\p{L}\p{N}]))*)?\s*|\s+/gu;
 
 // A sentence cut at a line's start leaves the next one's own space there
 // (" What do you do next?"); an indented list item keeps its indent.
@@ -36,20 +40,39 @@ function tidyBlankLines(text: string): string {
 // it is counted or cut (audit 2026-12-06, C13).
 export function withoutRepeatedSentences(parts: readonly string[]): string[] {
   const seen = new Set<string>();
+  // The short ones are said twice on purpose only inside new prose: a
+  // paragraph a later call printed again whole keeps none of its lines
+  // (play test 2026-12-19, Qwen3.6-35B: the forced last call repeated the
+  // whole reply, and the table read its short lines, „Gut.“ and „Seid
+  // vorsichtig.“, a second time).
+  const seenShort = new Set<string>();
   const kept: string[] = [];
   for (const part of parts) {
     const verse = emphasisSpans(part);
     const cuts = new Map<number, SentenceCut>();
+    const pieces: { index: number; text: string; long: boolean; again: boolean }[] = [];
     for (const piece of part.matchAll(SENTENCE)) {
       const key = textKey(piece[0]);
-      if (key.length < MIN_REPEAT_CHARS || verse.some(([start, end]) => piece.index >= start && piece.index < end)) {
+      if (!key || verse.some(([start, end]) => piece.index >= start && piece.index < end)) {
         continue;
       }
-      if (seen.has(key)) {
-        // The space after the sentence stays, as the break between paragraphs.
-        cuts.set(piece.index, { end: piece.index + piece[0].trimEnd().length, ...speechMarkLeft(piece[0]) });
-      } else {
-        seen.add(key);
+      const long = key.length >= MIN_REPEAT_CHARS;
+      const said = long ? seen : seenShort;
+      pieces.push({ index: piece.index, text: piece[0], long, again: said.has(key) });
+      said.add(key);
+    }
+    const paragraphs = new Map<number, typeof pieces>();
+    for (const piece of pieces) {
+      const at = part.lastIndexOf("\n\n", piece.index);
+      paragraphs.set(at, [...(paragraphs.get(at) ?? []), piece]);
+    }
+    for (const paragraph of paragraphs.values()) {
+      const whole = paragraph.every((piece) => piece.again) && paragraph.some((piece) => piece.long);
+      for (const piece of paragraph) {
+        if (piece.again && (piece.long || whole)) {
+          // The space after the sentence stays, as the break between paragraphs.
+          cuts.set(piece.index, { end: piece.index + piece.text.trimEnd().length, ...speechMarkLeft(piece.text) });
+        }
       }
     }
     const tidy = tidyBlankLines(withoutCutSentences(part, cuts));
@@ -87,6 +110,139 @@ export function withoutToolTalk(text: string): string {
   let out = "";
   for (const piece of text.match(SENTENCE) ?? [text]) {
     out += talk(piece) ? (/\s*$/.exec(piece)?.[0] ?? "") : piece;
+  }
+  return tidyBlankLines(out);
+}
+
+// The narrator planning its reply in the table's own language, with no tag
+// around it: Qwen3.6-35B at a German table wrote "Der Spieler hat versucht,
+// Grima auf den Goblin zulaufen zu lassen ... Ich muss dem Spieler erklären,
+// dass ..." into the story (play test 2026-12-20, J#10). The story speaks to
+// the heroes, never of "the player" in the third person, and never of what
+// the narrator must tell them, so a sentence that does either goes. A
+// sentence with a quote mark in it is someone speaking and stays. A language
+// with no entry keeps its text.
+const TABLE_SELF_TALK: Partial<Record<TableLanguage, { ofPlayer: RegExp; planning: RegExp }>> = {
+  german: {
+    ofPlayer: /\b(?:der|die)\s+spieler(?:in)?\s+(?:hat|will|möchte|wollte|versucht|fragt|schreibt|sagt)\b/iu,
+    // "Ich werde euch alles erzählen, sagt der Alte" is someone in the story
+    // telling the heroes something: a sentence that tells it to "euch" or
+    // "dir" is not the narrator planning.
+    planning:
+      /\b(?:ich|wir)\s+(?:muss|müssen|sollte|sollten|soll|werde|werden)\s+(?:jetzt\s+|nun\s+)?(?:dem|den|der)\s+spieler(?:in|s|n)?\b|\b(?:ich|wir)\s+(?:muss|müssen|sollte|sollten|werde|werden)\s+(?:jetzt\s+|nun\s+)?(?:(?!(?:euch|dir|ihm|ihr|ihnen|uns|mir)\b)\p{L}+\s+){0,3}?(?:erzählen|beschreiben|schildern)\s*[,.:]/iu,
+  },
+  french: {
+    ofPlayer: /\b(?:le|la)\s+joueu(?:r|se)\s+(?:a|veut|voulait|essaie|demande|écrit|dit)\b/iu,
+    planning: /\b(?:je|nous)\s+(?:dois|devons|devrais|vais|allons)\s+(?:maintenant\s+)?(?:expliquer|dire|répondre)\s+(?:au|à\s+la)\s+joueu(?:r|se)\b/iu,
+  },
+  spanish: {
+    ofPlayer: /\b(?:el|la)\s+jugador(?:a)?\s+(?:ha|quiere|quería|intenta|pregunta|escribe|dice)\b/iu,
+    planning: /\b(?:debo|tengo\s+que|voy\s+a|debemos|vamos\s+a)\s+(?:ahora\s+)?(?:explicar|decir|responder)(?:le)?\s+al\s+jugador(?:a)?\b/iu,
+  },
+};
+// The story's own players: a passage with a game in it (a gambler brought in
+// as "ein Spieler", a card table, a dice cup, a game of chance) speaks of
+// "der Spieler" in the very words the third-person rule reads, as in "Am
+// Würfeltisch sitzt ein Mann. Der Spieler hat schon drei Runden gewonnen."
+// That passage keeps its sentences. What the narrator must tell "dem
+// Spieler" is never the story's, game or no game.
+const TABLE_GAME: Partial<Record<TableLanguage, RegExp>> = {
+  german:
+    /\b(?:ein(?:e[mnrs]?)?\s+(?:\p{L}+\s+)?spieler(?:in|s|n)?|\p{L}+spieler(?:in|s|n)?|(?:karten|würfel)(?:spiel|tisch|becher|runde)\p{L}*|spielkarten|spieltisch\p{L}*|glücksspiel\p{L}*)\b/iu,
+  french: /\b(?:une?\s+(?:\p{L}+\s+)?joueu(?:r|se)|joueu(?:r|se)s?\s+de\s+(?:cartes|dés)|(?:jeu|partie)\s+de\s+(?:cartes|dés)|table\s+de\s+jeu|jeu\s+de\s+hasard)\b/iu,
+  spanish: /\b(?:una?\s+(?:\p{L}+\s+)?jugador(?:a)?|jugador(?:a|es|as)?\s+de\s+(?:cartas|dados)|(?:juego|partida)\s+de\s+(?:cartas|dados)|mesa\s+de\s+juego|juego\s+de\s+azar)\b/iu,
+};
+const SPEECH_MARK = /["“”„«»‚‘’]/;
+
+export function withoutTableSelfTalk(text: string, language: TableLanguage): string {
+  const talk = TABLE_SELF_TALK[language];
+  if (!talk) {
+    return text;
+  }
+  const game = Boolean(TABLE_GAME[language]?.test(text));
+  const said = (piece: string) => (talk.planning.test(piece) || (!game && talk.ofPlayer.test(piece))) && !SPEECH_MARK.test(piece);
+  if (!(text.match(SENTENCE) ?? []).some(said)) {
+    return text;
+  }
+  let out = "";
+  for (const piece of text.match(SENTENCE) ?? [text]) {
+    out += said(piece) ? (/\s*$/.exec(piece)?.[0] ?? "") : piece;
+  }
+  return tidyBlankLines(out);
+}
+
+// A word of another script in the story: Qwen3.6-35B wrote "zu weit für einen
+// 近战angriff" into German narration (play test 2026-12-20, r27). The model
+// slips a word of its own training language into the sentence, so the check
+// is by script, not by phrase: any run of Han, Kana, Hangul, Arabic, Hebrew,
+// Thai or Devanagari letters is foreign at every table language the app
+// offers, and Cyrillic is foreign everywhere but at a Russian table (the one
+// table language written in it). A run goes alone, with the hyphen or the
+// space it leaves behind, when the sentence stays readable; a sentence that
+// is mostly foreign goes whole. A name the sheets spell in such a script is
+// kept as written.
+const FOREIGN_SCRIPTS = ["Han", "Hiragana", "Katakana", "Hangul", "Arabic", "Hebrew", "Thai", "Devanagari"];
+const foreignScriptCache = new Map<boolean, { letter: RegExp; run: RegExp }>();
+
+function foreignScript(language: TableLanguage) {
+  const cyrillic = language !== "russian";
+  let found = foreignScriptCache.get(cyrillic);
+  if (!found) {
+    const scripts = cyrillic ? [...FOREIGN_SCRIPTS, "Cyrillic"] : FOREIGN_SCRIPTS;
+    const letter = `[${scripts.map((script) => `\\p{Script=${script}}`).join("")}]`;
+    const punctuation = "[\\u3000-\\u303F\\uFF01-\\uFF0F\\uFF1A-\\uFF20\\u00B7]";
+    found = {
+      letter: new RegExp(letter, "u"),
+      run: new RegExp(`[-\u2013]?${letter}(?:(?:${letter}|${punctuation}|[ \\t])*${letter})?${punctuation}*[-\u2013]?`, "gu"),
+    };
+    foreignScriptCache.set(cyrillic, found);
+  }
+  return found;
+}
+
+const NAME_OPEN = "\uE000";
+const NAME_CLOSE = "\uE001";
+
+export function withoutForeignScript(text: string, language: TableLanguage, names: readonly string[] = []): string {
+  const { letter, run } = foreignScript(language);
+  // Names the sheets write in a foreign script are set aside while the rest
+  // is read, and put back as they were.
+  const kept = [...new Set(names.map((name) => name.trim()).filter((name) => name && letter.test(name)))].sort((a, b) => b.length - a.length);
+  let masked = text;
+  kept.forEach((name, index) => {
+    masked = masked.split(name).join(`${NAME_OPEN}${index}${NAME_CLOSE}`);
+  });
+  if (!letter.test(masked)) {
+    return text;
+  }
+  const letters = (piece: string) => (piece.match(/\p{L}/gu) ?? []).length;
+  let out = "";
+  for (const piece of masked.match(SENTENCE) ?? [masked]) {
+    if (!letter.test(piece)) {
+      out += piece;
+      continue;
+    }
+    const foreign = letters((piece.match(run) ?? []).join(""));
+    const own = letters(piece) - foreign;
+    if (own <= foreign) {
+      out += /\s*$/.exec(piece)?.[0] ?? "";
+      continue;
+    }
+    let cleaned = piece.replace(run, (found, at: number, whole: string) => {
+      // "A-近战-B" keeps one hyphen between the words it joined.
+      const before = whole[at - 1] ?? "";
+      const after = whole[at + found.length] ?? "";
+      const joined = /[-\u2013]/.test(found[0] ?? "") && /[-\u2013]/.test(found[found.length - 1] ?? "") && /[\p{L}\p{N}]/u.test(before) && /[\p{L}\p{N}]/u.test(after);
+      return joined ? "-" : "";
+    });
+    cleaned = cleaned
+      .replace(/[(\[][ \t]*[)\]]|(?:„[ \t]*[“”]|«[ \t]*»|“[ \t]*”|"[ \t]*")/gu, "")
+      .replace(/[ \t]{2,}/g, " ")
+      .replace(/[ \t]+([,.;:!?])/g, "$1");
+    out += cleaned;
+  }
+  for (let index = kept.length - 1; index >= 0; index -= 1) {
+    out = out.split(`${NAME_OPEN}${index}${NAME_CLOSE}`).join(kept[index] ?? "");
   }
   return tidyBlankLines(out);
 }
@@ -185,8 +341,20 @@ export function createOrphanCloserFilter() {
 // on (withoutLineLabels).
 export function tableNarrationParts(parts: readonly string[], names: readonly string[], language: TableLanguage, party: readonly string[] = []): string[] {
   return withoutRepeatedSentences(
-    parts.map((part) => withoutOrphanClosers(withoutToolTalk(withoutCombatBookkeeping(withoutRollMarkers(withoutLineLabels(withoutOocLabels(withoutWithdrawnPassage(part)), party)), names, language)))),
+    parts.map((part) => withoutOrphanClosers(withoutForeignScript(withoutTableSelfTalk(withoutToolTalk(withoutCombatBookkeeping(withoutRollMarkers(withoutLineLabels(withoutCompanionLabel(withoutOocLabels(withoutWithdrawnPassage(part))), party)), names, language)), language), language, names))),
   );
+}
+
+// The label the Party list gives a companion (prompt.ts: "nobody: AI
+// companion under your control (party member)"), copied into the story after
+// the companion's name. Qwen3.6-35B wrote "Rhazul Kaldrex [AI companion under
+// your control] schüttelt den Kopf" twice in one German play (2026-12-20).
+// The label is the server's own English words, so only those, in brackets or
+// parentheses, go; the name and the sentence stay.
+const COMPANION_LABEL = /[ \t]*[[(][ \t]*(?:nobody:[ \t]*)?AI companion under your control(?:[ \t]*\([^()\n]{0,80}\))?[^\]()\n]{0,80}[\])]/gi;
+
+export function withoutCompanionLabel(text: string): string {
+  return text.replace(COMPANION_LABEL, "");
 }
 
 // The label the transcript gives a player's line ("[Avery] ...", "[Bram |

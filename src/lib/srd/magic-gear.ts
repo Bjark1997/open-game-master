@@ -15,6 +15,7 @@ import { isWorkshopRow, rowName, type RowItem } from "@/lib/srd/item-row";
 import { armorSpellings, SRD_ARMOR } from "@/lib/srd/armor-table";
 import { SRD_WEAPONS } from "@/lib/srd/weapons";
 import { infusionGearDef, replicaOf } from "@/lib/srd/infusions";
+import type { CheckAbout } from "@/lib/dm/roll-about";
 
 // Extra dice a magic weapon adds to a hit. `type` "weapon" is the weapon's
 // own damage type; `vs` limits it to those creature types, `notVs` keeps it
@@ -113,12 +114,32 @@ export type ChargeRule = {
   overuseSave?: { ability: "str" | "dex" | "con" | "int" | "wis" | "cha"; dc: number };
 };
 
+// What an item's own text gives an ability check (scripts/lib/
+// magic-item-checks.mjs reads it, src/lib/srd/item-check-riders.ts applies
+// it): advantage, disadvantage or a bonus, on checks of these skills or
+// abilities (neither: every check), only where the check is about what the
+// key names (src/lib/srd/roll-keys.ts). `initiative`: a roll for initiative.
+export type ItemCheckRider = {
+  skills?: string[];
+  abilities?: string[];
+  advantage?: true;
+  disadvantage?: true;
+  bonus?: number;
+  initiative?: true;
+  about?: CheckAbout;
+  creatures?: string[];
+  terrains?: string[];
+};
+
 export type GearDef = {
   name: string;
   match: string;
   slugs?: string[];
   aliases?: string[];
   requiresAttunement: boolean;
+  // Works from the pack ("While it is on your person").
+  carried?: boolean;
+  checks?: ItemCheckRider[];
   // `any`: the family the SRD's entry names ("any sword", "medium or
   // heavy"), when the item may be built on more than one base; `name` is
   // the one it is built on when nothing says which.
@@ -281,7 +302,16 @@ export function gearRidersActive(def: GearDef, item: { attuned?: boolean }): boo
 // item's magic is asks here, so a homebrew Flame Tongue burns like the SRD's.
 type RowGear = { def?: Omit<GearDef, "name" | "match"> };
 
-export function gearDefOfRow(item: RowItem & { gear?: unknown }): GearDef | null {
+export function gearDefOfRow(item: RowItem & { gear?: unknown; enhanced?: unknown }): GearDef | null {
+  const def = ownGearDef(item);
+  // The weapon magic an enhancement laid on it adds to whatever it was
+  // (src/lib/homebrew/enhancement-data.ts); a plain weapon is given its
+  // def where its base is known (src/lib/dm/gear-attack.ts).
+  const added = (item.enhanced as { weaponRiders?: WeaponRiders } | undefined)?.weaponRiders;
+  return def && added && def.base?.kind !== "armor" ? { ...def, weapon: mergeWeaponRiders(def.weapon, added) } : def;
+}
+
+function ownGearDef(item: RowItem & { gear?: unknown }): GearDef | null {
   const own = (item.gear as RowGear | undefined)?.def;
   if (item.infusion) {
     return gearDefFor(item);
@@ -290,4 +320,20 @@ export function gearDefOfRow(item: RowItem & { gear?: unknown }): GearDef | null
     return { ...own, name: item.name, match: `homebrew ${textKey(item.name)}` };
   }
   return gearDefFor(item);
+}
+
+// Two weapon rider blocks as one: the greater bonus holds (a +1 blade grown
+// into a +2 is +2, and a +1 rune on a +2 sword leaves it +2, as magic
+// bonuses of one kind do not stack), dice and saves on a hit add up. A growing item's
+// stages and an item's enhancements fold their riders in with it
+// (src/lib/homebrew/item-growth.ts, enhancement-data.ts).
+export function mergeWeaponRiders(base: WeaponRiders | undefined, added: WeaponRiders): WeaponRiders {
+  const out: WeaponRiders = { ...(base ?? {}), ...added };
+  if (base?.bonus && added.bonus) out.bonus = Math.max(base.bonus, added.bonus);
+  for (const key of ["extra", "critExtra", "onHit"] as const) {
+    const joined = [...(base?.[key] ?? []), ...(added[key] ?? [])];
+    if (joined.length) (out as Record<string, unknown>)[key] = joined.slice(0, 8);
+  }
+  if (base?.properties || added.properties) out.properties = [...new Set([...(base?.properties ?? []), ...(added.properties ?? [])])];
+  return out;
 }

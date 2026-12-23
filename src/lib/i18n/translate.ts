@@ -1,3 +1,7 @@
+// With its extension: scripts load this module with plain Node (the browser
+// seed, the catalog tools), which does not guess one.
+import { inMetres, readsMetres } from "./distance.ts";
+
 // The interface's languages. English is the source every string is written
 // in; the others are catalogs keyed by the English (fr.json, es.json,
 // de.json, zh.json, tr.json, ru.json).
@@ -16,6 +20,16 @@ export function isLocale(raw: unknown): raw is Locale {
 // English until their catalogs carry these lines too.
 export function builderSpeaks(locale: Locale): boolean {
   return locale === "fr" || locale === "zh" || locale === "tr" || locale === "ru";
+}
+
+// The personality picker, sheet and all three help sentences switch
+// together. Other builders retain their existing English paragraph.
+export function personaSpeaks(locale: Locale): boolean {
+  return hasContext(locale, "builder.persona.suggestion") &&
+    hasMessage(locale, "A trait, an ideal, a bond and a flaw: four short lines the GM plays your hero by.") &&
+    hasMessage(locale, "Pick from the {background}'s suggestions or write your own.") &&
+    hasMessage(locale, "Pick from the suggestions or write your own.") &&
+    hasMessage(locale, "Leave any of them blank. The party can read these, and you can change them later from your character sheet.");
 }
 
 export type TranslateVars = Record<string, string | number> & {
@@ -61,6 +75,29 @@ export function catalogInstalled(locale: Locale): boolean {
   return locale === "en" || Boolean(catalogs()[locale]);
 }
 
+// Some readers have an existing fallback (a printed label or an entire
+// sentence). Prefer it to a partially translated string.
+export function hasMessage(locale: Locale | undefined, english: string, context?: string): boolean {
+  const catalog = locale && catalogs()[locale];
+  if (!catalog) return false;
+  return context
+    ? Object.hasOwn(catalog.contexts, english) && Object.hasOwn(catalog.contexts[english], context)
+    : Object.hasOwn(catalog.messages, english);
+}
+
+// Cache by installed catalog, so replacing a catalog cannot leave stale keys.
+const senses = new WeakMap<Catalog, Set<string>>();
+export function hasContext(locale: Locale | undefined, context: string): boolean {
+  const catalog = locale && catalogs()[locale];
+  if (!catalog) return false;
+  let keys = senses.get(catalog);
+  if (!keys) {
+    keys = new Set(Object.values(catalog.contexts).flatMap(entry => Object.keys(entry)));
+    senses.set(catalog, keys);
+  }
+  return keys.has(context);
+}
+
 export function interpolate(template: string, vars?: TranslateVars): string {
   if (!vars) return template;
   return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name) => {
@@ -73,20 +110,43 @@ export function interpolate(template: string, vars?: TranslateVars): string {
 // When `vars.context` is given and an override exists in `contexts`,
 // that disambiguated string wins over the default entry.
 export function translate(locale: Locale, english: string, vars?: TranslateVars): string {
-  let text = english;
   const catalog = locale === "en" ? undefined : catalogs()[locale];
   if (catalog) {
     const ctx = vars?.context;
-    const ctxMatch = ctx ? catalog.contexts[english]?.[ctx] : undefined;
-    text = ctxMatch ?? catalog.messages[english] ?? english;
+    const text = (ctx ? catalog.contexts[english]?.[ctx] : undefined) ?? catalog.messages[english];
+    if (text !== undefined) {
+      return interpolate(text, inReadersUnit(locale, english, vars));
+    }
   }
-  return interpolate(text, vars);
+  return interpolate(english, vars);
+}
+
+// A translated line's distances in the reader's unit (src/lib/i18n/
+// distance.ts): metres where the rulebook counts them, read from the
+// English key's "{feet} ft". A line the catalog lacks reads English, and
+// keeps its feet with it: "9 ft" would be wrong in both.
+function inReadersUnit(locale: Locale, english: string, vars?: TranslateVars): TranslateVars | undefined {
+  return vars && readsMetres(locale) ? inMetres(locale, english, vars) : vars;
+}
+
+// Some persisted choices use the source sentence as their id. Only their
+// registered sense may translate them: falling back to an unrelated UI key
+// would translate a player's own line such as "Attack" on a personality sheet.
+export function translateContext(locale: Locale, english: string, context: string, vars?: TranslateVars): string {
+  const text = hasMessage(locale, english, context) ? catalogs()[locale]?.contexts[english][context] : undefined;
+  return text === undefined ? english : interpolate(text, inReadersUnit(locale, english, vars));
 }
 
 // Which of a pair a count takes: French counts 0 and 1 as one ("0 jour"),
 // English, Spanish and German only 1 ("0 days", "0 días", "0 Tage").
 function isOne(locale: Locale, count: number): boolean {
   return locale === "fr" ? count <= 1 : count === 1;
+}
+
+// Some existing callers already translate a whole sentence. Use a counted
+// noun inside it only when the catalog carries that inflection.
+export function hasPlural(locale: Locale, one: string, other: string): boolean {
+  return Boolean(catalogs()[locale]?.plurals[`${one}\0${other}`]);
 }
 
 export function translatePlural(
@@ -99,11 +159,12 @@ export function translatePlural(
   const catalog = locale === "en" ? undefined : catalogs()[locale];
   if (catalog) {
     const forms = catalog.plurals[`${englishOne}\0${englishOther}`];
+    const shown = forms ? (inReadersUnit(locale, englishOther, vars) as typeof vars) : vars;
     if (Array.isArray(forms)) {
-      return interpolate(one ? forms[0] : forms[1], vars);
+      return interpolate(one ? forms[0] : forms[1], shown);
     }
     if (forms) {
-      return interpolate(forms[new Intl.PluralRules(locale).select(vars.count)] ?? forms.other, vars);
+      return interpolate(forms[new Intl.PluralRules(locale).select(vars.count)] ?? forms.other, shown);
     }
   }
   return interpolate(one ? englishOne : englishOther, vars);

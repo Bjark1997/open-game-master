@@ -1,5 +1,6 @@
 "use client";
 
+import { hasContext, hasMessage } from "@/lib/i18n/translate";
 import { useId, useState } from "react";
 import { ChevronDown, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -22,6 +23,7 @@ import { AttackDetails } from "@/app/workshop/bestiary/AttackDetails";
 import { useLocale, useT } from "@/lib/locale";
 import { damageTypeWord, damageWords } from "@/lib/dm/damage-logic";
 import { contentName } from "@/lib/content/names";
+import { translate } from "@/lib/i18n/translate";
 import type { Locale } from "@/lib/messages-logic";
 
 // The parts of a stat block that are more than one number in a box, split
@@ -33,8 +35,10 @@ import type { Locale } from "@/lib/messages-logic";
 // the rule that matters lives: a damage expression the dice engine cannot
 // roll is refused rather than repaired.
 
+// Compact on a desk; on a phone a finger gets 40px (AGENTS.md), here and
+// wherever the attack editor is reused (a phase's attacks).
 const input =
-  "rounded-md border border-stone-700 bg-stone-950 px-2 py-1 text-xs text-stone-200 focus:border-amber-500/50 focus:outline-none";
+  "rounded-md border border-stone-700 bg-stone-950 px-2 py-1 text-xs text-stone-200 focus:border-amber-500/50 focus:outline-none pointer-coarse:min-h-10";
 
 // The shape of a translator, as the pure helpers take it
 // (src/lib/characters/seat-preview.ts).
@@ -158,7 +162,7 @@ export function AttackEditor({
             type="button"
             aria-expanded={opened.has(index)}
             onClick={() => toggle(index)}
-            className="inline-flex items-center gap-1 rounded-md border border-stone-700 px-1.5 py-0.5 text-[10px] text-stone-400 hover:text-amber-100"
+            className="inline-flex items-center gap-1 rounded-md border border-stone-700 px-1.5 py-0.5 text-[10px] text-stone-400 hover:text-amber-100 pointer-coarse:min-h-10 pointer-coarse:px-2.5"
           >
             {attackExtras(attack, t, locale)}
             <ChevronDown className={cn("size-3 transition-transform duration-200", opened.has(index) && "rotate-180")} />
@@ -169,7 +173,7 @@ export function AttackEditor({
               setAttacks(attacks.filter((_, at) => at !== index));
               setOpened(new Set());
             }}
-            className="text-stone-600 hover:text-red-300"
+            className="inline-grid place-items-center text-stone-600 hover:text-red-300 pointer-coarse:size-10"
             aria-label={t("Remove {name}", { name: attack.name || t("attack", { context: "workshop.bestiary.attack.unnamed" }) })}
           >
             <Trash2 className="size-3.5" />
@@ -191,7 +195,7 @@ export function AttackEditor({
           onClick={() =>
             setAttacks([...attacks, { name: "", toHit: 3, damage: "1d6+1", type: "untyped" }])
           }
-          className="inline-flex w-fit items-center gap-1 rounded-md border border-stone-700 px-2 py-0.5 text-[11px] text-stone-400 hover:text-amber-100"
+          className="inline-flex w-fit items-center gap-1 rounded-md border border-stone-700 px-2 py-0.5 text-[11px] text-stone-400 hover:text-amber-100 pointer-coarse:min-h-10 pointer-coarse:px-3"
         >
           <Plus className="size-3" /> {t("Attack")}
         </button>
@@ -209,7 +213,7 @@ export function AttackEditor({
 function attackExtras(attack: MonsterDraft["stats"]["attacks"][number], t: T, locale: Locale): string {
   const bits = [
     attack.bonusAction ? t("bonus action", { context: "workshop.bestiary.attack.chipBonus" }) : "",
-    attack.range ? `${attack.range.normal}/${attack.range.long} ft` : attack.reach === 0 || (attack.reach && attack.reach > 5) ? t("reach {n}", { n: attack.reach }) : "",
+    attack.range ? t("{range}/{long} ft", { range: attack.range.normal, long: attack.range.long }) : attack.reach === 0 || (attack.reach && attack.reach > 5) ? t("reach {n}", { n: t("{feet} ft", { feet: attack.reach }) }) : "",
     attack.riders?.length ? `+${attack.riders.map((rider) => damageWords(rider.type, locale)).join(", ")}` : "",
     attack.onHit?.condition ?? (attack.onHit?.damage ? t("on hit") : ""),
     attack.alternatives?.some((entry) => entry.when === "bloodied") ? t("weaker when bloodied") : "",
@@ -273,6 +277,7 @@ const SIZE_WORDS_FR: Record<string, string> = {
 };
 
 function sizeWord(size: string, locale: Locale): string {
+  if (hasContext(locale, "monster.creature-type")) return translate(locale, size);
   if (locale !== "fr") {
     return size;
   }
@@ -298,6 +303,7 @@ const CREATURE_TYPE_WORDS_FR: Record<string, string> = {
 
 function creatureTypeWord(type: string, locale: Locale): string {
   const en = type.charAt(0).toUpperCase() + type.slice(1);
+  if (hasMessage(locale, en, "monster.creature-type")) return translate(locale, en, { context: "monster.creature-type" });
   if (locale !== "fr") {
     return en;
   }
@@ -318,7 +324,7 @@ export function SizeAndDefences({
   // The chip words: the damage types capitalized out of the French SRD's own
   // list, the conditions through the official names layer. English keeps the
   // raw term, exactly as the chips always read.
-  const damageWordFor = (term: string) => (locale === "fr" ? capital(damageTypeWord(term, locale)) : term);
+  const damageWordFor = (term: string) => (locale === "fr" || hasContext(locale, "damage.type") ? capital(damageTypeWord(term, locale)) : term);
   const conditionWordFor = (term: string) => contentName("conditions", term, locale);
   return (
     <div className="flex flex-col gap-2.5">

@@ -1,4 +1,5 @@
 import { overflowLine } from "./prose-check.ts";
+import { hasMessage, type Locale } from "../i18n/translate.ts";
 
 // The storyboard: the prep a DM does that is not a map, a monster or a
 // person, but the shape of what is going to happen.
@@ -34,6 +35,13 @@ export const BEAT_LABELS: Record<BeatKind, string> = {
   secret: "Something hidden",
   npc_moment: "Somebody's moment",
 };
+
+// A kind's label in the reader's words, all seven or none: "Place" alone sits
+// in most catalogs (Turkish reads it as the verb), so one translated kind
+// stood among six English ones.
+export function beatLabel(kind: BeatKind, t: ((key: string) => string) & { locale?: Locale }): string {
+  return Object.values(BEAT_LABELS).every((label) => hasMessage(t.locale, label)) ? t(BEAT_LABELS[kind]) : BEAT_LABELS[kind];
+}
 
 // What each kind is FOR, in the DM's own terms. Shown on the card, because a
 // board whose node types have to be explained in documentation is a board
@@ -355,7 +363,10 @@ export const MAX_SUGGESTIONS = 8;
 // "you have written four factions and no reason for the party to care about
 // any of them" is arithmetic, not insight. The model is offered on top, for
 // the prose of a card once a DM has decided to write it.
-export function suggestTopics(beats: Beat[], inventory: BoardInventory): Suggestion[] {
+// `clued` holds the hidden cards that have clues written for them
+// (src/lib/story/clues-logic.ts): a clue is a way in, so such a secret is not
+// "one the table never learns".
+export function suggestTopics(beats: Beat[], inventory: BoardInventory, clued: ReadonlySet<string> = new Set()): Suggestion[] {
   const board = boardGraph(beats);
   const suggestions: Suggestion[] = [];
   const has = (kind: BeatKind) => board.nodes.some((node) => node.kind === kind);
@@ -421,7 +432,7 @@ export function suggestTopics(beats: Beat[], inventory: BoardInventory): Suggest
       });
     }
     // A secret nothing reveals stays secret forever, which makes it scenery.
-    if (node.kind === "secret" && node.in.length === 0) {
+    if (node.kind === "secret" && node.in.length === 0 && !clued.has(node.id)) {
       add({
         id: `reveal:${node.id}`,
         kind: "event",

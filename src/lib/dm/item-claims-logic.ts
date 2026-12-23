@@ -30,6 +30,7 @@ import type { TableLanguage } from "../schemas/game-settings-options.ts";
 import { coinMove } from "../srd/currency.ts";
 import { baseName, lineNamed } from "../srd/item-row.ts";
 import { hasItemTag, type TaggedItem } from "../srd/item-tags.ts";
+import { FACT_MAX_CHARS } from "./fact-logic.ts";
 import type { ItemClaim } from "./item-read-logic.ts";
 import { declaringWords } from "./player-word-logic.ts";
 import { beatSpec } from "./relationship-logic.ts";
@@ -132,6 +133,19 @@ export function itemMoves(calls: readonly ItemCall[]): ItemMove[] {
       }
       case "roll_treasure":
         moves.push({ who: "*", way: "in", money: true });
+        break;
+      // The party's shared pack and purse (party-tools.ts): what a character
+      // stows or deposits leaves them, what they take or withdraw reaches
+      // them. Left out, twenty gold drawn from the party's purse and told
+      // was a gain no call had recorded: the narrator was sent back for it,
+      // and on a turn's last call the server would credit it a second time
+      // (settleItemClaims foundCoin).
+      case "party_stash":
+        if (call.args.do === "stow" || call.args.do === "take") {
+          things(call.args.do === "take" ? "in" : "out");
+        } else if (call.args.do === "deposit" || call.args.do === "withdraw") {
+          moves.push({ who, way: call.args.do === "withdraw" ? "in" : "out", money: true });
+        }
         break;
       default:
         if (EATS.has(call.name)) {
@@ -332,6 +346,53 @@ export function wordsNameHead(said: string, line: string, language: TableLanguag
   return head !== undefined && stems(said, language).includes(head);
 }
 
+// Number words up to twelve and the round ones a purse is paid in, for the
+// languages whose tables read their own words of a turn's end too
+// (turn-end-words-logic.ts); English is read at every table, as a player may
+// write it anywhere. Index is the number.
+const NUMBER_WORDS: Partial<Record<TableLanguage, readonly string[]>> = {
+  english: ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"],
+  german: ["", "eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwölf"],
+  french: ["", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze"],
+  spanish: ["", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce"],
+};
+const ROUND_WORDS: Partial<Record<TableLanguage, Readonly<Record<string, number>>>> = {
+  english: { twenty: 20, fifty: 50, hundred: 100 },
+  german: { zwanzig: 20, fünfzig: 50, hundert: 100 },
+  french: { vingt: 20, cinquante: 50, cent: 100 },
+  spanish: { veinte: 20, cincuenta: 50, cien: 100 },
+};
+
+// Whether an amount the reader counted from words is one the words give. A
+// player who writes no digits wrote the amount in words or not at all, and
+// the reader may then fill in a number of its own: Qwen3.6-35B read "eine
+// Goldmünze" as "5 gp", its ask's own example, and five gold left the purse
+// (play-test 2026-12-18). One coin is the reading of any coin named alone,
+// in every language; a larger amount has to be written in the narration's
+// quote as digits, or as a number word of the table's language or English
+// in the player's words or that quote. Anything else is the narrator's.
+function wordsCount(numbers: readonly string[], said: string, quote: string, language: TableLanguage): boolean {
+  if (numbers.length === 0) {
+    return false;
+  }
+  if (numbers.every((number) => number === "1")) {
+    return true;
+  }
+  const quoted = new Set(words(quote));
+  if (numbers.every((number) => quoted.has(number))) {
+    return true;
+  }
+  const valueOf = new Map<string, number>();
+  for (const table of [NUMBER_WORDS.english, NUMBER_WORDS[language]]) {
+    table?.forEach((word, value) => value > 0 && valueOf.set(textKey(word), value));
+  }
+  for (const round of [ROUND_WORDS.english, ROUND_WORDS[language]]) {
+    Object.entries(round ?? {}).forEach(([word, value]) => valueOf.set(textKey(word), value));
+  }
+  const given = new Set(words(`${said} ${quote}`).map((word) => valueOf.get(textKey(word))).filter((value) => value !== undefined).map(String));
+  return numbers.every((number) => given.has(number));
+}
+
 // The call that carries out a claim the engine may settle itself, or null
 // when it is the narrator's. Only what a player's own words declared and the
 // narration then showed: a thing they hand over or use, from the line their
@@ -368,7 +429,13 @@ export function engineItemCall(
     const numbers = claim.item.match(/\d+/g) ?? [];
     const written = new Set(words(said));
     const counted = numbers.length > 0 && numbers.every((number) => written.has(number));
-    const paid = claim.change === "gives" ? claim.said || counted : claim.change === "loses" && counted;
+    // Digits the player wrote are the amount: a reading that names others is
+    // the reader's own number, and is left to the narrator. Qwen3.6-35B read
+    // "eine Goldmünze" as "5 gp", the ask's example, and five gold left the
+    // purse (play-test 2026-12-18). An amount written in words is still read
+    // as the reader read it.
+    const theirDigits = /\d/.test(said);
+    const paid = claim.change === "gives" ? counted || (claim.said === true && !theirDigits && wordsCount(numbers, said, claim.quote, input.language)) : claim.change === "loses" && counted;
     if (!paid || claim.copper > input.purse) {
       return null;
     }
@@ -427,6 +494,28 @@ function claimLine(claim: ItemClaim): string {
   return `${claim.name} ${VERB[claim.change]} ${claim.qty && claim.qty > 1 ? `${claim.qty} ` : ""}${claim.item} ("${claim.quote.slice(0, 160)}")`;
 }
 
+// The modify_gold that credits coin a character gained in the story: an
+// amount the reader wrote in the coins' codes, which the second look
+// confirmed they have (item-claims.ts settleItemClaims says when). No call
+// of the narrator's stands behind it, so the amount is held to the page as a
+// payment is (wordsCount above): every number of it is written in the
+// narration, in digits or in a number word of the table's language or
+// English, or it is one coin. A reader fills in a number the words do not
+// give ("eine Goldmünze" read as "5 gp", play-test 2026-12-18), and a
+// player's own words are no amount here: "I take the 500 gold" is a wish
+// until the narration counts it out. Nor is the purse they already hold a
+// find: the second look asks whether they have the coin, and a purse the
+// narration only counts ("your twelve gold") answers yes.
+export function foundCoin(claim: ItemClaim, input: { told: string; language: TableLanguage; purse: number }): EngineItemCall | null {
+  if (claim.change !== "gains" || !claim.confirmed || !claim.copper || claim.copper <= 0) {
+    return null;
+  }
+  if (claim.copper === input.purse || !wordsCount(claim.item.match(/\d+/g) ?? [], "", input.told, input.language)) {
+    return null;
+  }
+  return { name: "modify_gold", args: { characterId: claim.character, coins: `+${claim.item.trim()}`, reason: "Gained in the story" } };
+}
+
 // What sends the narrator back, once a turn, for the claims the engine does
 // not settle itself. The reply that told them is withheld and told again from
 // the tools' results, as a spell cast in prose is (slotless-cast-logic.ts);
@@ -458,12 +547,51 @@ const TOOL: Record<ItemClaim["change"], string> = {
   loses: "remove_item",
 };
 
+// The same tools in the fewest words, for a note with no room for the above.
+const TOOL_SHORT: Record<ItemClaim["change"], string> = { ...TOOL, gives: "remove_item (handle_item hand in the party)" };
+
+// The note, whole within a stored fact (FACT_MAX_CHARS). It was once cut at
+// the fact's limit mid-list, and the GM read "...a small, rusty key (...);
+// Ve" with no word of what to do (play-test 2026-12-19): loot found under a
+// plinth was never granted. What gives way, in order: the quotes, shortened
+// and then dropped; the ask's own wording, for its short form; and only then
+// a name, the later claims counted instead of named. Who and what always
+// stand: fitted the other way round, one hand-off of a thing with a long
+// name left "1 thing moved ... make it real now with remove_item", and the
+// GM could not know what to remove.
 export function itemNote(claims: readonly ItemClaim[]): string {
   // A trade's halves are one purchase: told as modify_gold and grant_item,
   // the next turn made them two offers again (issue 1317).
   const trade = tradeHalves(claims);
-  const tools = [...new Set(claims.map((claim) => (trade.has(claim) ? "purchase (the goods and the coin in one call)" : claim.copper !== undefined ? "modify_gold" : TOOL[claim.change])))];
-  return `Your last narration had ${claims.map(claimLine).join("; ")}, and no tool recorded it, so the sheet has not changed. If it happened, make it real now with ${tools.join(", ")}; if it did not (the thing was only offered or shown), leave it.`;
+  const tools = (short: boolean) =>
+    [...new Set(claims.map((claim) => (trade.has(claim) ? (short ? "purchase" : "purchase (the goods and the coin in one call)") : claim.copper !== undefined ? "modify_gold" : (short ? TOOL_SHORT : TOOL)[claim.change])))].join(", ");
+  const lead = "Your last narration had ";
+  const ask = `, and no tool recorded it, so the sheet has not changed. If it happened, make it real now with ${tools(false)}; if it did not (the thing was only offered or shown), leave it.`;
+  const shortAsk = `, and no tool recorded it. If it happened, make it real now with ${tools(true)}; if it did not, leave it.`;
+  const room = (asked: string) => FACT_MAX_CHARS - lead.length - asked.length;
+  const bare = claims.map((claim) => claimLine({ ...claim, quote: "" }).replace(/ \(""\)$/, ""));
+  for (const quoteChars of [160, 80, 40]) {
+    const told = claims.map((claim) => claimLine({ ...claim, quote: claim.quote.slice(0, quoteChars) })).join("; ");
+    if (told.length <= room(ask)) {
+      return `${lead}${told}${ask}`;
+    }
+  }
+  for (const asked of [ask, shortAsk]) {
+    if (bare.join("; ").length <= room(asked)) {
+      return `${lead}${bare.join("; ")}${asked}`;
+    }
+  }
+  for (let named = bare.length - 1; named > 0; named -= 1) {
+    const told = `${bare.slice(0, named).join("; ")}; and ${bare.length - named} more`;
+    if (told.length <= room(shortAsk)) {
+      return `${lead}${told}${shortAsk}`;
+    }
+  }
+  // One name longer than the room: its end gives way, never its start,
+  // which says who and what.
+  const [head = "", ...others] = bare;
+  const more = others.length ? `; and ${others.length} more` : "";
+  return `${lead}${head.slice(0, Math.max(0, room(shortAsk) - more.length - 3))}...${more}${shortAsk}`;
 }
 
 // How many characters one exchange may leave notes for: the facts block

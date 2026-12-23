@@ -1,3 +1,6 @@
+import type { WorldLoreEntry } from "@/lib/dm/world-lore-logic";
+import { hasInlineDice } from "@/lib/dm/inline-dice-logic";
+import { loreAsRolled } from "@/lib/db/inline-rolls";
 import { campaignLanguage } from "@/lib/db/campaigns";
 import { getDatabase } from "@/lib/db/core";
 import { listLoreWithEmbeddings } from "@/lib/db/lore";
@@ -102,6 +105,9 @@ type LoreCandidate = {
   // What a WorldForge record that is not canon is (canonMeaning), shown with
   // the result.
   canon?: string;
+  // A lore entry with [[dice]] in it, rolled only if it is among the results
+  // (src/lib/db/inline-rolls.ts), so the model reads numbers.
+  lore?: WorldLoreEntry;
 };
 
 export async function handleSearchLore(
@@ -154,6 +160,7 @@ export async function handleSearchLore(
         haystack: `${entry.title} ${entry.tags.join(" ")} ${entry.body}`,
         embedding,
         ...(entry.canon ? { canon: canonMeaning(entry.canon) } : {}),
+        ...(hasInlineDice(entry.body) ? { lore: entry } : {}),
       });
     }
   }
@@ -280,7 +287,12 @@ export async function handleSearchLore(
   )
     .map((id) => byId.get(id))
     .filter((candidate): candidate is LoreCandidate => candidate !== undefined)
-    .map(({ source, ref, text, canon }) => ({ source, ref, text, ...(canon ? { canon } : {}) }));
+    .map(({ source, ref, text, canon, lore }) => ({
+      source,
+      ref,
+      text: lore ? passage(loreAsRolled(campaignId, lore).body) : text,
+      ...(canon ? { canon } : {}),
+    }));
   if (!results.length) {
     return {
       results: [],
@@ -290,7 +302,10 @@ export async function handleSearchLore(
   return {
     results,
     // Retrieval has no relevance cut-off (fusion-logic.ts).
-    note: "These are established canon, nearest to your query first; some may not concern it. Stay strictly consistent with every one that does. One with a canon line is not established: follow what that line says. If none does, this detail is not established and you may invent it, consistent with what you do know.",
+    // A past chapter's scene is the play of that chapter, in the present
+    // tense, whatever has happened since (src/lib/dm/recall.ts says the
+    // same of its excerpts). Said only when one is among the results.
+    note: `These are established canon, nearest to your query first; some may not concern it. Stay strictly consistent with every one that does. ${results.some((result) => result.source === "past chapter") ? "A past chapter result is the play of that chapter, as things stood then: where your game state, a tracked fact or a later chapter says something has changed since, the change is how things stand now. " : ""}One with a canon line is not established: follow what that line says. If none does, this detail is not established and you may invent it, consistent with what you do know.`,
   };
 }
 

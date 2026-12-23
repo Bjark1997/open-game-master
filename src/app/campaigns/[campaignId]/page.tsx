@@ -10,6 +10,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, lazy, use, useCallback, useEffect, type ComponentProps } from "react";
 import { useCampaignStream, type CampaignState } from "@/app/campaigns/[campaignId]/useCampaignStream";
 import { ContentScopeProvider } from "@/lib/content-scope";
+import { CalendarReadingProvider } from "@/lib/dm/calendar-reading";
 import { useCoversBackdrop } from "@/lib/backdrop-cover";
 import { pushView, replaceView } from "@/lib/navigation";
 import { installPageErrorRecorder } from "@/lib/page-errors";
@@ -27,6 +28,11 @@ const loadLobby = () => import("@/app/campaigns/[campaignId]/Lobby");
 const loadSessionView = () => import("@/app/campaigns/[campaignId]/SessionView");
 const Lobby = lazy(() => loadLobby().then((module) => ({ default: module.Lobby })));
 const SessionView = lazy(() => loadSessionView().then((module) => ({ default: module.SessionView })));
+// A filled clock's notice reaches only a GM seat, and only when a clock
+// fills: it loads then, not with every visit to the page.
+const ClockNotices = lazy(() =>
+  import("@/app/campaigns/[campaignId]/ClockNotices").then((module) => ({ default: module.ClockNotices })),
+);
 // The character builder, a view of this page (?view=character): its own
 // download too, fetched when it is opened.
 const CharacterScreen = lazy(() =>
@@ -53,7 +59,9 @@ export default function CampaignPage({
     markCameraDone,
     markTitleCardShown,
     markScareDone,
+    addOlderMessages,
     playSting,
+    dismissClockNotice,
   } = useCampaignStream(campaignId);
 
   useEffect(() => {
@@ -115,6 +123,12 @@ export default function CampaignPage({
   // Every content request made at this table is its own (src/lib/content-scope.tsx).
   return (
     <ContentScopeProvider campaignId={campaignId}>
+      <CalendarReadingProvider calendar={state.campaign?.clock.calendar}>
+      {state.clockNotices.length ? (
+        <Suspense fallback={null}>
+          <ClockNotices campaignId={campaignId} notices={state.clockNotices} onDismiss={dismissClockNotice} />
+        </Suspense>
+      ) : null}
       <Suspense fallback={<PageSkeleton kind="table" />}>
         <CampaignScreen
           state={state}
@@ -130,11 +144,12 @@ export default function CampaignPage({
             markCameraDone,
             markTitleCardShown,
             markScareDone,
+            addOlderMessages,
             playSting,
           }}
         />
       </Suspense>
-    </ContentScopeProvider>
+      </CalendarReadingProvider></ContentScopeProvider>
   );
 }
 

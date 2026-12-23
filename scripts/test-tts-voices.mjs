@@ -28,6 +28,7 @@ const { enqueueNarrationAudio, narrationAudioPath, listNarrationAudio } = await 
 const { voiceRoster, setRosterVoice, castUnvoiced } = await import("../src/lib/tts-roster.ts");
 const { listCampaignVoices } = await import("../src/lib/db/voices.ts");
 const { voiceGender } = await import("../src/lib/tts-cast.ts");
+const { resolveTtsBackend } = await import("../src/lib/tts-backend.ts");
 const { subscribe } = await import("../src/lib/events.ts");
 const { createUser } = await import("../src/lib/db/users.ts");
 const { createCampaign } = await import("../src/lib/db/campaigns.ts");
@@ -125,6 +126,20 @@ await test("the table is offered the passage before it is finished, at the addre
   assert.match(listNarrationAudio(CAMP)["m-voiced"], /m-voiced\.mp3\?v=\d+$/);
 });
 
+await test("a narrator and an NPC send their own weighted mixes and keep independent paces", async () => {
+  const marla = entry("Captain Marla Venn");
+  const voiceId = "bf_emma(51)+bm_george(49)";
+  const ttsVoice = "af_nicole(60)+am_onyx(40)";
+  const text = 'The gate shudders. "Hold the gate," says Marla.';
+  try {
+    assert.ok(setRosterVoice(CAMP, marla, { voiceId, speed: 1.1 }));
+    await enqueueNarrationAudio(CAMP, "m-mixes", text, lines(text), { ttsVoice, ttsSpeed: 0.9 });
+    assert.equal(saved("m-mixes"), `[${ttsVoice}@0.9:The gate shudders.][${voiceId}@1.1:Hold the gate,][${ttsVoice}@0.9:says Marla.]`);
+  } finally {
+    setRosterVoice(CAMP, marla, marla.voice);
+  }
+});
+
 await test("with casting on, a speaker without a voice is given one that suits and keeps it", async () => {
   await enqueueNarrationAudio(CAMP, "m-cast", '"Not my fight," Pike mutters. He drinks.', lines('"Not my fight," Pike mutters. He drinks.'), { ttsVoice: "af_heart", ttsAutoCast: true });
   const pike = entry("Old Pike").voice;
@@ -156,6 +171,20 @@ await test("casting the whole table gives everyone left a different voice", asyn
   assert.equal(new Set(voices).size, voices.length, "four speakers, four voices");
   assert.equal(voiceGender(entry("Wren").voice.voiceId), "f");
   assert.equal(await castUnvoiced(CAMP, voiceRoster(CAMP), "af_heart"), 0, "and nobody already cast is recast");
+});
+
+await test("on an OpenAI Realtime model a narrator saved with a voice it lacks keeps the default it is heard in", async () => {
+  const SIDE = createCampaign(owner.id, { title: "Realtime", description: "", theme: "high-fantasy", maxPlayers: 4, startingLevel: 1, difficulty: "normal" }).id;
+  // Ten speakers of no stated gender for nine voices: every voice but the
+  // narrator's is cast, so the narrator's would be too were it in the pool.
+  for (const name of ["Ivo", "Jory", "Kell", "Lune", "Moss", "Nell", "Orrin", "Pell", "Quill", "Rook"]) upsertNpc({ campaignId: SIDE, name });
+  const backend = resolveTtsBackend({ provider: "openai", openaiUrl: "", kokoroUrl: "", apiKey: "", sharedOpenAiKey: "", model: "gpt-realtime-2.1-mini", voice: "cedar" });
+  assert.equal(await castUnvoiced(SIDE, voiceRoster(SIDE), "nova", { backend }), 10);
+  const voices = voiceRoster(SIDE).map((member) => member.voice.voiceId);
+  assert.ok(!voices.includes("cedar"), "nova is read as cedar, the narrator's voice");
+  assert.equal(new Set(voices).size, 9);
+  assert.equal(voiceGender("marin"), "f");
+  assert.equal(voiceGender("cedar"), "m");
 });
 
 await test("a long passage asks for a short first clip and loses nothing", async () => {

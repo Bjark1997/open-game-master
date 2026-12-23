@@ -82,6 +82,30 @@ and you can leave the key field empty. Each picture is billed to that key.
 
 ## Narration (text to speech)
 
+### Built-in Kokoro for English narration
+
+On a desktop or server host, open **Admin > Speech**, choose **Built-in
+Kokoro (English)** under **Narration server** and select **Download Kokoro**.
+Only that button starts the download. The host fetches about 109 MB: the
+model, tokenizer and 28 voice files from
+[Hugging Face](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX),
+and the phonemizer and MP3 encoder from npm, and checks each pinned file. If interrupted,
+retry to reuse completed files. Use **Test narration** to hear a line, then
+save settings. Choosing a different provider leaves the files installed.
+
+The host runs the model on its CPU and sends players the finished audio.
+After installation, narration works offline. The first line loads the
+model. A busy host may take longer, since lines run one at a time. The
+host releases the model after five idle minutes. Files live in
+`models/speech/kokoro` on the existing speech volume. A server managed by
+environment variables can select `TTS_PROVIDER=builtin` after installation.
+
+Try `af_nicole`, `bm_fable` or a blend such as `af_nicole(60)+am_onyx(40)`.
+An unavailable campaign voice uses the host's default, which starts as
+Heart. For other languages, GPU acceleration or a world hosted on Android,
+use an external speech service. Android players can join a table with
+built-in narration on another host.
+
 ### Kokoro-FastAPI, the default
 
 1. **Start the service.** With Docker:
@@ -117,6 +141,24 @@ and you can leave the key field empty. Each picture is billed to that key.
    from the voices the service lists. Players mute, replay and set the volume
    for themselves.
 
+#### Picking and mixing Kokoro voices
+
+Open **Table settings → Narration and character voices** and turn on
+narration. For English campaigns the voice menu suggests voices for the
+genre, including a blend when both voices are available. A recommendation
+never replaces the narrator you picked.
+
+Choose **Mix voices…** in the voice menu, pick two voices in the same
+language and move the slider toward the voice you want to hear more of.
+Preview the sound, then choose **Use mix**. The narrator and each character
+keep their own pace. **Cancel** leaves the assigned voice alone.
+
+To use a mix again, give it a name and choose **Save favourite**. Open the
+mixer in **Character voices** or the workshop's NPC editor to load it.
+Favourites live on this device for this server. The table stores the
+actual voice formula, so removing a favourite leaves assigned voices intact.
+The **Custom voice…** field still accepts formulas typed by hand.
+
 ### Any OpenAI-compatible speech server
 
 Anything that answers OpenAI's `/v1/audio/speech` works: OpenAI itself, or a
@@ -135,6 +177,35 @@ local server such as Speaches or openedai-speech. In **Admin > Speech**:
 
 Press **Test narration** before you save. Campaigns pick from the voices the server
 lists, or type a custom one.
+
+### Migrating OpenAI narration to Realtime
+
+OpenAI [retires its Speech API models on January 6, 2027](https://developers.openai.com/api/docs/guides/text-to-speech).
+OGM leaves your selection alone. If you use OpenAI directly, go to **Admin > Speech**,
+keep **OpenAI-compatible server** and the standard OpenAI address, and choose
+`gpt-realtime-2.1-mini` from **Model**. Use the same OpenAI key with access to
+the model. Choose a voice such as `marin` or `cedar`, press **Test narration**,
+and save. Check the narrator and NPCs in a short scene before your next session.
+Realtime lacks `fable`, `nova` and `onyx`. Unsupported voices use the server
+default, or `alloy` if that default is also unsupported.
+
+The OGM server needs outbound secure WebSocket access to OpenAI. Realtime
+sends raw audio, which the host encodes to MP3 with the encoder built-in Kokoro
+uses. If Kokoro was never downloaded, the host fetches that one 260 KB file
+from npm before the first clip and checks its pinned digest. Each new clip
+sends just its script and reading instructions. There is no microphone input
+or shared conversation. Realtime is conversational and can change words despite
+the instruction to read verbatim. Listen for changes to names, numbers and dialogue.
+Finished clips play and replay like other narration. A failed clip is not retried
+automatically, since a provider can bill for partial output. Kokoro and custom
+speech servers continue to use HTTP.
+
+**Budget for generated speech.** At the [published rates](https://developers.openai.com/api/docs/pricing)
+in December 2026, the mini replacement costs $20 per million audio output tokens.
+At [20 tokens per second](https://developers.openai.com/api/docs/guides/voice-latency-cost?voice-api=realtime),
+that is about US$1.44 per hour of audio, plus text tokens. Tests and new previews
+also generate audio. Replaying an existing file does not. The usage page counts
+narrated characters and cannot predict a token bill.
 
 ### No narration
 
