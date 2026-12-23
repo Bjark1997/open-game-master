@@ -70,6 +70,7 @@ import {
   type StoryArc,
 } from "@/lib/dm/arc-logic";
 import { activeBeat, beatGated, openWaypoints } from "@/lib/dm/waypoint-logic";
+import { verifiedBeatQuote } from "@/lib/dm/judge-evidence-logic";
 import { publishTitleCard } from "@/lib/dm/scene-state";
 import { insertCampaignMessage } from "@/lib/db/messages";
 import { publishEphemeral, publishWithSeq } from "@/lib/events";
@@ -656,9 +657,9 @@ async function fillWaypoints(campaignId: string, arc: StoryArc): Promise<StoryAr
   return applyWaypointFill(arc, fills);
 }
 
-const JUDGE_SYSTEM = `You are checking whether one specific story beat of a D&D campaign has actually happened yet. Answer in one word.
+const JUDGE_SYSTEM = `You are checking whether one specific story beat of a D&D campaign has actually happened yet. 
 
-You are given the beat and the most recent play. Reply with ONLY the word YES if the beat has clearly and fully happened in that play, or ONLY the word NO if it has not. Working toward the beat is NO. A beat is YES only when the thing it describes has actually occurred in the narration. ${GUESS_IS_NOT_EVENT}`;
+You are given the beat and the most recent play. Reply with ONLY the word NO if the beat has not clearly and fully happened in that play. Working toward the beat is NO; a player saying or asking something is NO; a search, a look, a purchase or a reward that is not the beat itself is NO. If it has, reply with ONLY a JSON object {"done": true, "quote": "..."} where quote is the one sentence of the GM's narration, copied word for word from the play, that shows the thing the beat describes has actually occurred. If you cannot copy such a sentence, reply NO. ${GUESS_IS_NOT_EVENT}`;
 
 // Backstop for complete_beat. The DM reliably NARRATES a beat landing but
 // only calls the tool about half the time (measured on qwen3.6-35b), so
@@ -680,15 +681,17 @@ export async function judgeBeatCompleted(campaignId: string, sinceSeq: number): 
       return false;
     }
     const beat = campaign.storyArc.beats[active - 1];
-    const recent = listMessagesInSeqRange(campaignId, sinceSeq, latestSeq(campaignId))
+    const shown = listMessagesInSeqRange(campaignId, sinceSeq, latestSeq(campaignId))
       .filter((message) => message.authorType !== "system")
-      .slice(-8)
+      .slice(-8);
+    const recent = shown
       .map((message) => `${message.authorType === "dm" ? "GM" : "Player"}: ${message.content}`)
       .join("\n\n")
       .slice(-6_000);
     if (!recent) {
       return false;
     }
+    const narration = shown.filter((message) => message.authorType === "dm").map((message) => message.content);
     const { message, error } = await requestDmMessage(
       campaign.settings,
       [
@@ -702,12 +705,11 @@ export async function judgeBeatCompleted(campaignId: string, sinceSeq: number): 
     }
     const raw = stripReasoningArtifacts(
       typeof message?.content === "string" ? message.content : "",
-    )
-      .trim()
-      .toUpperCase();
-    const verdict = /^\W*YES\b/.test(raw);
+    ).trim();
+    // A YES counts only with the narration's own sentence for it.
+    const verdict = verifiedBeatQuote(raw, narration) !== null;
     if (process.env.DM_DEBUG) {
-      console.log(`[dm-debug] beat judge: beat ${active} "${beat.text}" -> ${raw.slice(0, 20)}`);
+      console.log(`[dm-debug] beat judge: beat ${active} "${beat.text}" -> ${raw.slice(0, 60)} verified=${verdict}`);
     }
     if (!verdict) {
       return false;
