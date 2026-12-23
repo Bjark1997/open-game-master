@@ -13,12 +13,12 @@ import {
   activeBeat,
   matchSignal,
   openWaypoints,
-  parseWaypointJudge,
   setWaypointDone,
   signalFromToolCall,
   taggedWaypoint,
   tickWaypoints,
 } from "@/lib/dm/waypoint-logic";
+import { verifiedWaypointSteps } from "@/lib/dm/judge-evidence-logic";
 import { mergedCallText } from "@/lib/dm/tool-merge-logic";
 import { GUESS_IS_NOT_EVENT } from "@/lib/dm/fact-logic";
 
@@ -155,7 +155,7 @@ function applyTicks(campaignId: string, arc: StoryArc, beatNumber: number, index
   return ticked;
 }
 
-const WAYPOINT_JUDGE_SYSTEM = `You are checking which steps of a D&D story beat have actually happened in the most recent play. You are given the beat, a numbered list of its steps, and the recent play. Reply with ONLY a JSON array of the numbers of the steps that have clearly and fully happened in that play, for example [2] or [1,3]. Working toward a step is not the step. A step to defeat someone has also happened when the party settled them without a fight, so they no longer stand in the way (talked down, won over, driven off, outwitted). ${GUESS_IS_NOT_EVENT} Reply [] if none has.`;
+const WAYPOINT_JUDGE_SYSTEM = `You are checking which steps of a D&D story beat have actually happened in the most recent play. You are given the beat, a numbered list of its steps, and the recent play. Reply with ONLY a JSON array with one object per step that has clearly and fully happened in that play, {"step": number, "quote": "..."}, where quote is the one sentence of the GM's narration, copied word for word from the play, that shows the step done, for example [{"step":2,"quote":"..."}]. A step without such a sentence has not happened. Working toward a step is not the step. A step to defeat someone has also happened when the party settled them without a fight, so they no longer stand in the way (talked down, won over, driven off, outwitted). ${GUESS_IS_NOT_EVENT} Reply [] if none has.`;
 
 // The backstop: one small call that reads the chapter's play since the
 // last beat and ticks whichever open waypoints it shows. Returns the texts
@@ -176,9 +176,11 @@ export async function judgeWaypoints(campaignId: string, sinceSeq: number): Prom
     if (!open.length) {
       return [];
     }
-    const recent = listMessagesInSeqRange(campaignId, sinceSeq, latestSeq(campaignId))
+    const shown = listMessagesInSeqRange(campaignId, sinceSeq, latestSeq(campaignId))
       .filter((message) => message.authorType !== "system")
-      .slice(-8)
+      .slice(-8);
+    const narration = shown.filter((message) => message.authorType === "dm").map((message) => message.content);
+    const recent = shown
       .map((message) => `${message.authorType === "dm" ? "GM" : "Player"}: ${message.content}`)
       .join("\n\n")
       .slice(-6_000);
@@ -202,7 +204,7 @@ export async function judgeWaypoints(campaignId: string, sinceSeq: number): Prom
       return [];
     }
     const raw = stripReasoningArtifacts(typeof message?.content === "string" ? message.content : "");
-    const picked = parseWaypointJudge(raw, open.length).map((at) => open[at].index);
+    const picked = verifiedWaypointSteps(raw, open.length, narration).map((at) => open[at].index);
     if (process.env.DM_DEBUG) {
       console.log(`[dm-debug] waypoint judge: ${raw.slice(0, 40)} -> ${picked.join(",") || "none"}`);
     }

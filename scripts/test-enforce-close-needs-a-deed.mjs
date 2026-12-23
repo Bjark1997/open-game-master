@@ -35,13 +35,14 @@ async function table(language) {
     world.say("player", `We walk on, ${i}.`, brom);
   }
   // The turn under test: the GM spoke, a player answered, the GM replies.
-  const turn = async (line, model) => {
+  const SENTENCE = "The shopkeeper names a price and waits.";
+  const turn = async (line, model, answer = JSON.stringify({ done: true, quote: SENTENCE })) => {
     world.say("dm", "The shopkeeper waves at a coil of rope.");
     world.say("player", line, brom);
     const snapshot = wordsSnapshot(world.campaignId, { actor: "ai" });
-    world.say("dm", "The shopkeeper names a price and waits.");
+    world.say("dm", SENTENCE);
     const campaign = getCampaignById(world.campaignId);
-    model?.script([reply({ text: "YES" })]);
+    model?.script([reply({ text: answer })]);
     await maybeCloseChapter(world.campaignId, { beatCompleted: false, askedOnly: () => snapshotAsksOnly(campaign, snapshot) });
   };
   const closed = () => listChapters(world.campaignId).filter((chapter) => chapter.status === "closed").length;
@@ -70,6 +71,32 @@ await test("English: a question or a look is not judged as a beat and closes not
   assert.equal(t.closed(), 1, "the deed closes the chapter");
   assert.ok(t.xp() > 0, "and pays its milestone");
   t.world.close();
+});
+
+await test("A judge's YES needs the narration's own sentence: a loot line past the floor with a bare or invented YES ticks, closes and pays nothing.", async () => {
+  const loot = "Ich durchsuche die toten Goblins und nehme ihre Beute.";
+  for (const answer of ["YES", '{"done": true}', 'YES: "Die Goblins tragen goldene Kronen."', '{"done": true, "quote": "invented line that nobody said"}']) {
+    const model = await fakeModel();
+    const t = await table("german");
+    model.pointAt(t.world);
+    model.words([{ acts: true, holds: false, looks: false }]);
+    await t.turn(loot, model, answer);
+    assert.equal(t.beat(), "active", `${answer}: the beat was ticked`);
+    assert.equal(t.closed(), 0, `${answer}: the chapter closed`);
+    assert.equal(t.xp(), 0, `${answer}: XP was paid`);
+    t.world.close();
+  }
+  for (const answer of ['YES: "The shopkeeper   names a price\nand waits."', JSON.stringify({ done: true, quote: "The shopkeeper names a price and waits." })]) {
+    const model = await fakeModel();
+    const t = await table("german");
+    model.pointAt(t.world);
+    model.words([{ acts: true, holds: false, looks: false }]);
+    await t.turn(loot, model, answer);
+    assert.equal(t.beat(), "done", `${answer}: a verified quote ticks`);
+    assert.equal(t.closed(), 1);
+    assert.ok(t.xp() > 0);
+    t.world.close();
+  }
 });
 
 await test("German: the reader's reading decides; a question stays open, a deed closes.", async () => {
