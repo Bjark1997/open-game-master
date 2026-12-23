@@ -14,7 +14,8 @@
 //    the same, and the figures of what is read again before and after;
 // 2. so do two states that differ in every way talk alone can change one;
 // 3. the split loses, adds and repeats no line of what the model reads;
-// 4. in a fight the sheets and the fight ride in the second message;
+// 4. a round of a fight changes neither message (what it does change follows
+//    the transcript: scripts/test-fight-turn-prefix.mjs);
 // 5. every other narrator is sent the one message it was;
 // 6. turns that move the party, change the sound, tick a waypoint, finish a
 //    beat, turn an NPC's attitude or meet someone leave the first message
@@ -182,7 +183,7 @@ await test("with more people than the list holds, the ones the newest lines pick
 const encounter = { round: 2, orderReady: true, order: [{ name: "Goblin", current: true }], awaitingInitiative: [], turnBudget: null, movementLeft: null, awaitingPlayer: null, enemies: [], map: null };
 
 await test("the split loses, adds and repeats no line of what the model reads", () => {
-  for (const extra of [{}, { encounter }, { pendingPlayerWhispers: [{ from: "Avery", content: "I pocket the key." }], loreBlock: "WORLD LORE: the bell." }]) {
+  for (const extra of [{}, { pendingPlayerWhispers: [{ from: "Avery", content: "I pocket the key." }], loreBlock: "WORLD LORE: the bell." }]) {
     const one = buildDmMessages(state({ ...extra, momentApart: false }), history);
     const two = buildDmMessages(state(extra), history);
     assert.equal(two.length, one.length + 1, "one message more");
@@ -283,13 +284,13 @@ await test("turns of ordinary play leave the standing state as it was", () => {
   console.log(`  ${turns.length} turns together: ${spent} before, ${kept} after (standing state ${tokens([{ content: standingOf(last) }])}, moment ${tokens([{ content: momentOf(last) }])})`);
 });
 
-await test("a round of a fight leaves the standing state as it was", () => {
+await test("a round of a fight leaves the standing state and the moment as they were", () => {
   const hurt = listSheets(world.campaignId).map((sheet) => ({ ...sheet, currentHp: 1 }));
   const first = buildDmMessages(state({ encounter }), history);
   const next = buildDmMessages(state({ encounter: { ...encounter, round: 3 }, sheets: hurt }), history);
   assert.equal(standingOf(next), standingOf(first));
-  assert.notEqual(momentOf(next), momentOf(first));
-  assert.ok(momentOf(first).includes("Party:\n"));
+  assert.equal(momentOf(next), momentOf(first));
+  assert.ok(!standingOf(first).includes("  HP ") && !momentOf(first).includes("  HP "), "hit points are told with the round");
   assert.ok(standingOf(buildDmMessages(state(), history)).includes("Party:\n"), "out of a fight the sheets stand");
 });
 
