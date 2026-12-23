@@ -359,7 +359,14 @@ export async function fakeModel({ slots = 0, counts = null, strict = true } = {}
       // next entry of model.words([...]) when the test scripted one; with
       // none it is answered as the claims reader is, which that read cannot
       // use, so the engine falls back to its line-by-line rules.
-      if (wordScript.length && String(body.messages?.[1]?.content ?? "").startsWith("Player's words:")) {
+      if (String(body.messages?.[1]?.content ?? "").startsWith("Player's words:")) {
+        if (!wordScript.length) {
+          // Unscripted: answered like a reader that cannot use it, never
+          // from the narrator's script (the send-back for a declared attack
+          // reads the words at a table that does not play in English).
+          answerReader(res, []);
+          return;
+        }
         wordRequests.push(body);
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(wordScript.shift()) } }] }));
