@@ -191,6 +191,7 @@ import {
   REPEATED_NARRATION_PROMPT,
   repeatsEarlierNarration,
   withoutEarlierPassages,
+  withoutRepeatedParagraphs,
   withoutPlayerEchoes,
   tableNarrationParts,
   withoutOrphanClosers,
@@ -5286,6 +5287,17 @@ function recentGmNarrations(campaignId: string): string[] {
     .map((message) => message.content);
 }
 
+// Every message of the GM's last stretch of the story, for the paragraph
+// check (narration-tidy-logic.ts withoutRepeatedParagraphs): a paragraph
+// pasted from a scene's early turns lies far beyond the newest eight.
+const PARAGRAPH_WINDOW = 40;
+function recentGmMessages(campaignId: string): string[] {
+  return listRecentMessages(campaignId, PARAGRAPH_WINDOW * 4)
+    .filter((message) => message.authorType === "dm")
+    .slice(-PARAGRAPH_WINDOW)
+    .map((message) => message.content);
+}
+
 // Sent once a turn when a reply was only a plan. It was streamed, so it
 // does not claim the players never saw it, and it leaves the table's tone
 // to the system prompt. When the next call is the last one its tools are
@@ -6020,7 +6032,7 @@ function finalize(context: TurnContext, turn: DmTurn, failed: string, spoken: re
   // A paragraph pasted from one of the GM's newest passages is not told
   // again (issues 1104 and 1109).
   // Nor is a player's own line of this beat, copied out as a paragraph.
-  const narrationParts = withoutEarlierPassages(
+  const narrationParts = withoutRepeatedParagraphs(withoutEarlierPassages(
     withoutPlayerEchoes(
       tableNarrationParts(
         turn.narrationParts,
@@ -6031,7 +6043,7 @@ function finalize(context: TurnContext, turn: DmTurn, failed: string, spoken: re
       playerLinesSinceDm(campaignId).map((line) => line.content),
     ),
     recentGmNarrations(campaignId),
-  );
+  ), recentGmMessages(campaignId));
   let content = narrationParts.join("\n\n").trim();
   if (!content) {
     // A refused player action says why instead of the bare fallback line.
