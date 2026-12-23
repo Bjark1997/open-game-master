@@ -22,6 +22,11 @@ import { combatKit, TRAINED } from "./lib/enforce-combat.mjs";
 import { aiEngine, call, fakeModel, held, reply, settleQueue } from "./lib/enforce-narrator.mjs";
 import { caster } from "./lib/enforce-spell-kit.mjs";
 
+// These follow the narrator that keeps a tool list per side of a fight: the
+// full set in its whole words on a 64K window. By default a local one there is
+// offered one short list (scripts/test-steady-compact-tools.mjs).
+process.env.DM_TOOL_PROFILE = "full";
+
 const { test, finish } = suite("test-enforce-fight-opening");
 const world = await openWorld({ gameSettings: { ttsEnabled: false } });
 const kit = await combatKit(world);

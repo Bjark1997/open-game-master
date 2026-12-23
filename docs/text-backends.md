@@ -150,11 +150,14 @@ A fight has its own rules, which ride in a message of their own after the
 rules, so the rules at the prompt's start stay the same in and out of a fight.
 On a window of about 70K tokens or more the tool list does too: it holds the
 tools of both sides, and a tool used on the wrong side refuses itself. There a
-fight's start and end change nothing the server keeps. On a smaller window a
-fight has its own tool list (the combined one would leave too little room for
-the story), so the prompt's start changes when a fight begins and when it
-ends, and the server reads the whole prompt once each time, in the middle of
-the turn where the fight begins or ends. (Up to 0.35.1 each end of a fight read
+fight's start and end change nothing the server keeps. A local narrator on a
+smaller window that still holds the full set (64K) gets the same combined list
+in short words: every tool, field and value, with about a third of the text, at
+26K tokens for 90 tools where the whole words come to 42K. `DM_TOOL_PROFILE=full`
+keeps the whole words there, and then, as on a 48K window, a fight has its own
+tool list, so the prompt's start changes when a fight begins and when it ends,
+and the server reads the whole prompt once each time, in the middle of the turn
+where the fight begins or ends. (Up to 0.35.1 each end of a fight read
 the prompt twice, and the first turn of a campaign did too.)
 
 A server that keeps what it has read does not read it again at all:

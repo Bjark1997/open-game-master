@@ -320,9 +320,17 @@ server.close();
   process.env.OPENAI_COMPAT_CONTEXT = String(FULL_WINDOW);
   try {
     assert.equal(dmTurnTuning(chat).toolProfile, "full", "a 64K window plays on the full set");
-    // A list per side there: the one list for both (issue 1401) would push
-    // it to the trimmed set.
+    // This narrator is a local one, so both sides of a fight are one list in
+    // short words, smaller than either side's own (scripts/test-steady-
+    // compact-tools.mjs). A list per side where the full set is asked for:
+    // the one list in whole words (issue 1401) would push it to the trimmed
+    // set.
+    for (const campaign of [chat, everyFamily]) {
+      assert.equal(dmTurnTuning(campaign).shortTools, true, "a local 64K narrator swaps its list at a fight");
+    }
+    process.env.DM_TOOL_PROFILE = "full";
     assert.equal(dmTurnTuning(chat).steadyTools, false, "a 64K window was given the one list for both sides of a fight");
+    delete process.env.DM_TOOL_PROFILE;
     // A window that holds it is offered the one list, and charged for it.
     process.env.OPENAI_COMPAT_CONTEXT = "131072";
     for (const campaign of [chat, everyFamily]) {

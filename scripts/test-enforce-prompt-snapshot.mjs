@@ -21,6 +21,11 @@ import { suite } from "./lib/enforce-harness.mjs";
 import { combatKit, TRAINED } from "./lib/enforce-combat.mjs";
 import { call, fakeModel, held, reply, settleQueue } from "./lib/enforce-narrator.mjs";
 
+// These follow the narrator that keeps a tool list per side of a fight: the
+// full set in its whole words on a 64K window. By default a local one there is
+// offered one short list (scripts/test-steady-compact-tools.mjs).
+process.env.DM_TOOL_PROFILE = "full";
+
 // The suites' setup turns the warm-up off; a first message is saved where one
 // would be sent ahead.
 process.env.DM_TURN_WARMUP = "1";

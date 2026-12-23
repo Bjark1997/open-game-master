@@ -15,6 +15,11 @@ import { openWorld } from "./lib/enforce-world.mjs";
 import { suite } from "./lib/enforce-harness.mjs";
 import { fakeModel, reply } from "./lib/enforce-narrator.mjs";
 
+// The full set in its whole words, a list per side of a fight. The one short
+// list a local 64K narrator plays with by default is counted in
+// scripts/test-steady-compact-tools.mjs.
+process.env.DM_TOOL_PROFILE = "full";
+
 const { test, finish } = suite("test-tool-cost");
 const { trustedToolCost, toolNames, TOOL_COST_MIN_SHARE, TOOL_COST_MAX_SHARE } = await import("../src/lib/dm/tool-cost-logic.ts");
 const { forgetToolCosts, measuredToolTokens } = await import("../src/lib/dm/tool-cost.ts");

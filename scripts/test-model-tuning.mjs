@@ -40,7 +40,11 @@ await test("The documented default (qwen3.6-35b on llama-server, a 64K window) k
   assert.equal(tuning.leanTools, false, tuning.notes.join(" "));
   assert.equal(tuning.thinking, true, tuning.notes.join(" "));
   assert.equal(tuning.outputCap, null);
-  assert.deepEqual(tuning.notes, []);
+  // One list for both sides of a fight, in short words
+  // (scripts/test-steady-compact-tools.mjs), and the panel says so.
+  assert.equal(tuning.shortTools, true);
+  assert.equal(tuning.notes.length, 1);
+  assert.match(tuning.notes[0], /^One tool list for the whole story, in short words/);
 });
 
 await test("A window the full tool set would crowd gets the trimmed set, says why, and charges the trimmed set to the prompt.", () => {
@@ -115,7 +119,7 @@ await test("One tool list for both sides of a fight only on the full profile, an
 
 await test("The rules, without the catalog: tools off in the catalog trim the set; an unknown model keeps today's behaviour.", () => {
   const base = { windowTokens: 65_536, fullToolTokens: 27_000, configuredOutputTokens: 16_384 };
-  assert.deepEqual(tuneForModel({ ...base, catalog: null }), { toolProfile: "full", leanTools: false, steadyTools: false, briefRules: false, thinking: true, outputCap: null, notes: [] });
+  assert.deepEqual(tuneForModel({ ...base, catalog: null }), { toolProfile: "full", leanTools: false, steadyTools: false, shortTools: false, briefRules: false, thinking: true, outputCap: null, notes: [] });
   assert.equal(tuneForModel({ ...base, catalog: { outputTokens: 0, toolCall: false, reasoning: true } }).leanTools, true);
   assert.equal(tuneForModel({ ...base, windowTokens: 27_000 + MIN_STORY_ROOM_TOKENS }).leanTools, false);
   assert.equal(tuneForModel({ ...base, windowTokens: 27_000 + MIN_STORY_ROOM_TOKENS - 1 }).leanTools, true);
