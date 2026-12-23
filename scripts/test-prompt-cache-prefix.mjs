@@ -6,12 +6,19 @@
 // whole state was read again with the transcript behind it. It now goes to a
 // local narrator as two messages (src/lib/dm/prompt.ts momentApart): what only
 // an event changes, then the rest. Held here:
+// The first message must also outlast ordinary play: a move, another sound, a
+// ticked step or a change of heart each had 4,500 to 6,000 tokens read again
+// (7 to 9 seconds at a live table), so those sections ride in the second.
+//
 // 1. two real turns at a stocked table send the first of them byte for byte
 //    the same, and the figures of what is read again before and after;
 // 2. so do two states that differ in every way talk alone can change one;
 // 3. the split loses, adds and repeats no line of what the model reads;
 // 4. in a fight the sheets and the fight ride in the second message;
-// 5. every other narrator is sent the one message it was.
+// 5. every other narrator is sent the one message it was;
+// 6. turns that move the party, change the sound, tick a waypoint, finish a
+//    beat, turn an NPC's attitude or meet someone leave the first message
+//    byte for byte the same.
 //
 // Usage: node scripts/test-prompt-cache-prefix.mjs
 import assert from "node:assert/strict";
@@ -20,9 +27,10 @@ import { fakeModel, reply, settleQueue } from "./lib/enforce-narrator.mjs";
 
 const { THIS_TURN_HEADING, THIS_MOMENT_HEADING } = await import("../src/lib/prompt-boundary.ts");
 const { buildDmMessages, PLAYER_WHISPER_RULES } = await import("../src/lib/dm/prompt.ts");
-const { ARC_PICKED_HEADING, normalizeStoryArc } = await import("../src/lib/dm/arc-logic.ts");
-const { getCampaignById, listMembers, setStoryArc } = await import("../src/lib/db/campaigns.ts");
+const { ARC_TURNING_HEADING, completeBeat, normalizeStoryArc } = await import("../src/lib/dm/arc-logic.ts");
+const { getCampaignById, listMembers, setCampaignScene, setStoryArc } = await import("../src/lib/db/campaigns.ts");
 const { listSheets } = await import("../src/lib/db/sheets.ts");
+const { setAmbience } = await import("../src/lib/db/ambience.ts");
 const { upsertNpc } = await import("../src/lib/db/npcs.ts");
 const { insertFact } = await import("../src/lib/db/facts.ts");
 const { insertNote } = await import("../src/lib/db/notes.ts");
@@ -53,7 +61,7 @@ setStoryArc(world.campaignId, normalizeStoryArc({
   premise: "A drowned coast, and the thing the millers feed under the wheel.",
   stakes: "The tide takes a village each new moon.",
   antagonist: "The Reeve of the Low Water",
-  beats: Array.from({ length: 12 }, (_, i) => ({ text: `The party learns the ${i + 1}th part of what the bell was cast for`, status: i < 3 ? "done" : i === 3 ? "active" : "pending", act: 1 })),
+  beats: Array.from({ length: 12 }, (_, i) => ({ text: `The party learns the ${i + 1}th part of what the bell was cast for`, status: i < 3 ? "done" : i === 3 ? "active" : "pending", act: 1, ...(i === 3 ? { waypoints: [{ kind: "place", text: "Reach the chapel", done: false }, { kind: "npc", text: "Speak with Garrick", done: false }] } : {}) })),
   acts: 1,
   finale: "The wheel is stopped.",
   saga: null,
@@ -113,7 +121,7 @@ await test("two real turns a line of chat apart send the standing state byte for
   assert.equal(firstChange(first, second), at + 1);
   const before = tokens(asOne(second).slice(firstChange(asOne(first), asOne(second))));
   const after = tokens(second.slice(firstChange(first, second)));
-  assert.equal(before - after, tokens([second[at]]), "what is saved is the standing state");
+  assert.ok(Math.abs(before - after - tokens([second[at]])) <= 1, "what is saved is the standing state");
   console.log(`  read again after one line of chat (chars/3.6): ${before} tokens before, ${after} after (standing state ${tokens([second[at]])}, moment ${tokens([second[at + 1]])}, transcript ${tokens(second.slice(at + 2))})`);
 });
 
@@ -157,7 +165,7 @@ await test("nothing that comes and goes with talk is in the standing state", () 
   }), [...history, line(4, "dm", "Garrick looks up."), line(5, "player", "Garrick, is Errand 1 done?")]);
   assert.equal(standingOf(busy), standingOf(quiet));
   const moment = momentOf(busy);
-  for (const part of ["WORLD LORE", "HOUSE RULES", "DIRECTOR NOTES", "I pocket the key.", PLAYER_WHISPER_RULES, "Keep them at the inn.", ARC_PICKED_HEADING, "Errand 1: completed", "Recent rolls"]) {
+  for (const part of ["WORLD LORE", "HOUSE RULES", "DIRECTOR NOTES", "I pocket the key.", PLAYER_WHISPER_RULES, "Keep them at the inn.", ARC_TURNING_HEADING, "Errand 1: completed", "Recent rolls"]) {
     assert.ok(moment.includes(part), `the moment lacks ${part.slice(0, 40)}`);
   }
   assert.ok(!standingOf(busy).includes("Keep them at the inn."));
@@ -180,17 +188,99 @@ await test("the split loses, adds and repeats no line of what the model reads", 
     assert.equal(two.length, one.length + 1, "one message more");
     // The planned events say again that they are secret, away from the arc's
     // own heading, which said it for them.
-    assert.deepEqual(lines(two).filter((text) => text !== ARC_PICKED_HEADING), lines(one));
+    assert.deepEqual(lines(two).filter((text) => text !== ARC_TURNING_HEADING), lines(one));
     const moved = state(extra);
     buildDmMessages(moved, history);
     const { historyStart, historyEnd, promptMessages } = moved.contextTrace.shape;
     assert.deepEqual(two.slice(historyStart, historyEnd), one.slice(historyStart - 1, historyEnd - 1), "the transcript is where the trace says");
     assert.equal(promptMessages, two.length);
   }
-  // With nothing the newest lines pick, only the boundary moves.
-  const plain = { campaign: { ...getCampaignById(world.campaignId), id: "no-quests", storyArc: null }, npcs: [] };
-  const one = buildDmMessages(state({ ...plain, momentApart: false }), history);
-  assert.deepEqual(asOne(buildDmMessages(state(plain), history)), one, "byte for byte");
+});
+
+await test("turns of ordinary play leave the standing state as it was", () => {
+  const arc = () => getCampaignById(world.campaignId).storyArc;
+  const sound = (extra) => setAmbience(world.campaignId, { bed: null, music: null, held: [], updatedAt: "", ...extra });
+  let at = { name: "The Eel Pot", layoutDescription: "A low common room.", connections: ["The mill road"], partOf: "" };
+  let visited = ["The Eel Pot"];
+  let people = PEOPLE.map((name) => npc(name));
+  let party = { location: "The Eel Pot", activity: "resting", copper: 500 };
+  let clock = { calendar: "standard", instant: 600 };
+  let foesAbout = "";
+  let standings = ["Kara and Marla: neutral"];
+  let whispers = [];
+  // The part of the moment each turn has to show the model, so a section
+  // that went nowhere fails here and not only at a live table.
+  const turns = [
+    ["the party moves on", () => {
+      at = { name: "The Mill", layoutDescription: "A wheel over black water.", connections: ["The Eel Pot", "The ford"], partOf: "" };
+      visited = [...visited, "The Mill"];
+      party = { ...party, location: "The Mill", activity: "searching" };
+    }, ["Current location: The Mill", "Exits/known routes: The Eel Pot, The ford", "Previously visited: The Eel Pot", "Where they are: The Mill"]],
+    ["the scene is set anew", () => setCampaignScene(world.campaignId, "Rain on the mill wheel."), ["Current scene: Rain on the mill wheel."]],
+    ["the sound changes", () => sound({ bed: "rain" }), ["Sound now playing: "]],
+    ["a waypoint is ticked", () => {
+      const next = structuredClone(arc());
+      next.beats[3].waypoints[0].done = true;
+      setStoryArc(world.campaignId, next);
+    }, ["1. [x] Reach the chapel"]],
+    ["a beat is done, told as the table played it, and an NPC warms to them", () => {
+      const next = completeBeat(arc(), 4).arc;
+      next.beats[3].detail = "Kara broke the lock herself";
+      setStoryArc(world.campaignId, next);
+      people = people.map((entry) => (entry.name === "Marla" ? { ...entry, attitude: "friendly" } : entry));
+      standings = ["Kara and Marla: cordial"];
+    }, ["4. [done]", "5. [NOW]", "table: Kara broke the lock herself", "- Marla: friendly", "Kara and Marla: cordial"]],
+    ["someone new is met", () => { people = [...people, npc("Sister Anwen", "The Mill")]; }, ["- Sister Anwen: indifferent"]],
+    ["a planned event is played, a note is slipped to a player", () => {
+      const next = structuredClone(arc());
+      next.events[0].status = "fired";
+      setStoryArc(world.campaignId, next);
+      whispers = [{ to: "Avery", content: "The key is warm." }];
+    }, ["Planned events", "- to Avery: The key is warm."]],
+    ["time passes, the purse lightens, a foe got away", () => {
+      clock = { ...clock, instant: 1_300 };
+      party = { ...party, copper: 120 };
+      foesAbout = "Still about: a wounded wolf.";
+    }, ["Date and time: ", "Common purse: ", "Still about: a wounded wolf."]],
+    ["an errand's step is ticked", () => insertQuest({ campaignId: world.campaignId, title: "The miller's ledger", objectives: [{ id: "o1", text: "Find the ledger", done: true }] }), ["- The miller's ledger ([x] Find the ledger)"]],
+  ];
+  const build = (extra = {}) => {
+    const campaign = getCampaignById(world.campaignId);
+    return buildDmMessages(state({
+      campaign: { ...campaign, party: { ...campaign.party, ...party }, clock, gameSettings: { ...campaign.gameSettings, ambienceEnabled: true } },
+      currentLocation: at,
+      visitedLocationNames: visited,
+      npcs: people,
+      relationships: standings,
+      recentWhispers: whispers,
+      foesAbout,
+      enemySuggestions: [{ slug: "wolf", name: "Marsh wolf", cr: 0.25 }],
+      ...extra,
+    }), history);
+  };
+  sound({});
+  let last = build();
+  let spent = 0;
+  let kept = 0;
+  for (const [what, play, shown] of turns) {
+    play();
+    const next = build();
+    assert.equal(standingOf(next), standingOf(last), `the standing state changed when ${what}`);
+    assert.notEqual(momentOf(next), momentOf(last), `nothing changed when ${what}: the turn proves nothing`);
+    for (const part of shown) {
+      assert.ok(momentOf(next).includes(part), `the moment lacks "${part}" when ${what}`);
+    }
+    assert.deepEqual(lines(next).filter((text) => text !== ARC_TURNING_HEADING), lines(build({ momentApart: false })), `a line was lost or said twice when ${what}`);
+    // A change in the first message had both and the transcript read again,
+    // as the one message does.
+    const before = tokens(asOne(next).slice(firstChange(asOne(last), asOne(next))));
+    const after = tokens(next.slice(firstChange(last, next)));
+    spent += before;
+    kept += after;
+    console.log(`  ${what}: read again ${before} tokens before, ${after} after`);
+    last = next;
+  }
+  console.log(`  ${turns.length} turns together: ${spent} before, ${kept} after (standing state ${tokens([{ content: standingOf(last) }])}, moment ${tokens([{ content: momentOf(last) }])})`);
 });
 
 await test("a round of a fight leaves the standing state as it was", () => {

@@ -315,13 +315,14 @@ export type DmGameState = {
   stateAfterRules?: boolean;
   // With stateAfterRules, for a narrator whose server keeps the prompt it
   // read (a local llama-server): the state as two messages, both before the
-  // transcript. The first holds what only an event changes (the premise, the
-  // canon, the sheets) and stays byte for byte the same while the table just
-  // talks; the second opens on THIS_MOMENT_HEADING and holds the rest. As
-  // one message, a new line of chat re-ranked the NPCs or brought up other
-  // lore and the whole state was read again with the transcript, thousands
-  // of tokens a turn. What the newest lines pick or a fight's every blow
-  // changes moves to the second message (buildGameStateBlock `turning`).
+  // transcript. The first holds what ordinary play leaves alone (the premise,
+  // the world, the canon, the sheets out of a fight) and stays byte for byte
+  // the same from turn to turn; the second opens on THIS_MOMENT_HEADING and
+  // holds the rest. As one message, a new line of chat or a step into the
+  // next room had the whole state read again with the transcript, thousands
+  // of tokens a turn. What the newest lines pick, a move, a tool call of
+  // ordinary play or a fight's every blow changes moves to the second message
+  // (buildGameStateBlock `turning`).
   momentApart?: boolean;
   currentLocation?: {
     name: string;
@@ -1108,7 +1109,10 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
   const moment: string[] = [];
   // Sections that stand with the rest in one message, and go with the moment
   // when that is a message of its own (DmGameState momentApart): the newest
-  // lines choose what they say, so they would change the message before it.
+  // lines choose what they say, or ordinary play changes them (a move, the
+  // clock, the sound, a ticked step, how someone feels), and each change
+  // would have the whole message before it read again. New sections that a
+  // turn's tool calls can change belong here too.
   const turning = state.momentApart ? moment : sections;
   // Whose dice wait for their player, and how (held-dice-logic.ts): a
   // player's own choice, flipped at any moment from the Dice menu, so it
@@ -1152,7 +1156,7 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
         ? "It is twilight: dim light under the open sky."
         : "It is daylight."
   }${clock.weather ? ` ${describeWeather(clock.weather)} The server enforces it: Perception, sight, ranged attacks and travel already account for the sky; narrate it, never restate the numbers.` : ""}`;
-  sections.push(state.skyLine);
+  turning.push(state.skyLine);
   // The selected world's own nouns, and the alias table that lets the DM
   // narrate "Curaga" while still calling use_spell_slot with "Cure Wounds".
   const worldPrimer = renderWorldPrimer(packFor(state.setting ?? campaign.gameSettings));
@@ -1175,11 +1179,11 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
         .slice(0, 12),
       enemies: (state.encounter?.enemies ?? []).map((enemy) => enemy.name).slice(0, 12),
       recent: state.recentPlayerLine ?? "",
-    }, { pickedApart: state.momentApart });
+    }, { turningApart: state.momentApart });
     state.arcTrace = arc.trace;
     sections.push(arc.text);
-    if (arc.picked) {
-      moment.push(arc.picked);
+    if (arc.turning) {
+      moment.push(arc.turning);
     }
     if (campaign.gameSettings.worldSimulation) {
       const worldArcs = renderWorldArcsForPrompt(campaign.storyArc.worldArcs);
@@ -1206,7 +1210,7 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
     formationPartyIds(campaign, sheets),
   );
   if (partyBlock) {
-    sections.push(partyBlock);
+    turning.push(partyBlock);
   }
   // A structured non-combat scene, if one is running: the clock, the stakes
   // and what has been tried (src/lib/dm/scene-tracker-logic.ts). Empty when
@@ -1220,7 +1224,7 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
   // library is off, which keeps an ordinary table's prompt unchanged.
   if (campaign.gameSettings.ambienceEnabled) {
     const ambience = getAmbience(campaign.id);
-    sections.push(
+    turning.push(
       `Sound now playing: ${describeAmbience(ambience)}${
         ambience.held.length ? " The table is holding this; leave it unless they ask." : ""
       }`,
@@ -1247,7 +1251,7 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
     return `- ${who} is riding ${describeMount(mount)}${independentMount(mount) ? `. You play ${mount.name}'s own turn as it wishes, not as ${who} wishes: move_token by its name carries ${who} with it, and ${who} does not move the pair on their own turn` : ""}`;
   });
   if (mountLines.length) {
-    sections.push(`Mounted:\n${mountLines.join("\n")}`);
+    turning.push(`Mounted:\n${mountLines.join("\n")}`);
   }
   if (state.directorNotes?.length) {
     moment.push(
@@ -1263,7 +1267,7 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
     moment.push(state.splitBlock);
   }
   if (campaign.scene) {
-    sections.push(`Current scene: ${campaign.scene}`);
+    turning.push(`Current scene: ${campaign.scene}`);
   }
   if (state.currentLocation) {
     const location = state.currentLocation;
@@ -1294,10 +1298,10 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
     if (!location.partOf) {
       lines.push("A room or street of a bigger place names that place in move_party's partOf.");
     }
-    sections.push(lines.join("\n"));
+    turning.push(lines.join("\n"));
   }
   if (state.boardSecrets) {
-    sections.push(state.boardSecrets);
+    turning.push(state.boardSecrets);
   }
   if (state.encounter) {
     const encounter = state.encounter;
@@ -1456,10 +1460,13 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
             entry.cr === 0.125 ? "1/8" : entry.cr === 0.25 ? "1/4" : entry.cr === 0.5 ? "1/2" : entry.cr;
           return `${entry.slug} as "${entry.name}" (CR ${cr})`;
         })
-        .join(", ")}${state.foesAbout ? `\n${state.foesAbout}` : ""}`,
+        .join(", ")}${state.foesAbout && !state.momentApart ? `\n${state.foesAbout}` : ""}`,
     );
+    if (state.foesAbout && state.momentApart) {
+      moment.push(state.foesAbout);
+    }
   } else if (state.foesAbout) {
-    sections.push(state.foesAbout);
+    turning.push(state.foesAbout);
   }
   // The quest log with its ticks (docs/vtt-parity-implementation-plan.md
   // section 5.7). The arc's own sub-arcs are in the arc render; this adds
@@ -1475,10 +1482,11 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
   const settledQuests = renderSettledQuestsForPrompt(quests, playerText);
   state.questsBlock = [questBlock, settledQuests].filter(Boolean).join("\n\n");
   if (state.questsBlock) {
+    // The log carries its ticks, and which finished quests are named follows
+    // the player's newest words. The arc's open quests stand with the arc.
     if (questBlock) {
-      sections.push(questBlock);
+      turning.push(questBlock);
     }
-    // Which finished quests are named follows the player's newest words.
     if (settledQuests) {
       turning.push(settledQuests);
     }
@@ -1550,12 +1558,14 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
     if (state.momentApart) {
       // The newest lines still choose who is listed, but not the order they
       // stand in: with everyone listed, naming the innkeeper would only move
-      // her line, and the whole message would be read again for it (the same
-      // trouble the arc's planned events had, arc-logic.ts).
+      // her line, and a turn that changed nothing else would read the moment
+      // and the transcript again for it (the same trouble the arc's planned
+      // events had, arc-logic.ts).
       const chosen = new Set(shown);
       shown = rankNpcsForPrompt(state.npcs, { location: state.currentLocation?.name ?? "", text: "" }).filter((npc) => chosen.has(npc));
     }
-    (left > 0 ? turning : sections).push(
+    // Someone met, or a change of heart, is ordinary play.
+    turning.push(
       `Tracked NPCs (attitude is server-authoritative; it drives social_check DCs and persists across sessions, so narrate each NPC true to how they currently feel):\n${shown
         .map(
           (npc) =>
@@ -1578,7 +1588,7 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
     moment.push(state.worldBlock);
   }
   if (state.relationships?.length) {
-    sections.push(
+    turning.push(
       `Standing, per character (server-authoritative; it moves ONLY through relationship_beat, social_check, romance_advance, and relationship_end, and persists across sessions even while the person is away). Play each of these people true to how they feel about that specific character:\n${state.relationships
         .map((relationship) => `- ${relationship}`)
         .join("\n")}`,
@@ -1591,7 +1601,7 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
     moment.push(state.storytellerBlock);
   }
   if (state.recentWhispers?.length) {
-    sections.push(
+    turning.push(
       `Private whispers you already sent (secret; only the named players saw them; never reveal, quote, or hint at them in shared narration):\n${state.recentWhispers
         .map((whisper) => `- to ${whisper.to}: ${whisper.content}`)
         .join("\n")}`,
