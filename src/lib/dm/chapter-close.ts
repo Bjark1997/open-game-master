@@ -294,6 +294,12 @@ export async function maybeCloseChapter(
     beatGated?: boolean;
     // The DM called complete_beat on a beat whose waypoints were open.
     beatClaimed?: boolean;
+    // Whether the players' words this turn answered only asked or looked,
+    // read lazily when a judge or a close is about to be decided. A beat
+    // judge or a close at the message floor needs a turn that did something:
+    // on a question, a look or a count the chapter stays open and the next
+    // deed closes it (play test r33).
+    askedOnly?: () => Promise<boolean>;
     manual?: boolean;
   },
 ) {
@@ -382,6 +388,9 @@ export async function maybeCloseChapter(
     if (!due && !(gated && signals.beatClaimed)) {
       return;
     }
+    if (await signals.askedOnly?.()) {
+      return;
+    }
     pacing.lastJudgedAt = messageCount;
     // The judge reads only this chapter's play after the last beat, so the
     // scene that landed the previous beat can never be credited twice.
@@ -410,6 +419,11 @@ export async function maybeCloseChapter(
     if (!shouldCloseChapter(messageCount, pacing.beats, nowExhausted, limits)) {
       return;
     }
+  } else if (messageCount < limits.max && (await signals.askedOnly?.())) {
+    // Long enough and the beats are in, but this turn only asked or looked:
+    // the close waits for the next one that does something, so the summary,
+    // the milestone XP and the arc's next act do not land on a question.
+    return;
   }
 
   const seqEnd = latestSeq(campaignId);

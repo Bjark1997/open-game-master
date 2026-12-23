@@ -43,7 +43,7 @@ export type WordLine = {
 // `declines`: they turn an action down, and `ends`: they end the turn, read
 // as englishDeclines and englishEndsTurn read English (absent from a reply
 // that left them out: then neither is said).
-export type WordReading = { acts: boolean; holds: boolean; declines?: boolean; ends?: boolean; looks?: boolean; attacks?: boolean; moves?: boolean };
+export type WordReading = { acts: boolean; holds: boolean; declines?: boolean; ends?: boolean; looks?: boolean; attacks?: boolean; moves?: boolean; buys?: boolean };
 
 export type PlayerWord = {
   // Any own line since the DM last spoke.

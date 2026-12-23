@@ -92,6 +92,25 @@ await test("German table: the reader's acts decides; a question mark alone is no
   t.world.close();
 });
 
+// A statement that asks the price has no question mark and is an act of the
+// character's (speaking), so acts alone let it buy (play test r33, K3#8). The
+// reader also says whether the words buy.
+await test("German table: a line that asks the price in a statement buys nothing, whatever acts says.", async () => {
+  const model = await fakeModel();
+  const t = await table("german");
+  model.pointAt(t.world);
+  t.say("Ich frage den Händler nach dem Preis für das Seil.");
+  model.words([{ acts: true, holds: false, looks: false, buys: false }]);
+  const asked = await t.buy();
+  assert.match(t.refusal(asked) ?? "", /nothing was bought/, JSON.stringify(asked));
+  assert.equal(t.ropes(), 0);
+  t.say("Ich nehme das Seil und lege ein Goldstück auf den Tisch.");
+  model.words([{ acts: true, holds: false, looks: false, buys: true }]);
+  assert.equal(t.refusal(await t.buy()), null);
+  assert.equal(t.ropes(), 1);
+  t.world.close();
+});
+
 await test("No player line at all, and the console, buy as before.", async () => {
   const t = await table();
   t.world.say("dm", "The shopkeeper waits.");

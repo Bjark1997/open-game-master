@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { openWorld } from "./lib/enforce-world.mjs";
 import { suite } from "./lib/enforce-harness.mjs";
-import { aiEngine, fakeModel } from "./lib/enforce-narrator.mjs";
+import { aiEngine, call, fakeModel, reply, settleQueue } from "./lib/enforce-narrator.mjs";
 
 const { test, finish } = suite("test-enforce-move-needs-going");
 const { statesNoGoing } = await import("../src/lib/dm/player-word-logic.ts");
@@ -70,6 +70,31 @@ await test("German: the reader's moves=false refuses, moves=true or no reading m
   ai.fresh();
   model.words([{ acts: false, holds: false }]);
   assert.equal(refusal(await ai.invoke("move_party", MOVE)), null, "an unknown reading allows the move");
+  world.close();
+});
+
+// The turn runs the model's move_party itself, in one batch with its other
+// location calls, and that batch skipped the gate the dispatch applies (play
+// test r33, K2#31: a look moved the party from the pasture to the village
+// square). A whole scripted turn now, not the engine's door.
+await test("A turn whose model moves the party after a look line leaves it where it stands; after a going line it moves.", async () => {
+  const { getCurrentLocation } = await import("../src/lib/db/locations.ts");
+  const model = await fakeModel();
+  const world = await openWorld({ gameSettings: { ttsEnabled: false } });
+  model.pointAt(world);
+  const bran = world.addHero({ name: "Bran", class: "fighter", level: 3, maxHp: 40 });
+  const move = (name) => reply({ calls: [call("move_party", { name, visionClear: false, layoutDescription: "Ein Platz mit einem Brunnen." })] });
+  const play = async (line, entries) => {
+    model.script(entries);
+    await model.turn(world, line, bran.id, bran.userId);
+    await settleQueue(world.campaignId);
+  };
+  await play("We head to the pasture.", [move("Die Schafweide"), reply({ text: "Die Weide liegt still im Morgenlicht." })]);
+  assert.equal(getCurrentLocation(world.campaignId)?.name, "Die Schafweide");
+  await play("I look at the sheep.", [move("Der Dorfplatz"), reply({ text: "Die Schafe grasen friedlich." }), reply({ text: "Die Schafe grasen friedlich." })]);
+  assert.equal(getCurrentLocation(world.campaignId)?.name, "Die Schafweide", "a look moved the party");
+  await play("We walk to the village square.", [move("Der Dorfplatz"), reply({ text: "Der Platz ist belebt." })]);
+  assert.equal(getCurrentLocation(world.campaignId)?.name, "Der Dorfplatz");
   world.close();
 });
 

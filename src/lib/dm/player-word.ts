@@ -252,6 +252,48 @@ export function closeUnasked(campaignId: string, actor: Pick<DmTurn, "actor"> | 
   return onlyAsked(said, english) || onlyLooks(said, english, reading?.looks === true) ? { error: askedCloseRefusal(), retry: true } : null;
 }
 
+// The players' words a turn answers, taken when the turn begins (the GM's
+// own lines are posted after, so the words since the GM last spoke are gone by
+// the time the turn's chapter check runs), or null when nothing holds the turn
+// to them: not the AI's, no player line, a Hand card, the lead's direction, a
+// fight. closeUnasked holds the model's own calls; this holds the server's own
+// closing paths (the beat judges and the close at the message floor), which no
+// call of the model passes through (play test r33: a shop line, a look and a
+// count each closed the chapter and paid its XP).
+export type WordsSnapshot = { english: boolean; said: { content: string; card: string | null }[] };
+
+export function wordsSnapshot(campaignId: string, actor: Pick<DmTurn, "actor"> | null): WordsSnapshot | null {
+  if (actor?.actor !== "ai") {
+    return null;
+  }
+  const campaign = getCampaignById(campaignId);
+  const encounter = getActiveEncounter(campaignId);
+  if (!campaign || leadDirected(campaignId) || (encounter && encounter.kind !== "scene")) {
+    return null;
+  }
+  const said = wordsSinceDm(campaignId).map((line) => ({ content: line.content, card: line.intent?.card ?? null }));
+  if (!said.length || said.some((line) => line.card)) {
+    return null;
+  }
+  return { english: (campaign.gameSettings.tableLanguage ?? "english") === "english", said };
+}
+
+// Whether the snapshot's lines only asked, looked or did nothing (the reading
+// closeUnasked and buyUnasked use). At another table's language the utility
+// model's reading of the lines, kept per text: read here only when a close or a
+// judge is about to be decided, so an ordinary turn pays nothing for it.
+export async function snapshotAsksOnly(campaign: Campaign, snapshot: WordsSnapshot | null): Promise<boolean> {
+  if (!snapshot) {
+    return false;
+  }
+  if (snapshot.english) {
+    return onlyAsked(snapshot.said, true) || onlyLooks(snapshot.said, true, false);
+  }
+  const text = snapshot.said.map((line) => line.content).join("\n\n");
+  const reading = keptWordReading(campaign, text) ?? (await readWords(campaign, text).catch(() => null));
+  return onlyAsked(snapshot.said, false) || onlyLooks(snapshot.said, false, reading?.looks === true) || reading?.acts === false;
+}
+
 // A purchase answers a line that says the player buys, never one that only
 // asks, looks or haggles (play tests K6 and K7: "Gebt Ihr mir das Seil für die
 // Hälfte?" bought the rope at the full price, and the next "Ich kaufe das Seil"
@@ -277,7 +319,7 @@ export function buyUnasked(campaignId: string, actor: Pick<DmTurn, "actor"> | nu
   const english = (campaign.gameSettings.tableLanguage ?? "english") === "english";
   const said = lines.map((line) => ({ content: line.content, card: line.intent?.card ?? null }));
   const reading = english || said.some((line) => line.card) ? null : keptWordReading(campaign, lines.map((line) => line.content).join("\n\n"));
-  const noBuy = onlyAsked(said, english) || onlyLooks(said, english, reading?.looks === true) || (!english && reading?.acts === false);
+  const noBuy = onlyAsked(said, english) || onlyLooks(said, english, reading?.looks === true) || (!english && (reading?.acts === false || reading?.buys === false));
   return noBuy ? { error: askedBuyRefusal(), retry: true } : null;
 }
 
@@ -385,7 +427,9 @@ export function moveUnstated(campaignId: string, actor: Pick<DmTurn, "actor"> | 
   }
   const english = (campaign.gameSettings.tableLanguage ?? "english") === "english";
   const said = lines.map((line) => ({ content: line.content, card: null }));
-  const held = english ? statesNoGoing(said) : keptWordReading(campaign, lines.map((line) => line.content).join("\n\n"))?.moves === false;
+  const reading = english ? null : keptWordReading(campaign, lines.map((line) => line.content).join("\n\n"));
+  // A line that only looks goes nowhere, whatever the reader made of moving.
+  const held = english ? statesNoGoing(said) || onlyLooks(said, true, false) : reading?.moves === false || onlyLooks(said, false, reading?.looks === true);
   return held ? { error: movedUnstatedRefusal(), retry: true } : null;
 }
 

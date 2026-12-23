@@ -213,7 +213,7 @@ import { resumeBackstop } from "@/lib/dm/backstop-resume";
 import { deedRefusal } from "@/lib/dm/deed-guard";
 import { playsWhole } from "@/lib/dm/legendary-play";
 import { awayCall, beatClosedUnasked, gateAiCall, healListRolledByServer } from "@/lib/dm/ai-gate";
-import { awaitingPlayerState, characterHeld, declaredAttackWords, playerEndsTurnInWords, prepareWordFor } from "@/lib/dm/player-word";
+import { awaitingPlayerState, characterHeld, declaredAttackWords, moveHeldOff, moveUnstated, playerEndsTurnInWords, prepareWordFor, snapshotAsksOnly, wordsSnapshot } from "@/lib/dm/player-word";
 import { declaredAttackPrompt, declaredTurnPrompt } from "@/lib/dm/turn-end-words-logic";
 import { hitIdOf, openHits } from "@/lib/dm/last-hit";
 import { aiPlaysSheet, commanderOf } from "@/lib/dm/companion-command";
@@ -2616,6 +2616,9 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
   const campaignId = campaign.id;
   // Where the story stood when this run began, for the stall clock.
   const markBefore = storyMarkFor(campaignId);
+  // The players' words this run answers, before the GM's own lines bury them:
+  // the chapter check reads them to see whether the turn did anything.
+  const wordsBefore = wordsSnapshot(campaignId, turn);
   let failed = "";
   let spotlightSet = false;
 
@@ -3290,6 +3293,19 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       // move answered ok.
       const door = modelCallArguments(campaign, locationCall.name, locationCall.rawArguments, sheets);
       const rawArguments = "refusal" in door ? "" : door.rawArguments;
+      // The party goes where its players' words say it goes: the AI's own
+      // move_party is held to them here, as everywhere else it is called
+      // (this batch runs the handlers itself, so the dispatch's gate never
+      // saw it: play test r33, a look moved the party to the village square).
+      if (locationCall.name === "move_party" && !("refusal" in door)) {
+        await prepareWordFor(campaign, turn, rawArguments, "move_party");
+        const held = moveHeldOff(campaignId, turn) ?? moveUnstated(campaignId, turn);
+        if (held) {
+          locationResults.set(locationCall.id ?? locationCall.name, held);
+          refused.add(locationCall);
+          continue;
+        }
+      }
       // A move_party lands where a travel spell cast earlier takes it, and
       // one sent beside that spell's cast waits for it (issue 1352,
       // src/lib/dm/magic-arrival.ts).
@@ -4517,7 +4533,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
   if (!failed) {
     giveCardsBack(campaignId, unresolved, callsMade);
     setJobStage("closing_chapter");
-    await maybeCloseChapter(campaignId, { beatCompleted, beatGated, beatClaimed });
+    await maybeCloseChapter(campaignId, { beatCompleted, beatGated, beatClaimed, askedOnly: () => snapshotAsksOnly(campaign, wordsBefore) });
     if (isStageEnabled(context.campaign.gameSettings.stages, "compaction")) {
       compactHistoryInBackground(campaignId, undefined, Date.now(), { evicted: compactionEvicted(turn.contextTrace) });
     }
