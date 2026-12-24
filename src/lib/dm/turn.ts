@@ -1,4 +1,4 @@
-import { FIGHT_BEGUN_NOTE, THIS_FIGHT_HEADING } from "@/lib/prompt-boundary";
+import { FIGHT_BEGUN_NOTE, THIS_FIGHT_HEADING, THIS_TURN_HEADING } from "@/lib/prompt-boundary";
 import { dialogueAnswer, dialogueFallback, partyDialogueAnswers, type DirectQuestion } from "@/lib/dm/direct-npc-question";
 import { readWords } from "@/lib/dm/player-word-read";
 import { lineViolations } from "@/lib/dm/safety-lines-logic";
@@ -1080,7 +1080,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // table's turn or a restart. The compact set's first message follows the
     // players' words, so it is never the same twice and is left alone.
     let slot: number | undefined;
-    let opening: { key: string; fight?: string } | undefined;
+    let opening: { key: string; fight?: string; standing?: string } | undefined;
     if (!resolvesCard && firstMessage?.role === "system" && typeof firstMessage.content === "string") {
       const head = turnHeadKey(campaign.settings, firstMessage.content, tools);
       await settleTurnWarmup(campaignId, head);
@@ -1089,8 +1089,9 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
         // after it is the turn's first to the narrator.
         const opens = turn.callIndex === (direct.length > 0 ? 1 : 0);
         slot = await readyTurnHead(campaign.settings, campaignId, head, opens);
-        const second = turn.conversation[1]?.content;
-        opening = opens ? { key: head, ...(typeof second === "string" && second.startsWith(THIS_FIGHT_HEADING) ? { fight: second } : {}) } : undefined;
+        // The fight's rules and the standing state, right after the rules.
+        const said = (heading: string) => turn.conversation.slice(1, 3).map((message) => message.content).find((text): text is string => typeof text === "string" && text.startsWith(heading));
+        opening = opens ? { key: head, fight: said(THIS_FIGHT_HEADING), standing: said(THIS_TURN_HEADING) } : undefined;
       }
       noteTurnHead(campaignId, head);
     }

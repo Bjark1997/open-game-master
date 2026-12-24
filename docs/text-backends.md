@@ -184,10 +184,12 @@ A server that keeps what it has read does not read it again at all:
   Measured on the BC-250 with gpt-oss-20b: 0.6 seconds to save, 0.6 to 0.8 to
   restore, against 88 to 105 seconds to read the same 33K to 37K tokens. A
   snapshot is about 450 to 490 MB there, and the app keeps at most six per
-  model in that folder, writing over the one used longest ago. With this flag
-  the app also sends a table's turns to one slot and its helper calls to
-  another, so a helper call never takes the turn's prompt (it did, about once a
-  session, and that turn read everything again).
+  model in that folder, writing over the one used longest ago.
+
+With two slots or more (`--parallel 2`), with that flag or without it, the app
+sends a table's turns to one slot and its helper calls to the others, so a helper
+call never takes the turn's prompt (it did, about once a session, and that turn
+read everything again).
 
 A hybrid model (Qwen3.5, 3.6 and 4) can only go back to a checkpoint made while the
 prompt was read, and llama-server throws a slot's oldest away first: the one at the
@@ -195,7 +197,9 @@ end of the rules. Its default keeps enough of them. A machine short of memory th
 keeps few (`--ctx-checkpoints`; 63 MB each on Qwen4 35B) loses that one in a turn of
 several calls, and the next turn reads everything again. The app notices, once, and
 from then on puts the rules back from a snapshot after each turn, so such a server
-wants `--slot-save-path` too. What held on the BC-250 with Qwen4 35B at IQ2_XXS is
+wants `--slot-save-path` too. Between two turns of a fight it leaves the slot alone,
+since the next prompt goes on from near the end of the last, unless the server is
+seen to forget there as well. What held on the BC-250 with Qwen4 35B at IQ2_XXS is
 [the 16 GB command](#the-16-gb-tier-qwen4-35b-a3b); more slots or more checkpoints
 ran it out of memory.
 

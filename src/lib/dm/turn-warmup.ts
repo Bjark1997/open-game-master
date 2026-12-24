@@ -17,6 +17,7 @@
 // cache, and two long prompts do not fit it together).
 import { settingHere } from "@/lib/realms/realm-here";
 import { campaignSeats, getCampaignById } from "@/lib/db/campaigns";
+import { getActiveEncounter } from "@/lib/db/encounters";
 import { listSheets } from "@/lib/db/sheets";
 import { createDmJobControl, runInDmJob, withJobStage, type DmJobControl } from "@/lib/dm/job-control";
 import { MODEL_STAGE_GRACE_MS } from "@/lib/dm/job-stage-logic";
@@ -113,7 +114,7 @@ export function noteTurnReuse(
   settings: StorySettings,
   campaignId: string,
   cachedTokens: number | undefined,
-  first?: { key: string; fight?: string },
+  first?: { key: string; fight?: string; standing?: string },
 ): void {
   if (narratorKeepsPromptStart(settings)) {
     notePromptReuse(narratorAddress(settings), campaignId, cachedTokens, first);
@@ -252,7 +253,7 @@ export function warmNextTurn(campaignId: string, next: NextTurnCall): void {
       // snapshot yet is saved now, while the table reads, and a server that
       // forgets it has it put back.
       if (heads().get(campaignId) === key) {
-        void keepPromptHead(address, campaignId, key);
+        void keepPromptHead(address, campaignId, key, false, Boolean(getActiveEncounter(campaignId)));
       }
       return;
     }

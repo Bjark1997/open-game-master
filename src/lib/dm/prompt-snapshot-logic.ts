@@ -22,7 +22,13 @@ export type SnapshotEntry = {
   clean?: boolean;
   // The fight's rules it holds after the first message (a hash), if any.
   fight?: string;
+  // The standing game state it holds after those (a hash of the message
+  // prompt.ts momentApart keeps the same from turn to turn).
+  standing?: string;
 };
+
+// What a turn's first call carried after its first message, hashed.
+export type PromptCarried = Pick<SnapshotEntry, "fight" | "standing">;
 
 // The slot a table's turns are pinned to. A server's last slot is left to
 // everything else sent to it (the claims reader, summaries, another table's
@@ -41,9 +47,18 @@ export function turnSlotFor(totalSlots: number, ordinal: number): number {
 
 // Whether a snapshot can stand in for what a server forgot: one written while
 // it could still go back to the first message, with this fight's rules when
-// one is on (a snapshot of a fight serves out of one as well).
-export function snapshotServes(entry: SnapshotEntry | undefined, fight: string | undefined): boolean {
-  return Boolean(entry?.clean) && (!fight || entry?.fight === fight);
+// one is on (a snapshot of a fight serves out of one as well), and with the
+// standing state as it is now. Put back with an older state, the slot had
+// that one read again on every turn, though it had just held the new one.
+// `settled` says the turn before carried the same state: one that has only
+// just changed may change again, and a snapshot is about half a gigabyte
+// written ahead of the turn's next call.
+export function snapshotServes(entry: SnapshotEntry | undefined, carried: PromptCarried = {}, settled = true): boolean {
+  return (
+    Boolean(entry?.clean) &&
+    (!carried.fight || entry?.fight === carried.fight) &&
+    (!carried.standing || !settled || entry?.standing === carried.standing)
+  );
 }
 
 // What each helper slot was last sent as a first message, and when.
