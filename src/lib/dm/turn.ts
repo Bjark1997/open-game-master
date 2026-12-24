@@ -1,4 +1,4 @@
-import { FIGHT_BEGUN_NOTE, THIS_FIGHT_HEADING, THIS_TURN_HEADING } from "@/lib/prompt-boundary";
+import { FIGHT_BEGUN_NOTE } from "@/lib/prompt-boundary";
 import { dialogueAnswer, dialogueFallback, partyDialogueAnswers, type DirectQuestion } from "@/lib/dm/direct-npc-question";
 import { readWords } from "@/lib/dm/player-word-read";
 import { lineViolations } from "@/lib/dm/safety-lines-logic";
@@ -113,13 +113,11 @@ import { declaredAttackWords, moveHeldOff, moveUnstated, playerEndsTurnInWords, 
 import { declaredAttackPrompt, declaredTurnPrompt } from "@/lib/dm/turn-end-words-logic";
 import {
   narratorKeepsPromptStart,
-  noteTurnHead,
   noteTurnReuse,
   readsBesideReply,
-  readyTurnHead,
   scheduleNextTurnCheck,
-  settleTurnWarmup,
-  turnHeadKey,
+  takeTurnHead,
+  type TurnHead,
 } from "@/lib/dm/turn-warmup";
 import { askedCheckPrompt, askedCheckRolls, checksAskedUnrolled } from "@/lib/dm/asked-check-logic";
 import { castToolHint, storedCastHint, unpaidCastPrompt } from "@/lib/dm/slotless-cast-logic";
@@ -767,9 +765,15 @@ async function runDialogueQuestion(context: TurnContext, turn: DmTurn, question:
     !party && narratorKeepsPromptStart(campaign.settings) && tuning.toolProfile !== "compact"
       ? dmTurnTools(campaign, false, campaign.settings.imageGenerationEnabled && campaign.settings.autoImages, tuning.leanTools, tuning.steadyTools, tuning.shortTools)
       : [];
+  // Read on the table's own slot, as the turn it is; advice carries none of
+  // the turn's prompt and goes beside it.
+  const { slot, opening }: TurnHead = heldTools.length ? await takeTurnHead(campaign.settings, campaign.id, turn.conversation, heldTools, { opens: true, pinned: !tuning.briefRules }) : {};
   const reply = await requestDmMessage(campaign.settings, [...(party ? [] : turn.conversation), {
     role: "user", content: prompt,
-  }], { ...turnCallOptions(campaign, turn, "turn"), tools: heldTools, toolChoice: "none", thinking: false });
+  }], { ...turnCallOptions(campaign, turn, "turn"), ...(slot !== undefined ? { slot } : {}), tools: heldTools, toolChoice: "none", thinking: false });
+  if (slot !== undefined && !reply.error) {
+    noteTurnReuse(campaign.settings, campaign.id, reply.usage?.cachedInputTokens, opening);
+  }
   noteTurnCall(turn, "turn", heldTools, reply);
   assertJobLive();
   turn.callIndex += 1;
@@ -1070,10 +1074,6 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       narrationShown(campaignId, turn.id);
       publishEphemeral(campaignId, "dm_delta", { text });
     });
-    // The narrator may be reading this turn's first message ahead
-    // (src/lib/dm/turn-warmup.ts): the same one is waited for, another is
-    // stopped. Either way it is the one the narrator holds after this call.
-    const firstMessage = turn.conversation[0];
     // A fight begun after the turn's prompt was built has its rules said once,
     // at the end of the conversation (issue 1401): the rules and the tools at
     // the start of the prompt stay as the narrator read them, where they used
@@ -1096,22 +1096,14 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // a fight's trimmed list after the first fight, the table's own after another
     // table's turn or a restart. The compact set's first message follows the
     // players' words, so it is never the same twice and is left alone.
-    let slot: number | undefined;
-    let opening: { key: string; fight?: string; standing?: string } | undefined;
-    if (!resolvesCard && firstMessage?.role === "system" && typeof firstMessage.content === "string") {
-      const head = turnHeadKey(campaign.settings, firstMessage.content, tools);
-      await settleTurnWarmup(campaignId, head);
-      if (rulesFollowTools && !toolsClosed) {
-        // A card the engine resolved stood in for the first reply: the call
-        // after it is the turn's first to the narrator.
-        const opens = turn.callIndex === (direct.length > 0 ? 1 : 0);
-        slot = await readyTurnHead(campaign.settings, campaignId, head, opens);
-        // The fight's rules and the standing state, right after the rules.
-        const said = (heading: string) => turn.conversation.slice(1, 3).map((message) => message.content).find((text): text is string => typeof text === "string" && text.startsWith(heading));
-        opening = opens ? { key: head, fight: said(THIS_FIGHT_HEADING), standing: said(THIS_TURN_HEADING) } : undefined;
-      }
-      noteTurnHead(campaignId, head);
-    }
+    // A card the engine resolved stood in for the first reply: the call after
+    // it is the turn's first to the narrator.
+    const { slot, opening }: TurnHead = resolvesCard
+      ? {}
+      : await takeTurnHead(campaign.settings, campaignId, turn.conversation, tools, {
+          opens: turn.callIndex === (direct.length > 0 ? 1 : 0),
+          pinned: rulesFollowTools && !toolsClosed,
+        });
     // The card's own tool call stands in for the first reply: the engine
     // resolves it below exactly as a call the model made, and the next call
     // narrates from the result (directCard).
