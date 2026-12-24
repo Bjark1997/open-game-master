@@ -383,6 +383,28 @@ await test("A question to a companion and one out of character are read on the t
   talk.close();
 });
 
+for (const slots of [2, 3]) {
+  await test(`${slots} slots and no --slot-save-path: turns keep slot 0, helper calls the others, and nothing is saved or put back.`, async () => {
+    const twin = await fakeModel({ slots, noSlotSave: true });
+    const twinWorld = await openWorld({ gameSettings: { ttsEnabled: false } });
+    twin.pointAt(twinWorld);
+    const brom = hero(twinWorld, "Brom Tay");
+    // A server that forgets as well: nothing here can be put back for it.
+    twin.slots.cached = 0;
+    for (const words of ["I walk on.", "I walk further."]) {
+      twin.script([reply({ text: `The road runs on under a grey sky. ${words}` })]);
+      await twin.turn(twinWorld, words, brom.id, brom.userId);
+      await settleQueue(twinWorld.campaignId);
+      assert.ok(twin.requests.length >= 1 && twin.requests.every((request) => request.id_slot === 0), "a turn's call left slot 0");
+      assert.ok(twin.readerRequests.length >= 1, "the claims reader read nothing");
+      const helperSlots = twin.readerRequests.map((request) => request.id_slot);
+      assert.ok(helperSlots.every((slot) => slot >= 1 && slot < slots), `a helper call went to slots ${helperSlots}`);
+    }
+    assert.deepEqual(twin.slotLog, [], "a save or a restore was tried on a server that has none");
+    twin.close();
+  });
+}
+
 process.env.DM_TURN_WARMUP = "0";
 model.close();
 finish();
