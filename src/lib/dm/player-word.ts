@@ -33,7 +33,7 @@ import { englishAttacks, movedUnstatedRefusal, statesNoGoing, askedBuyRefusal, b
 import { keptWordReading, readWords } from "@/lib/dm/player-word-read";
 import { LEAD_NOTE_PREFIX } from "@/lib/campaign-types";
 import { englishEndsTurn } from "@/lib/dm/claims-logic";
-import { turnEndInWords } from "@/lib/dm/turn-end-words-logic";
+import { declaresDeedInWords, turnEndInWords } from "@/lib/dm/turn-end-words-logic";
 import { textKey, words as wordsOf } from "@/lib/language/text-logic";
 import { listAuditSince } from "@/lib/db/sheet-audit";
 
@@ -615,6 +615,24 @@ export function playerEndsTurnInWords(campaign: Campaign, sheet: Pick<CharacterS
     .map((line) => line.content)
     .join("\n\n");
   return Boolean(text.trim() && keptWordReading(campaign, text)?.ends);
+}
+
+// Whether the character's player declared a deed in their own words since the
+// GM last spoke (a walk, a blow), as another language's plain verbs and the
+// reader's kept reading say it; English is left to its own gates. A look, a
+// question or a refusal is none.
+export function playerDeclaresDeedInWords(campaign: Campaign, sheet: Pick<CharacterSheet, "id">): boolean {
+  const language = campaign.gameSettings.tableLanguage ?? "english";
+  if (language === "english") {
+    return false;
+  }
+  const lines = ownWordsSinceDm(campaign.id, sheet.id).filter((line) => !line.intent?.card);
+  const text = lines.map((line) => line.content).join("\n\n");
+  if (!text.trim()) {
+    return false;
+  }
+  const reading = keptWordReading(campaign, text);
+  return declaresDeedInWords(text, language) || Boolean(reading && reading.acts && !reading.declines && !reading.looks && (reading.attacks || reading.moves));
 }
 
 // The character whose own turn waits on their player: a player's character
