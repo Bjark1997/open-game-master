@@ -708,6 +708,71 @@ await test("A declared action told with no call is not sent back for the tools w
   }
 });
 
+// Play test 2026-12-24: a commanded companion's line is in the third person
+// ("läuft ... greift ... an und beendet dann den Zug"), which the German
+// end-of-turn words did not know, and the reply told it with no call.
+await test("A third-person declared move and blow with its end, told with no call, is sent back once, with the end", async () => {
+  const goblin = await stage();
+  updateGameSettings(world.campaignId, { tableLanguage: "german" });
+  try {
+    model.words([{ acts: true, holds: false, ends: true, attacks: true, moves: true }]);
+    world.dice(15, 4);
+    const before = corrections().length;
+    await playerTurn("Avery läuft zum Goblin, greift ihn mit dem Langschwert an und beendet dann den Zug.", [
+      reply({ text: "Der Goblin ist zu weit weg, Avery wartet." }),
+      reply({ calls: [call("pc_attack", { characterId: avery.id, targetEnemyId: goblin.id, weapon: "Longsword" })] }),
+      reply({ text: "Averys Klinge trifft den Goblin an der Schulter." }),
+    ]);
+    const sent = [...new Set(corrections().slice(before).map((message) => String(message.content)))].filter((text) => text.startsWith("[System] Avery's player declared"));
+    assert.equal(sent.length, 1, sent.join("\n"));
+    assert.match(sent[0], /end_turn/);
+  } finally {
+    model.words([]);
+    updateGameSettings(world.campaignId, { tableLanguage: "english" });
+  }
+});
+
+await test("A declared move and blow told with no call is sent back once when the player did not end the turn, and the turn stays open", async () => {
+  const goblin = await stage();
+  // The memory read of the fight stage() ended answers from the narrator's
+  // script too; let it finish before the replies below are scripted.
+  await settleQueue(world.campaignId);
+  updateGameSettings(world.campaignId, { tableLanguage: "german" });
+  try {
+    model.words([{ acts: true, holds: false, ends: false, attacks: true, moves: true }]);
+    world.dice(15, 4);
+    const before = corrections().length;
+    await playerTurn("Avery läuft zum Goblin und greift ihn mit dem Langschwert an.", [
+      reply({ text: "Avery duckt sich hinter sein Schild und sieht zum Goblin hinüber." }),
+      reply({ calls: [call("pc_attack", { characterId: avery.id, targetEnemyId: goblin.id, weapon: "Longsword" })] }),
+      reply({ text: "Averys Klinge trifft den Goblin an der Schulter." }),
+    ]);
+    const sent = [...new Set(corrections().slice(before).map((message) => String(message.content)))].filter((text) => text.startsWith("[System] Avery's player declared"));
+    assert.equal(sent.length, 1, sent.join("\n"));
+    assert.ok(!/end_turn for/.test(sent[0]) && /do not call end_turn/i.test(sent[0]), sent[0]);
+    assert.equal(world.encounter().turnBudget?.attacksMade ?? 0, 1, "the blow was made");
+    assert.equal(current(), avery.id, "the turn the player did not end stayed open");
+  } finally {
+    model.words([]);
+    updateGameSettings(world.campaignId, { tableLanguage: "english" });
+  }
+});
+
+await test("A question told with no call is not sent back for the tools", async () => {
+  await stage();
+  updateGameSettings(world.campaignId, { tableLanguage: "german" });
+  try {
+    model.words([{ acts: false, holds: false, ends: false }]);
+    const before = corrections().length;
+    await playerTurn("Wie weit ist der Goblin von Avery entfernt?", [reply({ text: "Der Goblin steht etwa 25 Fuß entfernt." })]);
+    assert.ok(!corrections().slice(before).some((message) => String(message.content).includes("declared what")));
+    assert.equal(current(), avery.id);
+  } finally {
+    model.words([]);
+    updateGameSettings(world.campaignId, { tableLanguage: "english" });
+  }
+});
+
 await test("A hand-off claim that quotes the whole answer leaves the table the answer, less its closing hand-off sentence", async () => {
   const goblin = await stage();
   world.patch(avery.id, { equipment: PAIR });

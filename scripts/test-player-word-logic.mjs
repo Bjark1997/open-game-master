@@ -469,6 +469,15 @@ for (const [language, text, ends] of [
   ["german", "Ich greife den Goblin an.", false],
   ["german", "Kara greift Kaelen mit dem Holzschwert an.", false],
   ["german", "Ich wirke Heilende Hände auf Bram und gehe zur Tür.", false],
+  // The commanded companion is told in the third person.
+  ["german", "Hollis läuft zum nächsten Goblin, greift ihn mit seiner Waffe an und beendet dann den Zug.", true],
+  ["german", "Hollis beendet seinen Zug.", true],
+  ["german", "Er beendet ihren Zug nicht.", false],
+  ["german", "Hollis soll seinen Zug beenden.", true],
+  ["german", "Beendet Hollis seinen Zug?", false],
+  ["german", "Wenn er trifft, beendet er den Zug.", false],
+  ["german", "Er ist fertig.", true],
+  ["german", "Hollis greift den Goblin an.", false],
   ["german", "Weiter zum Goblin.", null],
   ["german", "Ich bin durch mit meinem Zug.", null],
   // Other plain ways to be done are left to the reader, never kept open.
@@ -499,6 +508,24 @@ for (const [language, text, ends] of [
   ["english", "I end my turn.", null],
 ]) {
   assert.equal(turnEndInWords(text, language), ends, `${language}: ${text}`);
+}
+// A line that declares a deed (a walk, a blow) in the player's own words, in
+// either person, and only that: a question, a look or a refusal declares none.
+const { declaresDeedInWords } = await import("../src/lib/dm/turn-end-words-logic.ts");
+for (const [language, text, declares] of [
+  ["german", "Hollis läuft zum nächsten Goblin, greift ihn mit seiner Waffe an und beendet dann den Zug.", true],
+  ["german", "Ich laufe zum Goblin und greife ihn an.", true],
+  ["german", "Hollis rennt zur Tür.", true],
+  ["german", "Ich schieße mit dem Bogen auf den Goblin.", true],
+  ["german", "Ich zähle nach, wie viel Gold ich habe.", false],
+  ["german", "Wie weit ist der Goblin weg?", false],
+  ["german", "Greife ich den Goblin an?", false],
+  ["german", "Ich greife nicht an.", false],
+  ["german", "Wenn der Goblin näher kommt, greife ich an.", false],
+  ["german", "Ich schaue mich nach einer Lücke in der Deckung des Goblins um.", false],
+  ["english", "I charge the goblin.", false],
+]) {
+  assert.equal(declaresDeedInWords(text, language), declares, `${language}: ${text}`);
 }
 // In English, a player who speaks of their character by name ends it too,
 // and "that is all" as "that's all" does.

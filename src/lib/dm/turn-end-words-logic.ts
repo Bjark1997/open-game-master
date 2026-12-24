@@ -38,7 +38,11 @@ const WORDS: Partial<Record<string, TurnWords>> = {
   german: {
     ends: [
       at("beend(?:ig)?e(?:\\s+\\p{L}+){0,3}?\\s+(?:meinen|den)\\s+zug"),
-      at("(?:meinen|den)\\s+zug(?:\\s+\\p{L}+){0,2}?\\s+(?:beenden|beende|beendet)"),
+      // A commanded companion is told in the third person ("Hollis beendet
+      // dann seinen Zug", "Er soll den Zug beenden").
+      at("beend(?:ig)?e[tn](?:\\s+\\p{L}+){0,3}?\\s+(?:den|seinen|ihren|diesen)\\s+zug"),
+      at("(?:meinen|den|seinen|ihren)\\s+zug(?:\\s+\\p{L}+){0,2}?\\s+(?:beenden|beende|beendet)"),
+      alone("(?:er|sie)\\s+ist\\s+(?:jetzt\\s+|dann\\s+)?fertig"),
       at("mein\\s+zug\\s+ist(?:\\s+\\p{L}+){0,2}?\\s+(?:vorbei|beendet|zu\\s+ende|um)"),
       at("zug\\s+(?:beendet|vorbei|ende)"),
       alone("ich\\s+bin\\s+(?:jetzt\\s+|dann\\s+)?fertig(?:\\s+(?:mit\\s+meinem\\s+zug|für\\s+(?:jetzt|diesen\\s+zug|diese\\s+runde)))?"),
@@ -120,10 +124,39 @@ export function turnEndInWords(text: string, language: string): boolean | null {
   return named || !(words.turn.test(text) || ENGLISH_TURN.test(text)) ? false : null;
 }
 
-// The send-back for a fight turn its player declared and ended in words that
-// the reply told with no call (turn.ts): the move, the attack and the end
-// are the engine's, and only a call makes them.
-export function declaredTurnPrompt(name: string): string {
+// What a player's words declare their character does, with a verb of a walk
+// or a blow, in either person ("Ich laufe zum Goblin und greife an", "Hollis
+// rennt zur Tür"): stems, so every form of the verb is read, and a sentence
+// that asks, refuses or makes it a condition declares nothing. Only German
+// has the list; other languages are left to the reader's kept reading
+// (player-word.ts playerDeclaresDeedInWords). A look, a count or a question
+// about the scene names none of these verbs.
+const GERMAN_DEEDS = [
+  word("greif\\p{L}*(?:\\s+[^.!?\\n]*?)?\\s+an"),
+  word("(?:attackier|stürm|renn|läuf|lauf|schieß|schiess|stich|stech|spring|schleich|eil|werf|wirf|marschier)\\p{L}*"),
+  word("(?:bewege?t?|nähere?t?)\\s+sich"),
+  word("geh\\p{L}*\\s+(?:\\p{L}+\\s+){0,2}?(?:zu|zum|zur|auf|nach|hinter|vor|zurück)"),
+];
+
+export function declaresDeedInWords(text: string, language: string): boolean {
+  const words = WORDS[language];
+  if (language !== "german" || !words) {
+    return false;
+  }
+  return text
+    .split(/(?<=[.!?\n])/)
+    .some((sentence) => !/[?¿]\s*$/.test(sentence.trim()) && !words.not.test(sentence) && !words.condition.test(sentence) && GERMAN_DEEDS.some((pattern) => pattern.test(sentence)));
+}
+
+// The send-back for a fight turn its player declared in words (and perhaps
+// ended) that the reply told with no call (turn.ts): the move, the attack and
+// the end are the engine's, and only a call makes them. `ends`: the player
+// also said the turn ends; else the turn stays open, and a line that only
+// asked or looked may be answered again.
+export function declaredTurnPrompt(name: string, ends = true): string {
+  if (!ends) {
+    return `[System] ${name}'s player declared what ${name} does, but your reply called no tool, so nothing happened on the board: no move, no attack, and the turn is still ${name}'s. Resolve what the player declared with the tools now, in order (move_token to walk toward the target as far as their speed allows, then pc_attack if the target is in reach). The player did not end the turn: do not call end_turn. Do not tell a walk or a blow the tools did not make; narrate from their results. If the words only ask or look, call no tool and give the same answer again.`;
+  }
   return `[System] ${name}'s player declared what ${name} does and said the turn ends, but your reply called no tool, so nothing happened on the board: no move, no attack, and the turn is still ${name}'s. Resolve what the player declared with the tools now, in order (move_token to walk toward the target as far as their speed allows, then pc_attack if the target is in reach), then end_turn for ${name} as the player said. Do not tell a walk or a blow the tools did not make; narrate from their results.`;
 }
 
