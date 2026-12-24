@@ -192,6 +192,12 @@ await test("the GM's game state shows the whole purse, so silver is never read a
   assert.match(describeSheet(world.sheet(hero.id), "Sam"), /Purse: 12 gp/);
 });
 
+await test("an empty purse and an empty pack still print an explicit zero, so no figure is invented", () => {
+  purse(hero.id, 0, 0);
+  const text = describeSheet({ ...world.sheet(hero.id), equipment: [], isCompanion: true }, "nobody: AI companion");
+  assert.match(text, /Equipment \(complete inventory, they carry nothing else\): none \| Purse: 0 gp/);
+});
+
 await test("an offer of coins says the coins, and accepting it moves those coins", async () => {
   purse(hero.id, 3, 40);
   const sheets = new Map(world.sheets().map((entry) => [entry.id, entry]));
