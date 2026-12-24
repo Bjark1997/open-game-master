@@ -84,6 +84,7 @@ import { eventsForPrompt } from "@/lib/db/character-events";
 import { getCurrentLocation, listLocations } from "@/lib/db/locations";
 import { placeTree } from "@/lib/overworld/places";
 import { placeStateLinesFor } from "@/lib/world/place-changes";
+import { narratorKeepsPromptStart } from "@/lib/dm/turn-warmup";
 import { regionLinesFor } from "@/lib/db/overworld-here";
 import { ensureInitiativeProgress } from "@/lib/dm/encounter-tools";
 import { askForInitiative } from "@/lib/dm/initiative-ask";
@@ -427,6 +428,9 @@ export async function openTurn(
       // The state keeps its place before the transcript, as its own message
       // (src/lib/dm/prompt.ts stateAfterRules).
       stateAfterRules: campaign.settings.textProvider !== "harness",
+      // As two messages where the server keeps what it read, so a turn that
+      // only added a line reads the second alone (prompt.ts momentApart).
+      momentApart: narratorKeepsPromptStart(campaign.settings),
       currentLocation: currentLocation
         ? {
             name: currentLocation.name,
