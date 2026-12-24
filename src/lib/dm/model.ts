@@ -217,6 +217,20 @@ async function utilityRoute(settings: StorySettings): Promise<Route | null> {
   };
 }
 
+// Whether the server this table's utility calls go to keeps the start of the
+// last prompt it read (llama.cpp and its kind, Ollama): the readers of a turn
+// then share theirs (reader-call-logic.ts readerMessages). Answers without a
+// request, from the settings alone.
+export function helperKeepsPromptStart(settings: StorySettings): boolean {
+  if (utilityOnAgentProgram(settings)) {
+    return false;
+  }
+  if (!(settings.utilityModel ?? "").trim()) {
+    return settings.textProvider === "local" || endpointKind(settings.customBaseUrl) === "local";
+  }
+  return settings.utilityProvider === "local" || endpointKind(utilityEndpoint(settings).baseUrl) === "local";
+}
+
 // Whether a table's helper calls land on the storyteller's own server on this
 // machine or the LAN: no utility model named, or one served from the same
 // address. Such a server answers one request at a time and keeps one prompt,

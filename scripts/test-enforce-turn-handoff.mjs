@@ -209,7 +209,7 @@ await test("A written handoff without an engine call cannot end the player's tur
   await stage();
   const text = "Avery feints and slips clear of the goblin's blade. It is now Kara's turn.";
   const message = await playerTurn("I feint and slip clear.", [reply({ text })], [[{ kind: "turn_over", quote: "It is now Kara's turn." }]]);
-  assert.ok(model.readerRequests.some((request) => String(request.messages?.[1]?.content ?? "").includes("turn_over")), "the reader was never asked whether the turn was handed on");
+  assert.ok(model.readerRequests.some((request) => String(request.messages?.at(-1)?.content ?? "").includes("turn_over")), "the reader was never asked whether the turn was handed on");
   assert.equal(current(), avery.id, "only the narration handed the player's turn on");
   assert.ok(message && !message.content.includes("It is now Kara's turn"), message?.content);
 });
@@ -348,7 +348,7 @@ await test("A narration read as handing the turn on ends nothing when the same t
   assert.equal(current(), avery.id, "the GM asked Avery's player and the turn passed before they answered");
 });
 
-const wordsRead = () => model.readerRequests.some((request) => String(request.messages?.[1]?.content ?? "").includes("Player's words:"));
+const wordsRead = () => model.readerRequests.some((request) => String(request.messages?.at(-1)?.content ?? "").includes("Player's words:"));
 
 await test("The player's own words end the turn once the DM ruled on what they did, though nothing else ended it", async () => {
   const goblin = await stage();
@@ -377,7 +377,7 @@ await test("The player's own words end the turn once the DM ruled on what they d
 });
 
 await test("The English phrases are read at an English table only: at every other table the player's words, English ones included, are the reader's to read", async () => {
-  const wordReads = () => model.readerRequests.filter((request) => String(request.messages?.[1]?.content ?? "").includes("Player's words:")).length;
+  const wordReads = () => model.readerRequests.filter((request) => String(request.messages?.at(-1)?.content ?? "").includes("Player's words:")).length;
   const swing = (goblin) => [
     reply({ calls: [call("pc_attack", { characterId: avery.id, targetEnemyId: goblin.id, weapon: "Longsword" })] }),
     reply({ text: retold("The goblin is too far off for Avery's blade to reach. What does Avery do?") }),

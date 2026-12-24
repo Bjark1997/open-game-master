@@ -150,6 +150,11 @@ In a fight a local narrator is told what every round changes (the order, hit
 points, places, slots and conditions) after the transcript, right before the
 players' newest lines, so a blow does not have the transcript read again.
 
+The small reads after a reply (what it claims happened, what changed hands, who
+is held or down) go one after another. A local server is sent them on the same
+opening instructions, then the reply, then what each one asks, so it reads the
+first two once instead of for every read.
+
 A fight has its own rules, which ride in a message of their own after the
 rules, so the rules at the prompt's start stay the same in and out of a fight.
 On a window of about 70K tokens or more the tool list does too: it holds the

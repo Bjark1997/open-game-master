@@ -1,4 +1,5 @@
 import { LIST_REF, SINGLE_REF } from "@/lib/dm/arg-coerce";
+import { OTHER_JOB, type ReaderAsk, type ReaderMessage } from "@/lib/dm/reader-call-logic";
 import { containsPhrase, textKey } from "@/lib/language/text-logic";
 
 // The party split up, kept as a state (issue 951). A table split up and the
@@ -573,18 +574,28 @@ export function normalizeParting(raw: unknown): PartyParting | null {
 const PARTING_REPLY =
   'Reply with JSON only: {"who":[{"name":"a listed character","way":0,"to":"where they go, in a few words; empty when they stay","near":true or false,"quote":"the exact words from the players that place them"}],"done":true or false}. When they part, who holds every listed character the words place, each once: way is 0 for one who stays where they are, 1 for one who leaves with the first to go, 2 for one who leaves for a different place again. near is true when the place they go to is part of the building or camp the others are in (another room or floor of it, its doorway, roof, steps or yard), where they can still see or hear one another; false when they leave it for anywhere else, however close: the next building, across the street or square, down the road. done is true when someone really sets off this turn; false when the words only ask about, plan or suggest it and nobody has yet acted on it. Nobody parts: {"who":[],"done":false}.';
 
-export function partingReading(input: { party: readonly string[]; place: string; words: readonly string[] }): { role: "system" | "user"; content: string }[] {
+export function partingReading(input: { party: readonly string[]; place: string; words: readonly string[] }): ReaderMessage[] {
+  return partingAsk(input).own;
+}
+
+export function partingAsk(input: { party: readonly string[]; place: string; words: readonly string[] }): ReaderAsk {
   const system = [
     `${PARTING_PROMPT_START}. You never judge the story or the rules.`,
     "The party parts when some of the listed characters go to another place and others do not go with them: they stay behind, wait, keep watch where they are, are left or sent elsewhere, or go a different way.",
     "Nobody parts when everyone goes together, when nobody leaves the place, or when someone only does something else in the same place. A character nobody says anything about goes with the others. When in doubt, nobody parts.",
     PARTING_REPLY,
   ].join("\n");
-  const user = [`The party: ${input.party.join(", ")}`, input.place ? `They are at: ${input.place}` : "", `The players' words:\n${input.words.join("\n")}`].filter(Boolean).join("\n");
-  return [
-    { role: "system", content: system },
-    { role: "user", content: user },
-  ];
+  const scene = [`The party: ${input.party.join(", ")}`, input.place ? `They are at: ${input.place}` : ""].filter(Boolean).join("\n");
+  const words = input.words.join("\n");
+  return {
+    own: [
+      { role: "system", content: system },
+      { role: "user", content: `${scene}\nThe players' words:\n${words}` },
+    ],
+    heading: "The players' words",
+    passage: words,
+    question: `${OTHER_JOB}\n\n${system}\n\n${scene}`,
+  };
 }
 
 // Words that end as a question: what is asked has not been done. The mark is

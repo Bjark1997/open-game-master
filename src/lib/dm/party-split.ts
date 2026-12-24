@@ -1,5 +1,5 @@
 import type { Campaign } from "@/lib/db/campaigns";
-import { askReader } from "@/lib/dm/reader-call";
+import { askReader, messagesForReader } from "@/lib/dm/reader-call";
 import { stripReasoningArtifacts } from "@/lib/story-prompt";
 import { getClock } from "@/lib/db/clock";
 import { getDmTurn } from "@/lib/db/dm-turns";
@@ -19,8 +19,8 @@ import {
   moveGroups,
   moveNote,
   parseParting,
+  partingAsk,
   partingBlock,
-  partingReading,
   restCredit,
   sceneLines,
   sceneRefusal,
@@ -179,7 +179,7 @@ export async function readParting(
   }
   const place = getCurrentLocation(campaign.id)?.name ?? "";
   const words = lines.map((line) => `[${sheets.find((sheet) => sheet.id === line.characterId)?.name ?? "Unknown"}] ${line.content.slice(0, 600)}`);
-  const reply = await read(partingReading({ party: present.map((sheet) => sheet.name), place, words }));
+  const reply = await read(messagesForReader(campaign.settings, partingAsk({ party: present.map((sheet) => sheet.name), place, words })));
   const found = reply === null ? null : parseParting(reply, present, lines.map((line) => line.content).join("\n"), place);
   if (!found) {
     return clear();

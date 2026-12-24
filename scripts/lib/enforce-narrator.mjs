@@ -30,7 +30,7 @@
 // read before from memory), so every passage a script holds is read.
 import http from "node:http";
 import { chatShapeErrors, unreadableCallArguments } from "./strict-chat-shape.mjs";
-import { answerItemLook, answerReader, isItemLook, isItemRead, isReaderRequest } from "./claims-reader.mjs";
+import { answerItemLook, answerReader, isItemLook, isItemRead, isReaderRequest, readerJob } from "./claims-reader.mjs";
 
 // The first words of the read that asks the players' words whether the party
 // parts (party-split-logic.ts PARTING_PROMPT_START), spelled here so this
@@ -39,6 +39,8 @@ const PARTING_PROMPT_START = "You read what the players at a tabletop RPG table 
 // The read of a turn for a pop scare (src/lib/dm/scare-judge.ts
 // SCARE_PROMPT_START), spelled here as the parting read's is.
 const SCARE_PROMPT_START = "You read one passage a horror tabletop game's narrator just told the players";
+// The read of a player's own words (src/lib/dm/player-word-read.ts SYSTEM).
+const WORDS_PROMPT_START = "You read what a tabletop RPG player wrote for their own character";
 // The session recap's reads (src/lib/dm/session-recap-logic.ts PART_SYSTEM,
 // partyRecapSystem, seatRecapSystem), spelled here as the others are. A
 // session ending starts them in the background, so they are answered apart
@@ -346,7 +348,7 @@ export async function fakeModel({ slots = 0, counts = null, strict = true, noSlo
       // next entry of model.words([...]) when the test scripted one; with
       // none it is answered as the claims reader is, which that read cannot
       // use, so the engine falls back to its line-by-line rules.
-      if (String(body.messages?.[1]?.content ?? "").startsWith("Player's words:")) {
+      if (readerJob(body).startsWith(WORDS_PROMPT_START)) {
         if (!wordScript.length) {
           // Unscripted: answered like a reader that cannot use it, never
           // from the narrator's script (the send-back for a declared attack
@@ -361,7 +363,7 @@ export async function fakeModel({ slots = 0, counts = null, strict = true, noSlo
       }
       // The read of a turn for a pop scare: no scare, unless the test says
       // what the reader saw with model.scares([...]).
-      if (String(body.messages?.[0]?.content ?? "").startsWith(SCARE_PROMPT_START)) {
+      if (readerJob(body).startsWith(SCARE_PROMPT_START)) {
         scareRequests.push(body);
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(scareScript.shift() ?? { scare: false, sound: "none", picture: "" }) } }] }));
@@ -413,7 +415,7 @@ export async function fakeModel({ slots = 0, counts = null, strict = true, noSlo
       // turn opens (src/lib/dm/party-split.ts readParting): nobody parts,
       // unless the test says who with model.parting([...]), so a scripted
       // turn's replies are never spent on it.
-      if (String(body.messages?.[0]?.content ?? "").startsWith(PARTING_PROMPT_START)) {
+      if (readerJob(body).startsWith(PARTING_PROMPT_START)) {
         partingRequests.push(body);
         // Held (model.holdParting()), the turn waits here while it is still
         // being set up, before it has a row or a prompt.

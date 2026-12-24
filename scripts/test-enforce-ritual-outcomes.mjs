@@ -96,7 +96,7 @@ try {
     assert.deepEqual(message().ritualOutcomes, [
       { kind: "ritual-completed", casterId: id, caster: "Rowan", spell: "Detect Magic", minutes: 10 },
     ]);
-    const sent = [...model.requests, ...model.readerRequests].flatMap((request) => request.messages).map((entry) => String(entry.content));
+    const sent = [...model.requests, ...model.readerRequests].map((request) => request.messages.map((entry) => String(entry.content)).join("\n\n"));
     assert.ok(sent.some((entry) => entry.includes(`Requested ritual: ${JSON.stringify({ casterId: id, spell: "Detect Magic" })}`) && entry.includes(claim.quote)),
       "the existing reader receives the exact ritual reference beside the nameless Qwen prose");
     assert.ok(sent.some((entry) => /ritual has now been resolved by the server/.test(entry)));

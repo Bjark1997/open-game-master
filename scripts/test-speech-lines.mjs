@@ -46,8 +46,8 @@ await test("A turn stores who the reader says speaks each line, and never a pers
   model.claims([[{ kind: "speaker", ref: marla.id, quote: "Sei tornato" }]]);
   const message = await model.turn(world, "Entro nella locanda.", kara.id);
   assert.deepEqual(message.speech, [{ line: "Sei tornato.", speaker: { kind: "npc", id: marla.id, name: "Marla Venn" } }]);
-  const turnRead = model.readerRequests.find((request) => /Ask: .+, speaker/.test(request.messages[1].content));
-  assert.match(turnRead.messages[0].content, /a speaker claim for every quoted line/, "a turn asks who speaks beside the other kinds");
+  const turnRead = model.readerRequests.find((request) => /Ask: .+, speaker/.test(request.messages.at(-1).content));
+  assert.match(turnRead.messages.at(-1).content, /a speaker claim for every quoted line/, "a turn asks who speaks beside the other kinds");
 
   model.script([reply({ text: "Una figura incappucciata sussurra: «Fuggite.»" })]);
   model.claims([[{ kind: "speaker", ref: marla.id, quote: "Fuggite" }]]);
@@ -116,8 +116,8 @@ await test("The story plan's cast speaks before the narrator registers them, and
   model.script([reply({ text })]);
   model.claims([[{ kind: "speaker", ref: `plan:${mira.id}`, quote: "Word’s that the bandit lord" }]]);
   const message = await model.turn(english, "I head to the tavern.", jason.id);
-  const turnRead = model.readerRequests.findLast((request) => /Speaker refs:/.test(request.messages[1].content));
-  assert.match(turnRead.messages[1].content, new RegExp(`"plan:${mira.id}" for Captain Mira`), "the reader is offered the planned speaker");
+  const turnRead = model.readerRequests.findLast((request) => /Speaker refs:/.test(request.messages.at(-1).content));
+  assert.match(turnRead.messages.at(-1).content, new RegExp(`"plan:${mira.id}" for Captain Mira`), "the reader is offered the planned speaker");
   const row = npcs.getNpcByName(english.campaignId, "Captain Mira");
   assert.ok(row, "the line registered her");
   assert.equal(row.arcCastId, mira.id, "linked to the plan's cast, as set_npc links her");
@@ -169,9 +169,9 @@ await test("A newcomer the narration names speaks as themselves once the prose a
     { line: "Iron’s dear this season,", speaker: { kind: "npc", id: tomas.id, name: "Tomas Reed" } },
     { line: "Swords are in the back.", speaker: { kind: "npc", id: tomas.id, name: "Tomas Reed" } },
   ], "the line the reader named and the one the prose carries on to him");
-  const asked = model.readerRequests.findLast((request) => /Ask: .*speaker/.test(request.messages[1].content));
-  assert.match(asked.messages[0].content, /give their name instead of a ref/, "the reader may name someone the table does not list");
-  assert.match(asked.messages[1].content, /Speaker refs: \(none\)/, "asked though the passage names nobody listed");
+  const asked = model.readerRequests.findLast((request) => /Ask: .*speaker/.test(request.messages.at(-1).content));
+  assert.match(asked.messages.at(-1).content, /give their name instead of a ref/, "the reader may name someone the table does not list");
+  assert.match(asked.messages.at(-1).content, /Speaker refs: \(none\)/, "asked though the passage names nobody listed");
 
   // The prose does not give the line to the name, so nobody is registered.
   model.script([reply({ text: "The Rusted Flagon is quiet tonight. “Welcome,” a voice calls from the back." })]);
@@ -264,8 +264,8 @@ await test("An edit and a reroll keep the speakers of the lines they left alone;
   const rerolled = await runRenarrate({ campaignId: world.campaignId, messageId: first.id, guidance: "" });
   assert.ok("message" in rerolled, rerolled.error);
   assert.deepEqual(said(rerolled.message), ["Marla Venn: Domani si parte.", "Kara: Bene.", "Marla Venn: All'alba, allora."]);
-  const rerollRead = model.readerRequests.find((request) => /Ask: speaker\n/.test(request.messages[1].content));
-  assert.doesNotMatch(rerollRead.messages[0].content, /every quoted line/, "a read asking only who speaks is not told to answer for every line");
+  const rerollRead = model.readerRequests.find((request) => /Ask: speaker\n/.test(request.messages.at(-1).content));
+  assert.doesNotMatch(rerollRead.messages.at(-1).content, /every quoted line/, "a read asking only who speaks is not told to answer for every line");
   const back = selectRenarrateVariant({ campaignId: world.campaignId, messageId: first.id, index: 0 });
   assert.ok("message" in back, back.error);
   assert.deepEqual(back.message.speech, rerolled.message.speech, "switching takes keeps every take's speakers");

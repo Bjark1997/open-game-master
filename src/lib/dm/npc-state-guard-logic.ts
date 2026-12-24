@@ -12,6 +12,7 @@
 //
 // Dependency-free so scripts/test-npc-state.mjs can drive it.
 
+import { OTHER_JOB, type ReaderAsk, type ReaderMessage } from "./reader-call-logic.ts";
 import { containsPhrase, textKey } from "../language/text-logic.ts";
 
 export type GuardPerson = { name: string; aliases: readonly string[]; record: string };
@@ -55,7 +56,11 @@ export function stateReading(input: {
   people: readonly GuardPerson[];
   calls: readonly string[];
   heroes: readonly string[];
-}): { role: "system" | "user"; content: string }[] {
+}): ReaderMessage[] {
+  return stateAsk(input).own;
+}
+
+export function stateAsk(input: Parameters<typeof stateReading>[0]): ReaderAsk {
   const system = [
     "You compare a game master's narration with the server's record of each character's body. You never judge the story, the style or the rules.",
     "Report two things, only when they are clear:",
@@ -64,18 +69,22 @@ export function stateReading(input: {
     "Player characters are never reported.",
     'Reply with JSON only: {"clashes":[{"name":"who","quote":"the exact words from the narration","problem":"what the record says, in a few words"}],"unrecorded":[{"name":"who","change":"what changed, in a few words"}]}. Nothing to report: {"clashes":[],"unrecorded":[]}.',
   ].join("\n");
-  const user = [
+  const record = [
     input.heroes.length ? `Player characters (never reported): ${input.heroes.join(", ")}` : "",
     `The record, for the people the narration names:\n${input.people.map((person) => `- ${person.name}: ${person.record || "free, on their feet"}`).join("\n")}`,
     input.calls.length ? `npc_state calls already made this turn:\n${input.calls.map((call) => `- ${call}`).join("\n")}` : "",
-    `The narration to check:\n${input.narration}`,
   ]
     .filter(Boolean)
     .join("\n\n");
-  return [
-    { role: "system", content: system },
-    { role: "user", content: user },
-  ];
+  return {
+    own: [
+      { role: "system", content: system },
+      { role: "user", content: `${record}\n\nThe narration to check:\n${input.narration}` },
+    ],
+    heading: "Narration",
+    passage: input.narration,
+    question: `${OTHER_JOB}\n\n${system}\n\n${record}`,
+  };
 }
 
 // The reply, held to the people it was asked about and, for a clash, to

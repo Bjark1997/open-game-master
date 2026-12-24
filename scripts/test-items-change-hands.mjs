@@ -488,7 +488,7 @@ await test("A thing only held out, which the second look says nobody took, sends
   assert.equal(world.sheet(jason.id).gold, 12, "and no price was paid");
   assert.equal(notes().length, 0, "nothing is left for the GM to settle");
   // Each was asked about once, alone, and the end of the turn asked nothing again.
-  const looks = model.lookRequests.map((body) => String(body.messages[1].content));
+  const looks = model.lookRequests.map((body) => String(body.messages.at(-1).content));
   assert.equal(looks.length, 2);
   assert.match(looks[0], /^Ask: taken\n[\s\S]*Thing: brass lantern\nCharacter: Jason\n\nPlayer's words:\n<<<\nJason: What does he want for the lantern\?\n>>>/);
   assert.match(looks[1], /^Ask: paid\n[\s\S]*Money: 2 sp\nCharacter: Jason/);

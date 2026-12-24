@@ -8,11 +8,10 @@ import { listOpenItemProposals } from "@/lib/db/item-proposals";
 import { getSheetById } from "@/lib/db/sheets";
 import { contentName } from "@/lib/content/names";
 import { localeOfTableLanguage } from "@/lib/i18n/locale";
-import { readerSystem } from "@/lib/dm/claims-logic";
 import { collectExchanges, type GuardMessage } from "@/lib/dm/engine-boundary";
 import { gearKindOf } from "@/lib/dm/gear-hands";
 import { heldChangesOf } from "@/lib/dm/held-changes";
-import { askReader } from "@/lib/dm/reader-call";
+import { askReader, messagesForReader, STANDING_READER_SYSTEM } from "@/lib/dm/reader-call";
 import { normalizeSubject } from "@/lib/dm/fact-logic";
 import {
   ITEM_NOTE,
@@ -32,12 +31,11 @@ import {
   type EngineItemCall,
   type ItemCall,
 } from "@/lib/dm/item-claims-logic";
-import { checkItemMoves, itemRequest, needsSecondLook, secondLookAnswer, secondLookRequest, type ItemClaim } from "@/lib/dm/item-read-logic";
+import { checkItemMoves, itemQuestion, itemRequest, needsSecondLook, secondLookAnswer, secondLookQuestion, secondLookRequest, type ItemClaim } from "@/lib/dm/item-read-logic";
 import { exchangeWords, type ExchangeWords } from "@/lib/dm/story-moves";
 import { mergedCallText } from "@/lib/dm/tool-merge-logic";
 import { publishEphemeral } from "@/lib/events";
 import type { CharacterSheet } from "@/lib/schemas/sheet";
-import { SRD_SKILLS } from "@/lib/srd";
 import { purseCopper } from "@/lib/srd/currency";
 import { lineNamed } from "@/lib/srd/item-row";
 import { stripReasoningArtifacts } from "@/lib/story-prompt";
@@ -114,10 +112,6 @@ export function itemsReadable(campaign: Campaign, sheets: readonly CharacterShee
   });
 }
 
-// The system prompt the read rides: the claims reader's own, as a read that
-// asks no speaker and no bond sends it (see the head of item-read-logic.ts).
-const SKILL_IDS = SRD_SKILLS.map((skill) => skill.id);
-
 // Readings kept for a few minutes, a bounded handful: a retried or resumed
 // turn reads its kept narration again, and the same request is the same
 // answer (src/lib/dm/claims.ts keeps its own the same way).
@@ -152,17 +146,19 @@ export async function readItemMoves(
   const sheets = input.sheets.map((sheet) => getSheetById(sheet.id) ?? sheet);
   const carried = carriedRefs(sheets);
   const party = sheets.filter((sheet) => !sheet.summon).map((sheet) => ({ ref: sheet.id, name: sheet.name }));
-  const messages = [
-    { role: "system" as const, content: readerSystem(SKILL_IDS, false) },
-    {
-      role: "user" as const,
-      content: itemRequest(
-        { party, carried: [...carried].map(([ref, line]) => ({ ref, name: line.name, qty: line.qty, by: line.by })) },
-        input.words.map((entry) => `${entry.name}: ${entry.text}`).join("\n"),
-        input.text,
-      ),
-    },
-  ];
+  const refs = { party, carried: [...carried].map(([ref, line]) => ({ ref, name: line.name, qty: line.qty, by: line.by })) };
+  const said = input.words.map((entry) => `${entry.name}: ${entry.text}`).join("\n");
+  // It rides the claims reader's instructions at every backend (see the head
+  // of item-read-logic.ts).
+  const messages = messagesForReader(campaign.settings, {
+    own: [
+      { role: "system", content: STANDING_READER_SYSTEM },
+      { role: "user", content: itemRequest(refs, said, input.text) },
+    ],
+    heading: "Narration",
+    passage: input.text,
+    question: itemQuestion(refs, said),
+  });
   // The model that read it is part of the request: another backend reads anew.
   const route = campaign.settings;
   const key = createHash("sha1")
@@ -242,10 +238,15 @@ export async function standingClaims(
     let answer = known && Date.now() - known.at < READING_TTL_MS ? known.stands : null;
     if (answer === null && asked < SECOND_LOOKS) {
       asked += 1;
-      const messages = [
-        { role: "system" as const, content: readerSystem(SKILL_IDS, false) },
-        { role: "user" as const, content: secondLookRequest(claim, said, input.text) },
-      ];
+      const messages = messagesForReader(campaign.settings, {
+        own: [
+          { role: "system", content: STANDING_READER_SYSTEM },
+          { role: "user", content: secondLookRequest(claim, said, input.text) },
+        ],
+        heading: "Narration",
+        passage: input.text,
+        question: secondLookQuestion(claim, said),
+      });
       const reply = await askReader(campaign.settings, messages, { task: "item_look" }, (text) => secondLookAnswer(stripReasoningArtifacts(text)) !== null);
       answer = reply === null ? null : secondLookAnswer(stripReasoningArtifacts(reply));
       if (answer === null) {

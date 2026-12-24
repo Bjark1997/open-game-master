@@ -25,6 +25,7 @@
 
 import { z } from "zod";
 import { parseReaderReply, squash } from "./claims-logic.ts";
+import { OTHER_JOB } from "./reader-call-logic.ts";
 import { replyJsonObject } from "../reply-json-logic.ts";
 import { stems } from "../language/language.ts";
 import { textKey } from "../language/text-logic.ts";
@@ -109,9 +110,15 @@ Rules:
 // exchange and the narration that answered them. What changes least comes
 // first, so a local server that keeps what it read keeps the most of it.
 export function itemRequest(refs: ItemRefs, said: string, narration: string): string {
+  return `${itemQuestion(refs, said)}Narration:\n<<<\n${narration}\n>>>`;
+}
+
+// The same without the narration, for a read that has it in the message
+// before (reader-call-logic.ts readerMessages).
+export function itemQuestion(refs: ItemRefs, said: string): string {
   const party = refs.party.map((entry) => `"${entry.ref}" for ${entry.name}`).join(", ") || "(none)";
   const carried = refs.carried.map((entry) => `"${entry.ref}" for ${entry.name}${entry.qty > 1 ? ` x${entry.qty}` : ""} (${entry.by})`).join(", ") || "(none)";
-  return `${ITEM_ASK}\n\nParty refs: ${party}\nItem refs: ${carried}\n\nPlayer's words:\n<<<\n${said.trim() || "(none)"}\n>>>\n\nNarration:\n<<<\n${narration}\n>>>`;
+  return `${ITEM_ASK}\n\nParty refs: ${party}\nItem refs: ${carried}\n\nPlayer's words:\n<<<\n${said.trim() || "(none)"}\n>>>\n\n`;
 }
 
 // Whether a request is this read, for what answers the reader in a test
@@ -294,17 +301,19 @@ export function needsSecondLook(claim: ItemClaim): boolean {
 // in a test (scripts/lib/claims-reader.mjs).
 export const ITEM_LOOK_STARTS = ["Ask: taken\n", "Ask: paid\n"] as const;
 
-const LOOK_HEAD = "This message is a different job from the one described above. The claim kinds and the rules above do not apply to it: follow only what this message says.";
-
 // The question for one claim: whether the character has the thing in their
 // keeping when the narration ends, or, for money leaving them, whether they
 // have parted with it.
 export function secondLookRequest(claim: Pick<ItemClaim, "name" | "change" | "item" | "qty">, said: string, narration: string): string {
+  return `${secondLookQuestion(claim, said)}Narration:\n<<<\n${narration}\n>>>`;
+}
+
+export function secondLookQuestion(claim: Pick<ItemClaim, "name" | "change" | "item" | "qty">, said: string): string {
   const name = claim.name;
   const thing = `${claim.qty && claim.qty > 1 ? `${claim.qty} ` : ""}${claim.item}`;
-  const passage = `Character: ${name}\n\nPlayer's words:\n<<<\n${said.trim() || "(none)"}\n>>>\n\nNarration:\n<<<\n${narration}\n>>>`;
+  const passage = `Character: ${name}\n\nPlayer's words:\n<<<\n${said.trim() || "(none)"}\n>>>\n\n`;
   if (claim.change === "gains") {
-    return `${ITEM_LOOK_STARTS[0]}${LOOK_HEAD} Below are what the players wrote, the narration that answered them, and one thing in it. Say whether ${name} has that thing in their keeping when the narration ends.
+    return `${ITEM_LOOK_STARTS[0]}${OTHER_JOB} Below are what the players wrote, the narration that answered them, and one thing in it. Say whether ${name} has that thing in their keeping when the narration ends.
 
 Answer with exactly one JSON object: {"has":"yes"|"no"}
 - "yes": ${name} took it, picked it up, pocketed it or was handed it: it is in their hand, pack or purse now, however the narration tells it, a character's spoken words included.
@@ -313,7 +322,7 @@ Answer with exactly one JSON object: {"has":"yes"|"no"}
 Thing: ${thing}
 ${passage}`;
   }
-  return `${ITEM_LOOK_STARTS[1]}${LOOK_HEAD} Below are what the players wrote, the narration that answered them, and an amount of money in it. Say whether ${name} has parted with that money when the narration ends.
+  return `${ITEM_LOOK_STARTS[1]}${OTHER_JOB} Below are what the players wrote, the narration that answered them, and an amount of money in it. Say whether ${name} has parted with that money when the narration ends.
 
 Answer with exactly one JSON object: {"paid":"yes"|"no"}
 - "yes": ${name} handed it over, counted it out or paid it, or it was taken from them: it is out of their purse now, however the narration tells it, a character's spoken words included.
