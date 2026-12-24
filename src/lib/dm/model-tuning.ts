@@ -34,10 +34,23 @@ function storyCatalogFacts(settings: Campaign["settings"]): CatalogFacts | null 
   return loose ? { outputTokens: 0, toolCall: loose.toolCall, reasoning: loose.reasoning } : null;
 }
 
+// Whether the operator named the tool set, which is then played as it is:
+// the one list in short words (model-tuning-logic.ts shortTools) is a default
+// and never takes its place.
+export function toolSetNamed(): boolean {
+  return Boolean(process.env.DM_TOOL_PROFILE?.trim() || process.env.DM_LEAN_TOOLS?.trim());
+}
+
 // What this table's turn changes for its model (src/lib/dm/model-tuning-logic.ts).
 // An agent program keeps the environment's switches as before.
-export function modelTuningFor(campaign: Campaign, fullToolTokens: number, leanToolTokens?: number, steadyToolTokens?: number): ModelTuning {
-  return storyModelTuning(campaign.settings, fullToolTokens, leanToolTokens, steadyToolTokens);
+export function modelTuningFor(
+  campaign: Campaign,
+  fullToolTokens: number,
+  leanToolTokens?: number,
+  steadyToolTokens?: number,
+  shortSteadyToolTokens?: number,
+): ModelTuning {
+  return storyModelTuning(campaign.settings, fullToolTokens, leanToolTokens, steadyToolTokens, shortSteadyToolTokens);
 }
 
 // The same answer for story settings no table holds yet: Test backend's
@@ -49,6 +62,7 @@ export function storyModelTuning(
   fullToolTokens: number,
   leanToolTokens?: number,
   steadyToolTokens?: number,
+  shortSteadyToolTokens?: number,
 ): ModelTuning {
   const env = {
     leanTools: process.env.DM_LEAN_TOOLS,
@@ -66,6 +80,7 @@ export function storyModelTuning(
       toolProfile: "compact",
       leanTools: false,
       steadyTools: false,
+      shortTools: false,
       briefRules: false,
       thinking: env.thinking !== "0",
       outputCap: null,
@@ -76,13 +91,14 @@ export function storyModelTuning(
     const lean = env.leanTools === "1";
     // Its catalogue already holds both sides of a fight (turn.ts
     // dmTurnToolCatalogue).
-    return { toolProfile: lean ? "lean" : "full", leanTools: lean, steadyTools: false, briefRules: false, thinking: env.thinking !== "0", outputCap: null, notes: [] };
+    return { toolProfile: lean ? "lean" : "full", leanTools: lean, steadyTools: false, shortTools: false, briefRules: false, thinking: env.thinking !== "0", outputCap: null, notes: [] };
   }
   return tuneForModel({
     windowTokens: storyContextTokens(settings),
     fullToolTokens,
     leanToolTokens,
     steadyToolTokens,
+    shortSteadyToolTokens,
     catalog: storyCatalogFacts(settings),
     configuredOutputTokens: configuredMaxOutputTokens(),
     parameters: storyModelParams(settings),

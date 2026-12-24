@@ -19,6 +19,8 @@
 //
 // Pure, so scripts/test-tool-profiles.mjs can drive it.
 
+import { TOOL_SHORT_TEXT } from "./tool-short-text.ts";
+
 export type ToolProfile = "full" | "lean" | "compact";
 
 export type ToolDefLike = {
@@ -480,6 +482,65 @@ export function compactTool<T extends ToolDefLike>(tool: T): T {
     },
   };
 }
+
+// The one list a local narrator is offered on both sides of a fight, small
+// enough for a 64K window (turn.ts dmTurnTools, model-tuning-logic.ts
+// steadyCompact). Every tool and every field stays, with its kind, its values
+// and what is required, COMPACT_OMITS' too: nothing on this profile can open
+// a group or ask for a tool's full text. What goes:
+//  - words: each description is its line in tool-short-text.ts, else its
+//    first sentence, as compactTool cuts it;
+//  - a line the same field already said earlier in the list (characterId on
+//    32 tools, reason on 33): the list is always read whole, from its start;
+//  - additionalProperties, which llama.cpp's grammar takes as false when it is
+//    absent, and the number bounds, which every handler checks for itself.
+// The cut depends on the list alone, so the same tools give the same bytes.
+export function steadyCompactTools<T extends ToolDefLike>(tools: readonly T[]): T[] {
+  const said = new Set<string>();
+  const words = (path: string, full: string, max: number) => (Object.hasOwn(TOOL_SHORT_TEXT, path) ? TOOL_SHORT_TEXT[path] : firstSentence(full, max));
+  const cutSchema = (schema: Record<string, unknown>, path: string, field: string): Record<string, unknown> => {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(schema)) {
+      if (SCHEMA_CHECKS.has(key)) {
+        continue;
+      }
+      if (key === "description" && typeof value === "string") {
+        const text = words(path, value, 100);
+        const line = `${field}\n${text}`;
+        if (text && !said.has(line)) {
+          said.add(line);
+          out[key] = text;
+        }
+      } else if (key === "properties" && value && typeof value === "object") {
+        out[key] = Object.fromEntries(Object.entries(value as Record<string, Record<string, unknown>>).map(([name, inner]) => [name, cutSchema(inner, `${path}.${name}`, name)]));
+      } else if (key === "items" && value && typeof value === "object" && !Array.isArray(value)) {
+        out[key] = cutSchema(value as Record<string, unknown>, path, field);
+      } else {
+        out[key] = value;
+      }
+    }
+    return out;
+  };
+  return tools.map((tool) => {
+    const { name, description, parameters } = tool.function;
+    return {
+      ...tool,
+      function: {
+        ...tool.function,
+        ...(description ? { description: words(name, description, 200) } : {}),
+        ...(parameters ? { parameters: cutSchema(parameters as Record<string, unknown>, name, "") } : {}),
+      },
+    };
+  });
+}
+
+// Characters a token of that list's JSON: 3.35 by Qwen's tokenizer, as
+// llama.cpp's template writes it. Used where the narrator's server gives no
+// count, a little under so the estimate errs high.
+export const SHORT_TOOLS_CHARS_PER_TOKEN = 3.3;
+
+// A schema's checks on a value, as steadyCompactTools leaves them off.
+const SCHEMA_CHECKS = new Set(["additionalProperties", "minimum", "maximum", "minItems", "maxItems", "minLength", "maxLength"]);
 
 type FieldSchema = { description?: string; items?: { properties?: Record<string, FieldSchema> } };
 

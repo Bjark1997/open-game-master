@@ -764,7 +764,7 @@ async function runDialogueQuestion(context: TurnContext, turn: DmTurn, question:
   const tuning = dmTurnTuning(campaign);
   const heldTools =
     !party && narratorKeepsPromptStart(campaign.settings) && tuning.toolProfile !== "compact"
-      ? dmTurnTools(campaign, false, campaign.settings.imageGenerationEnabled && campaign.settings.autoImages, tuning.leanTools, tuning.steadyTools)
+      ? dmTurnTools(campaign, false, campaign.settings.imageGenerationEnabled && campaign.settings.autoImages, tuning.leanTools, tuning.steadyTools, tuning.shortTools)
       : [];
   const reply = await requestDmMessage(campaign.settings, [...(party ? [] : turn.conversation), {
     role: "user", content: prompt,
@@ -999,14 +999,16 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // 80 to 125 seconds each on a BC-250, 2026-11-14): so only a fight
     // starting in the turn builds it anew, and not even then when
     // keepsToolsThroughFightStart covers it; one ending in the turn keeps it
-    // (keepsToolsThroughFightEnd).
+    // (keepsToolsThroughFightEnd). The one list for both sides is never
+    // built anew within a turn.
     const encounterNow = getActiveEncounter(campaignId);
     const inEncounter = Boolean(encounterNow);
     const sentBefore = sentTools;
     const keptTools: unknown[] | null =
       !compact &&
       sentBefore &&
-      (sentBefore.noFight === !inEncounter ||
+      (tuning.steadyTools ||
+        sentBefore.noFight === !inEncounter ||
         (sentBefore.noFight && encounterNow && keepsToolsThroughFightStart(encounterNow, sheets)) ||
         keepsToolsThroughFightEnd(sentBefore.noFight, inEncounter))
         ? sentBefore.tools
@@ -1015,7 +1017,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       ? { tools: keptTools, fits: true }
       : compact
         ? compactToolsThatFit(campaign, turn, inEncounter, imageEnabled, sheets)
-        : { tools: dmTurnTools(campaign, inEncounter, imageEnabled, leanTools, tuning.steadyTools), fits: true };
+        : { tools: dmTurnTools(campaign, inEncounter, imageEnabled, leanTools, tuning.steadyTools, tuning.shortTools), fits: true };
     // When the turn has already acted and not even the narrowest compact set
     // leaves the reply its room, the call narrates what those tools did with
     // none offered, as the last permitted call does, rather than halting the

@@ -3,7 +3,7 @@
 import { owedBondLines } from "@/lib/dm/pet-build";
 import type { Campaign } from "@/lib/db/campaigns";
 import type { DmTurn } from "@/lib/db/dm-turns";
-import { modelTuningFor } from "@/lib/dm/model-tuning";
+import { modelTuningFor, toolSetNamed } from "@/lib/dm/model-tuning";
 import { turnCallOptions } from "@/lib/dm/turn-fit";
 import {
   closedGroups,
@@ -24,6 +24,8 @@ import {
   type ToolGroupId,
   type ToolProfile,
   withoutPetFields,
+  SHORT_TOOLS_CHARS_PER_TOKEN,
+  steadyCompactTools,
 } from "@/lib/dm/tool-profiles";
 import { casts } from "@/lib/dm/rule-context";
 import { companionMode } from "@/lib/dm/companion-tools";
@@ -64,7 +66,8 @@ import { advanceWindowOpen } from "@/lib/dm/advance-tick";
 import { romanceAnswerOwed } from "@/lib/dm/romance-held";
 import { isStageEnabled } from "@/lib/dm/stages";
 import { knownCustomModel } from "@/lib/model-client";
-import { measureToolTokens, measuredToolTokens } from "@/lib/dm/tool-cost";
+import { lastCountedToolTokens, measureToolTokens, measuredToolTokens } from "@/lib/dm/tool-cost";
+import { narratorKeepsPromptStart } from "@/lib/dm/turn-warmup";
 import { searchLoreTool } from "@/lib/dm/lore-search";
 import { readCardTool } from "@/lib/dm/prep-card-tool";
 import { countPrepCards } from "@/lib/db/prep-cards";
@@ -132,9 +135,10 @@ export function dmTurnTools(
   imageEnabled: boolean,
   leanTools: boolean,
   steady = false,
+  shortWords = false,
 ): unknown[] {
   if (steady && !leanTools) {
-    return steadyTurnTools(campaign, imageEnabled);
+    return steadyTurnTools(campaign, imageEnabled, shortWords);
   }
   return shareSceneChoices(turnToolDefinitions(campaign, inEncounter, imageEnabled, leanTools));
 }
@@ -151,12 +155,15 @@ export function dmTurnTools(
 // called by name; pass_time and travel run in a fight by design, as the
 // fast-forward the scripted suites use. A tool both sides offer in two shapes
 // (relationship_beat, add_companion) goes in its shape out of a fight, the
-// larger one; its handler holds a fight to the smaller.
-function steadyTurnTools(campaign: Campaign, imageEnabled: boolean): unknown[] {
+// larger one; its handler holds a fight to the smaller. A local narrator on a
+// window that cannot hold the whole words (64K) is offered the same list in
+// short ones (tool-profiles.ts steadyCompactTools).
+function steadyTurnTools(campaign: Campaign, imageEnabled: boolean, shortWords = false): unknown[] {
   const outside = turnToolDefinitions(campaign, false, imageEnabled, false, true);
   const named = new Set(outside.map((tool) => tool.function.name));
   const fightOnly = turnToolDefinitions(campaign, true, imageEnabled, false, true).filter((tool) => !named.has(tool.function.name));
-  return shareSceneChoices([...outside, ...fightOnly]);
+  const tools = shareSceneChoices([...outside, ...fightOnly]);
+  return shortWords ? steadyCompactTools(tools) : tools;
 }
 
 function turnToolDefinitions(
@@ -297,6 +304,9 @@ function tableHasPets(sheets: readonly CharacterSheet[]): boolean {
 // prompt's blocks get is what the window really has left.
 export function dmTurnToolTokens(campaign: Campaign): number {
   const tuning = dmTurnTuning(campaign);
+  if (tuning.shortTools) {
+    return shortSteadyToolTokens(campaign);
+  }
   return toolSetTokens(campaign, tuning.toolProfile, countedOrEstimated(campaign), tuning.steadyTools);
 }
 
@@ -325,7 +335,13 @@ export async function measureTurnTools(campaign: Campaign): Promise<void> {
   }
   const endpoint = storyToolEndpoint(campaign);
   const tuning = dmTurnTuning(campaign);
-  await Promise.all(turnToolSets(campaign, tuning.toolProfile, tuning.steadyTools).map((tools) => measureToolTokens(endpoint, tools)));
+  const sets = turnToolSets(campaign, tuning.toolProfile, tuning.steadyTools, tuning.shortTools);
+  // And the short list where it is not yet the one offered, since its count
+  // decides whether it is (dmTurnTuning).
+  if (!tuning.shortTools && mayShortenTools(campaign)) {
+    sets.push(shortSteadyTools(campaign));
+  }
+  await Promise.all(sets.map((tools) => measureToolTokens(endpoint, tools)));
 }
 
 // What the turn changes for the table's model: the trimmed or the compact
@@ -333,23 +349,43 @@ export async function measureTurnTools(campaign: Campaign): Promise<void> {
 // model that does not reason (src/lib/dm/model-tuning-logic.ts). Judged
 // against the full and the trimmed sets, by the estimate: which profile a
 // window gets is the same on every server and from the first turn, whatever
-// a server later counts.
+// a server later counts. The one list in short words is the exception, and
+// asked about only for a local narrator that keeps the prompt it read: it is
+// the narrator's own count that says it fits, since the estimate runs a sixth
+// low on it.
 export function dmTurnTuning(campaign: Campaign): ModelTuning {
   return modelTuningFor(
     campaign,
     toolSetTokens(campaign, "full", estimatedToolCost),
     toolSetTokens(campaign, "lean", estimatedToolCost),
     toolSetTokens(campaign, "full", estimatedToolCost, true),
+    mayShortenTools(campaign) ? shortSteadyToolTokens(campaign) : undefined,
   );
+}
+
+function mayShortenTools(campaign: Campaign): boolean {
+  return !toolSetNamed() && narratorKeepsPromptStart(campaign.settings);
+}
+
+function shortSteadyTools(campaign: Campaign): unknown[] {
+  return steadyTurnTools(campaign, campaign.settings.imageGenerationEnabled && campaign.settings.autoImages, true);
+}
+
+// The narrator's own count, however long ago it was asked (the same list on
+// the same server costs the same, and an answer that lapsed between turns
+// must not swap the list), else the characters at a ratio that errs high.
+function shortSteadyToolTokens(campaign: Campaign): number {
+  const tools = shortSteadyTools(campaign);
+  return lastCountedToolTokens(storyToolEndpoint(campaign), tools) ?? Math.ceil(JSON.stringify(tools).length / SHORT_TOOLS_CHARS_PER_TOKEN);
 }
 
 // The tool lists a turn on this profile may send, of which the larger is
 // charged. An agent program's catalogue is not among them: it is handed over
 // once and never rendered by a chat template.
-function turnToolSets(campaign: Campaign, profile: ToolProfile, steady = false): unknown[][] {
+function turnToolSets(campaign: Campaign, profile: ToolProfile, steady = false, shortWords = false): unknown[][] {
   const imageEnabled = campaign.settings.imageGenerationEnabled && campaign.settings.autoImages;
   if (steady && profile === "full") {
-    return [steadyTurnTools(campaign, imageEnabled)];
+    return [steadyTurnTools(campaign, imageEnabled, shortWords)];
   }
   if (profile === "compact") {
     // The compact set the table's state offers now.
