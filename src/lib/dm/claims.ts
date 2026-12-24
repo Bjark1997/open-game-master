@@ -14,9 +14,8 @@ import { isConditionNamed } from "@/lib/srd/feature-names";
 import { playerWord, sentMeanwhile, wordsThisTurn } from "@/lib/dm/player-word";
 import type { DmTurn } from "@/lib/db/dm-turns";
 import type { CharacterSheet } from "@/lib/schemas/sheet";
-import { askReader, noteReaderOpening } from "@/lib/dm/reader-call";
+import { askReader, messagesForReader, SKILL_IDS } from "@/lib/dm/reader-call";
 import { stripReasoningArtifacts } from "@/lib/story-prompt";
-import { SRD_SKILLS } from "@/lib/srd";
 import spellManifest from "@/lib/srd/manifest/spells.json";
 import {
   collectExchanges,
@@ -41,8 +40,10 @@ import {
   englishOnlyDeclares,
   namedSpeakers,
   parseReaderReply,
+  readerAdditions,
   readerSystem,
   renderReaderInput,
+  renderReaderQuestion,
   type ClaimKind,
   type NarrationClaim,
   type PartRead,
@@ -283,8 +284,6 @@ export function guardGate(
   };
 }
 
-const SKILL_IDS = SRD_SKILLS.map((skill) => skill.id);
-
 // Everyone who may speak a line at this table, by the ref the reader copies:
 // the cast (src/lib/dm/cast.ts wholeCast), the party, the
 // fight's creatures, the NPCs the reply being read registers, whose row does
@@ -434,31 +433,34 @@ export async function readClaims(
   if (!kinds.length) {
     return [];
   }
-  const reading = [
-    {
-      role: "system" as const,
-      content: readerSystem(SKILL_IDS, kinds.includes("speaker"), kinds.length > 1, bonds?.mode ?? null, kinds.includes("settled"), kinds.includes("arrived"), kinds.includes("rested")),
-    },
-    {
-      role: "user" as const,
-      content: renderReaderInput(
-        kinds,
-        {
-          creatures: [...targets].map(([ref, display]) => ({ ref, display })),
-          party: [...party].map(([ref, name]) => ({ ref, name })),
-          speakers: [...named].map(([ref, speaker]) => ({ ref, name: speaker.name, aliases: speaker.aliases })),
-          spent,
-          people: bonds ? [...bonds.people].map(([ref, name]) => ({ ref, name })) : [],
-          location: input.location,
-          ...(input.you && party.has(input.you) ? { you: { ref: input.you, name: party.get(input.you) as string } } : {}),
-        },
-        input.text,
-        input.heading,
-        bonds?.words ?? "",
-        input.ritual,
-      ),
-    },
-  ];
+  const extras = {
+    speakers: kinds.includes("speaker"),
+    alongside: kinds.length > 1,
+    bonds: bonds?.mode ?? null,
+    attempts: kinds.includes("settled"),
+    arrivals: kinds.includes("arrived"),
+    clock: kinds.includes("rested"),
+  };
+  const refs = {
+    creatures: [...targets].map(([ref, display]) => ({ ref, display })),
+    party: [...party].map(([ref, name]) => ({ ref, name })),
+    speakers: [...named].map(([ref, speaker]) => ({ ref, name: speaker.name, aliases: speaker.aliases })),
+    spent,
+    people: bonds ? [...bonds.people].map(([ref, name]) => ({ ref, name })) : [],
+    location: input.location,
+    ...(input.you && party.has(input.you) ? { you: { ref: input.you, name: party.get(input.you) as string } } : {}),
+  };
+  const heading = input.heading ?? "Narration";
+  const words = bonds?.words ?? "";
+  const reading = messagesForReader(campaign.settings, {
+    own: [
+      { role: "system", content: readerSystem(SKILL_IDS, extras.speakers, extras.alongside, extras.bonds, extras.attempts, extras.arrivals, extras.clock) },
+      { role: "user", content: renderReaderInput(kinds, refs, input.text, heading, words, input.ritual) },
+    ],
+    heading,
+    passage: input.text,
+    question: [readerAdditions(extras), renderReaderQuestion(kinds, refs, words, input.ritual)].filter(Boolean).join("\n\n"),
+  });
   // The same passage read for the same things against the same grounding is
   // answered from the last reading (a retried or resumed turn reads its kept
   // narration again); the key is the whole request, so any change reads anew
@@ -482,7 +484,6 @@ export async function readClaims(
     .digest("hex");
   let reply = rememberedReading(key);
   if (reply === null) {
-    noteReaderOpening(campaign.id, reading[0].content);
     reply = await askReader(campaign.settings, reading, { task: "claims" }, (text) => parseReaderReply(stripReasoningArtifacts(text)) !== null);
     if (reply === null) {
       console.error(`[claims] ${input.label}: the reader call failed; the passage counts as claiming nothing`);

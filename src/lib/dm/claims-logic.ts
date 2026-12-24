@@ -381,6 +381,53 @@ export function quoteAsks(text: string, quote: string): boolean {
   );
 }
 
+type ReaderExtras = {
+  speakers: boolean;
+  alongside: boolean;
+  bonds: "romance" | "kindness" | null;
+  attempts: boolean;
+  arrivals: boolean;
+  clock: boolean;
+};
+
+function kindLinesFor({ speakers, bonds, attempts, arrivals, clock }: ReaderExtras): string[] {
+  return CLAIM_KINDS.filter(
+    (kind) =>
+      (speakers || kind !== "speaker") &&
+      (bonds !== null || kind !== "bond") &&
+      (attempts || kind !== "settled") &&
+      (arrivals || kind !== "arrived") &&
+      (clock || (kind !== "rested" && kind !== "elapsed")),
+  ).map((kind) => `- ${kind === "bond" ? bondKindLine(bonds === "romance") : KIND_LINES[kind]}`);
+}
+
+// The rules, one entry each, so a read's own can be told apart from the ones
+// every read has (readerAdditions).
+function rulesFor({ speakers, alongside, bonds, attempts }: ReaderExtras): string[] {
+  return [
+    bonds
+      ? `- A passage headed "Player's words" holds what each player wrote this turn, after their character's name: it is read only for turn_over and bond, and there what the player says or does toward someone is a move their character makes now. Every other kind comes from the narration alone.`
+      : `- A passage headed "Player's words" is asked only for turn_over: there the player's own word that their turn ends is the claim.`,
+    `- In the narration, "you" is a party character: the one whose player wrote, or the only one when the party has one ("the guard's blade bites into you" is a hit on them). When the passage does not make clear which, leave a claim on "you" out.`,
+    `- A claim only for what the narrator states as a fact happening now. Never for:
+  - anything inside quoted dialogue, numbers included${bonds ? " (a bond excepted: a move or an answer made in words counts)" : ""};
+  - what a character reports, boasts, swears or claims ("the innkeeper insists the boar was slain" is no death);
+  - comparisons, metaphors and similes; hedged, possible, nearly-happening, hypothetical or negated statements ("the wyvern barely clings to life" is no death; "your blade would miss from here" and "it cannot reach him" are no miss);
+  - attempts ("swings at", "strikes toward")${attempts ? ', except a settled claim: a party character\'s try whose ending the narration tells ("you slip past them unseen")' : ""};
+  - events in the past ("yesterday's fireball");
+  - a roll already made: a check or a save the narration gives a result or a number for ("her Insight check comes up 5", "ergibt nur 5") is no roll_ask;
+  - a spell cast by anyone outside the party.`,
+    `- target, caster${bonds ? ", by, to" : ""}${speakers ? ", character and ref are" : " and character are"} a ref copied exactly as the message lists it in quotes ("goblin", never "Goblin 1" or "goblin (Goblin 1)"). If the narration doesn't say which listed creature it means, leave the claim out.`,
+    `- quote: copy the words from the narration exactly, a short span that contains the claim.`,
+    `- A roll ask that names nobody: "all" when it addresses everyone; the only character when the party has one; otherwise leave it out.`,
+    ...(speakers && alongside
+      ? [
+          `- speaker is the one kind that reads quoted dialogue${bonds ? " besides bond (a line that is a move or an answer gets both)" : ""}: give a speaker claim for every quoted line the words around it tie to a listed person, however many lines the passage has. Someone the narration describes who has no speaker ref (a sentry, a passer-by, "the cook") speaks their own lines: leave those out, even when a listed person is close by, unless the narration names them (then name, not ref).`,
+        ]
+      : []),
+  ];
+}
+
 // The reader's instructions. Every claim kind about the game is listed so the
 // system prompt is the same on every call; the request says which kinds to
 // use. Who speaks a line is listed only on a read that asks it: offered on
@@ -409,46 +456,38 @@ export function readerSystem(
   arrivals = false,
   clock = false,
 ): string {
-  const kinds = CLAIM_KINDS.filter(
-    (kind) =>
-      (speakers || kind !== "speaker") &&
-      (bonds !== null || kind !== "bond") &&
-      (attempts || kind !== "settled") &&
-      (arrivals || kind !== "arrived") &&
-      (clock || (kind !== "rested" && kind !== "elapsed")),
-  );
-  const line = (kind: ClaimKind) => (kind === "bond" ? bondKindLine(bonds === "romance") : KIND_LINES[kind]);
+  const extras = { speakers, alongside, bonds, attempts, arrivals, clock };
   return `You read one passage of a tabletop RPG game master's narration and list what it states as happening now, as claims. You do not judge whether a claim is true: the game engine does that. The narration may be in any language; spell names in claims are the English SRD names (the narration may use its own language's name).
 
 Answer with exactly one JSON object and nothing else: {"claims":[ ... ]}. Use only the claim kinds the message lists under "Ask"; with nothing to report, answer {"claims":[]}.
 
 Claim kinds:
-${kinds.map((kind) => `- ${line(kind)}`).join("\n")}
+${kindLinesFor(extras).join("\n")}
 SKILL is one of: ${skillIds.join(", ")}.
 
 Rules:
-${
-    bonds
-      ? `- A passage headed "Player's words" holds what each player wrote this turn, after their character's name: it is read only for turn_over and bond, and there what the player says or does toward someone is a move their character makes now. Every other kind comes from the narration alone.`
-      : `- A passage headed "Player's words" is asked only for turn_over: there the player's own word that their turn ends is the claim.`
-  }
-- In the narration, "you" is a party character: the one whose player wrote, or the only one when the party has one ("the guard's blade bites into you" is a hit on them). When the passage does not make clear which, leave a claim on "you" out.
-- A claim only for what the narrator states as a fact happening now. Never for:
-  - anything inside quoted dialogue, numbers included${bonds ? " (a bond excepted: a move or an answer made in words counts)" : ""};
-  - what a character reports, boasts, swears or claims ("the innkeeper insists the boar was slain" is no death);
-  - comparisons, metaphors and similes; hedged, possible, nearly-happening, hypothetical or negated statements ("the wyvern barely clings to life" is no death; "your blade would miss from here" and "it cannot reach him" are no miss);
-  - attempts ("swings at", "strikes toward")${attempts ? ', except a settled claim: a party character\'s try whose ending the narration tells ("you slip past them unseen")' : ""};
-  - events in the past ("yesterday's fireball");
-  - a roll already made: a check or a save the narration gives a result or a number for ("her Insight check comes up 5", "ergibt nur 5") is no roll_ask;
-  - a spell cast by anyone outside the party.
-- target, caster${bonds ? ", by, to" : ""}${speakers ? ", character and ref are" : " and character are"} a ref copied exactly as the message lists it in quotes ("goblin", never "Goblin 1" or "goblin (Goblin 1)"). If the narration doesn't say which listed creature it means, leave the claim out.
-- quote: copy the words from the narration exactly, a short span that contains the claim.
-- A roll ask that names nobody: "all" when it addresses everyone; the only character when the party has one; otherwise leave it out.${
-    speakers && alongside
-      ? `
-- speaker is the one kind that reads quoted dialogue${bonds ? " besides bond (a line that is a move or an answer gets both)" : ""}: give a speaker claim for every quoted line the words around it tie to a listed person, however many lines the passage has. Someone the narration describes who has no speaker ref (a sentry, a passer-by, "the cook") speaks their own lines: leave those out, even when a listed person is close by, unless the narration names them (then name, not ref).`
-      : ""
-  }`;
+${rulesFor(extras).join("\n")}`;
+}
+
+const NO_EXTRAS: ReaderExtras = { speakers: false, alongside: false, bonds: null, attempts: false, arrivals: false, clock: false };
+
+// What a read's own instructions hold that readerSystem(skillIds, false) does
+// not: its extra claim kinds and the rules they change, word for word as
+// readerSystem writes them, or "" when it has none. Written into the
+// instructions, a quoted line or a rest to look for changed them near their
+// middle, and a local server read all of them again; told in the message, the
+// instructions are the same on every read (reader-call-logic.ts readerMessages).
+export function readerAdditions(extras: ReaderExtras): string {
+  const everyKind = new Set(kindLinesFor(NO_EXTRAS));
+  const everyRule = new Set(rulesFor(NO_EXTRAS));
+  const kinds = kindLinesFor(extras).filter((line) => !everyKind.has(line));
+  const rules = rulesFor(extras).filter((rule) => !everyRule.has(rule));
+  return [
+    kinds.length ? `Claim kinds besides those above, for this message:\n${kinds.join("\n")}` : "",
+    rules.length ? `Rules for this message, each in place of the one above that begins like it:\n${rules.join("\n")}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 export type ReaderRefs = {
@@ -483,6 +522,12 @@ export function renderReaderInput(
   words = "",
   ritual?: RitualReadingHint,
 ): string {
+  return `${renderReaderQuestion(kinds, refs, words, ritual)}${heading}:\n<<<\n${text}\n>>>`;
+}
+
+// The same message without its passage, which a shared read has before it
+// (reader-call-logic.ts): what is asked, the refs and the players' words.
+export function renderReaderQuestion(kinds: readonly ClaimKind[], refs: ReaderRefs, words = "", ritual?: RitualReadingHint): string {
   const creatures = refs.creatures.map((entry) => `"${entry.ref}" for ${entry.display}`).join(", ") || "(none)";
   const party = refs.party.map((entry) => `"${entry.ref}" for ${entry.name}`).join(", ") || "(none)";
   const speakers = kinds.includes("speaker")
@@ -500,7 +545,7 @@ export function renderReaderInput(
     : "";
   const location = kinds.includes("arrived") && refs.location ? `\nMap location: ${JSON.stringify(refs.location)}` : "";
   const you = refs.you ? `\n"You" in the narration: "${refs.you.ref}" for ${refs.you.name}, whose player wrote this turn.` : "";
-  return `Ask: ${kinds.join(", ")}\nCreature refs: ${creatures}\nParty refs: ${party}${spent}${speakers}${people}${location}${ritualHint}${you}\n\n${said}${heading}:\n<<<\n${text}\n>>>`;
+  return `Ask: ${kinds.join(", ")}\nCreature refs: ${creatures}\nParty refs: ${party}${spent}${speakers}${people}${location}${ritualHint}${you}\n\n${said}`;
 }
 
 // The reply, read once at the boundary: a claim that is not shaped as its

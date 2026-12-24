@@ -21,6 +21,7 @@ import os from "node:os";
 import path from "node:path";
 import { register } from "node:module";
 import { removeTempDir } from "./lib/remove-temp-dir.mjs";
+import { readerJob } from "./lib/claims-reader.mjs";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "odm-table-terms-"));
 process.env.SQLITE_DB_PATH = path.join(dir, "test.sqlite");
@@ -130,7 +131,7 @@ const server = http.createServer((req, res) => {
       return;
     }
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    const system = String(body.messages?.[0]?.content ?? "");
+    const system = readerJob(body);
     const user = String(body.messages?.[1]?.content ?? "");
     const kinds = [
       ["closing a chapter", "chapter"],

@@ -20,6 +20,7 @@
 // - silent: an empty reply every time.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { isItemRead, readerJob } from "./lib/claims-reader.mjs";
 import { openWorld } from "./lib/enforce-world.mjs";
 
 process.env.OPENAI_COMPAT_CONTEXT = "65536";
@@ -31,9 +32,8 @@ const STATE = "You compare a game master's narration with the server's record";
 const WORDS = "You read what a tabletop RPG player wrote for their own character";
 
 function kindOf(body) {
-  const first = String(body.messages?.[0]?.content ?? "");
-  const second = String(body.messages?.[1]?.content ?? "");
-  if (first.startsWith(READER)) return second.startsWith("Ask: item\n") ? "items" : "claims";
+  const first = readerJob(body);
+  if (first.startsWith(READER)) return isItemRead(body) ? "items" : "claims";
   if (first.startsWith(PARTING)) return "parting";
   if (first.startsWith(STATE)) return "npc_state";
   if (first.startsWith(WORDS)) return "player_word";

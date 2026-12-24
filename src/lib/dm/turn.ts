@@ -1267,6 +1267,16 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       !passedTime(turn.conversation, structuredCalls) &&
       turnClockMinutes(campaignId, turn.id) < 60 &&
       !sheets.some((sheet) => justRested(campaignId, sheet.id));
+    // The players' words, where the reply may be held to an attack they
+    // declared (declaredAttackWords below, which finds this reading kept):
+    // read ahead of the reply's own reads, so those run back to back and a
+    // local server reads the reply once for all of them
+    // (reader-call-logic.ts readerMessages).
+    const attackAsked = () =>
+      !finalCall && turn.callIndex < MAX_MODEL_CALLS - 1 && !startNudged && !inEncounter && !structuredCalls.length && !turn.conversation.some((entry) => entry.role === "tool") && rewriteFits(turn.createdAt);
+    if (replyRead && attackAsked()) {
+      await declaredAttackWords(campaign).catch(() => null);
+    }
     const read = replyRead
       ? await readReply(campaign, sheets, turn, salvage.text, {
           inEncounter,

@@ -6,6 +6,7 @@ import { textKey } from "@/lib/language/text-logic";
 import type { TableLanguage } from "@/lib/schemas/game-settings-options";
 import { replyJsonObject } from "@/lib/reply-json-logic";
 import { stripReasoningArtifacts } from "@/lib/story-prompt";
+import { OTHER_JOB, type ReaderAsk } from "@/lib/dm/reader-call-logic";
 import type { CastCreature } from "@/lib/dm/slotless-cast-logic";
 
 // `on`: who the words aim the spell at, by name: "self" for the caster, null
@@ -18,15 +19,19 @@ const SYSTEM = `${CAST_ASKED_PROMPT_START}. The words may be in any language. An
 casts: true only when the words name that spell, in any language or spelling, and have the character cast it now. False for another spell, for a question about the spell, for a plan or a condition not yet met ("if he falls, I cast it"), and for words that turn it down ("I won't cast it").
 on: the one creature the words aim it at. Copy a listed name when it is one of the listed creatures; otherwise the player's own word for them, kept in the player's language and never translated ("dog" from "the dog", "perro" from "al perro"); "self" for the character themselves; null when the words name nobody, name several, or only say a pronoun ("him", "her", "it"): never answer with a pronoun.`;
 
-export function castAskedMessages(input: { caster: string; spell: string; names: readonly string[]; others: readonly string[]; said: string }): Array<{ role: "system" | "user"; content: string }> {
+export function castAskedAsk(input: { caster: string; spell: string; names: readonly string[]; others: readonly string[]; said: string }): ReaderAsk {
   const also = input.names.filter((name) => textKey(name) !== textKey(input.spell));
-  return [
-    { role: "system", content: SYSTEM },
-    {
-      role: "user",
-      content: `Character: ${input.caster}\nSpell: ${input.spell}${also.length ? ` (also: ${also.join(", ")})` : ""}\nListed creatures: ${input.others.join(", ") || "(none)"}\n\nPlayer wrote:\n<<<\n${input.said.slice(0, 2000)}\n>>>`,
-    },
-  ];
+  const cast = `Character: ${input.caster}\nSpell: ${input.spell}${also.length ? ` (also: ${also.join(", ")})` : ""}\nListed creatures: ${input.others.join(", ") || "(none)"}`;
+  const said = input.said.slice(0, 2000);
+  return {
+    own: [
+      { role: "system", content: SYSTEM },
+      { role: "user", content: `${cast}\n\nPlayer wrote:\n<<<\n${said}\n>>>` },
+    ],
+    heading: "Player's words",
+    passage: said,
+    question: `${OTHER_JOB}\n\n${SYSTEM}\n\n${cast}`,
+  };
 }
 
 const answerSchema = z.object({ casts: z.boolean(), on: z.string().trim().max(80).nullable().optional() });

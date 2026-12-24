@@ -150,7 +150,7 @@ await test("A flirt the player declared and the GM left unrecorded is recorded b
   assert.match(asked, /^Ask: .*\bbond\b/m, "the reply's read asks for bonds");
   assert.match(asked, new RegExp(`^People refs: "${ref("Lyra")}" for Lyra$`, "m"));
   assert.match(asked, /Player's words:\n<<<\nBram: I grin at Lyra\./);
-  assert.match(model.readerRequests[0].messages[0].content, /"kind":"bond"/);
+  assert.match(asked, /"kind":"bond"/);
   assert.equal(storyCalls().length, 1, "one relationship_beat, beside the turn's own calls");
   assert.ok(bond("Lyra").approval > before, "the flirt landed on the meter");
   assert.match(note("Lyra")?.fact ?? "", /^No tool recorded it, so the server did, from the story \(persuasion 1\d against DC \d+: \w+\): Bram flirted with Lyra\./);

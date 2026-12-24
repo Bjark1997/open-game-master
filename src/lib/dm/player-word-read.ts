@@ -7,7 +7,8 @@
 
 import { createHash } from "node:crypto";
 import type { Campaign } from "@/lib/db/campaigns";
-import { askReader } from "@/lib/dm/reader-call";
+import { askReader, messagesForReader } from "@/lib/dm/reader-call";
+import { OTHER_JOB } from "@/lib/dm/reader-call-logic";
 import { stripReasoningArtifacts } from "@/lib/story-prompt";
 import type { WordReading } from "@/lib/dm/player-word-logic";
 
@@ -67,10 +68,15 @@ export async function readWords(campaign: Campaign, text: string): Promise<WordR
   }
   const reply = await askReader(
     campaign.settings,
-    [
-      { role: "system", content: SYSTEM },
-      { role: "user", content: `Player's words:\n${text.slice(0, 2000)}` },
-    ],
+    messagesForReader(campaign.settings, {
+      own: [
+        { role: "system", content: SYSTEM },
+        { role: "user", content: `Player's words:\n${text.slice(0, 2000)}` },
+      ],
+      heading: "Player's words",
+      passage: text.slice(0, 2000),
+      question: `${OTHER_JOB}\n\n${SYSTEM}`,
+    }),
     { task: "player_word" },
     (answer) => parseWordReading(answer) !== null,
   );

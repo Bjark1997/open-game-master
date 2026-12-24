@@ -37,7 +37,7 @@ model.pointAt(world);
 // The correction, among what the call was sent: a German table's language
 // line rides after it.
 const correction = (index) => model.requests[index]?.messages.map((message) => String(message.content ?? "")).findLast((content) => content.startsWith("[System]")) ?? "";
-const asked = () => model.readerRequests.map((request) => String(request.messages?.at(-1)?.content ?? "")).filter((content) => content.startsWith("Ask:"));
+const asked = () => model.readerRequests.map((request) => String(request.messages?.at(-1)?.content ?? "")).filter((content) => /^Ask:/m.test(content)).map((content) => content.slice(content.search(/^Ask:/m)));
 const askedArrival = () => asked().filter((content) => /^Ask: [^\n]*\barrived\b/.test(content));
 const atSignpost = async () => {
   if (getCurrentLocation(world.campaignId)?.name !== SIGNPOST) {

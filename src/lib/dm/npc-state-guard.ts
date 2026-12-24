@@ -8,13 +8,13 @@
 import type { Campaign } from "@/lib/db/campaigns";
 import type { DmTurn } from "@/lib/db/dm-turns";
 import { listNpcs } from "@/lib/db/npcs";
-import { askReader } from "@/lib/dm/reader-call";
+import { askReader, messagesForReader } from "@/lib/dm/reader-call";
 import { partyFollowers, npcStateWords } from "@/lib/dm/npc-state-logic";
 import {
   parseStateReading,
   peopleNamed,
+  stateAsk,
   stateGuardDue,
-  stateReading,
   type GuardPerson,
   type StateReading,
 } from "@/lib/dm/npc-state-guard-logic";
@@ -70,7 +70,7 @@ export async function readStateGuard(
   const asked = [...named, ...(partyMoved ? along.map((npc) => people.find((person) => person.name === npc.name)).filter((person): person is GuardPerson => Boolean(person)) : [])];
   const unique = asked.filter((person, index) => asked.findIndex((other) => other.name === person.name) === index);
   const stateCalls = calls.filter((call) => call.name === "npc_state").map((call) => JSON.stringify(call.args));
-  const reply = await read(stateReading({ narration, people: unique, calls: stateCalls, heroes }));
+  const reply = await read(messagesForReader(campaign.settings, stateAsk({ narration, people: unique, calls: stateCalls, heroes })));
   if (reply === null) {
     console.warn(`[npc-state-guard] turn ${turn.id}: the reader call failed; nothing was checked`);
     return null;

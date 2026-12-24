@@ -13,9 +13,9 @@ import { createHash } from "node:crypto";
 import { spellFactsFor } from "@/lib/content";
 import { contentName } from "@/lib/content/names";
 import type { Campaign } from "@/lib/db/campaigns";
-import { castAskedMessages, parseCastAsked, type CastAsked } from "@/lib/dm/cast-asked-logic";
+import { castAskedAsk, parseCastAsked, type CastAsked } from "@/lib/dm/cast-asked-logic";
 import { onlyAsksOrListens } from "@/lib/dm/player-word-logic";
-import { askReader } from "@/lib/dm/reader-call";
+import { askReader, messagesForReader } from "@/lib/dm/reader-call";
 import { castCarded, castDeclared, type PlayerLine } from "@/lib/dm/slotless-cast-logic";
 import { spellAuthorsFor } from "@/lib/dm/spell-authors";
 import { localeOfTableLanguage } from "@/lib/i18n/locale";
@@ -43,7 +43,7 @@ export async function readCastAsked(campaign: Campaign, cast: { caster: string; 
   if (!said.length) {
     return null;
   }
-  const messages = castAskedMessages({ ...cast, names: spellNamesAt(campaign, cast.spell), others, said: said.join("\n") });
+  const messages = messagesForReader(campaign.settings, castAskedAsk({ ...cast, names: spellNamesAt(campaign, cast.spell), others, said: said.join("\n") }));
   const { utilityProvider, utilityModel, textProvider, customModel, localTextModel } = campaign.settings;
   const key = createHash("sha1").update(JSON.stringify([campaign.id, utilityProvider, utilityModel, textProvider, customModel, localTextModel, messages])).digest("hex");
   const kept = readings.get(key);

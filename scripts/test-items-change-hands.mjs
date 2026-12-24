@@ -488,16 +488,18 @@ await test("A thing only held out, which the second look says nobody took, sends
   assert.equal(world.sheet(jason.id).gold, 12, "and no price was paid");
   assert.equal(notes().length, 0, "nothing is left for the GM to settle");
   // Each was asked about once, alone, and the end of the turn asked nothing again.
-  const looks = model.lookRequests.map((body) => String(body.messages[1].content));
+  const looks = model.lookRequests.map((body) => String(body.messages.at(-1).content));
   assert.equal(looks.length, 2);
   assert.match(looks[0], /^Ask: taken\n[\s\S]*Thing: brass lantern\nCharacter: Jason\n\nPlayer's words:\n<<<\nJason: What does he want for the lantern\?\n>>>/);
   assert.match(looks[1], /^Ask: paid\n[\s\S]*Money: 2 sp\nCharacter: Jason/);
   // Both ride the claims reader's own system prompt, as the read of this very
   // passage sent it: a server that keeps a prompt by its opening words has
-  // read it already. The shortest one is not it at every table (2026-12-22).
+  // read it already. The kinds that passage added are in its message, so they
+  // are the same ones at every table and on every turn.
   const opening = (body) => String(body.messages[0].content);
   const claimsRead = opening(model.readerRequests.at(-1));
-  assert.ok(claimsRead.length > readerSystem((await import("../src/lib/srd/index.ts")).SRD_SKILLS.map((skill) => skill.id), false).length, "this passage's claims read is one of the longer ones");
+  assert.equal(claimsRead, readerSystem((await import("../src/lib/srd/index.ts")).SRD_SKILLS.map((skill) => skill.id), false));
+  assert.match(String(model.readerRequests.at(-1).messages.at(-1).content), /^Claim kinds besides those above/, "this passage's claims read asks kinds of its own");
   assert.equal(opening(model.itemRequests[0]), claimsRead);
   assert.equal(opening(model.lookRequests[0]), claimsRead);
   // The same passage with a look that says he took it: sent back, as ever.

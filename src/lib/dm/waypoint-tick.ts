@@ -5,6 +5,8 @@ import { latestSeq } from "@/lib/db/campaigns";
 import { publishEphemeral } from "@/lib/events";
 import { narratorIsAi } from "@/lib/dm/viewer";
 import { requestDmMessage } from "@/lib/dm/model";
+import { messagesForStoryReader } from "@/lib/dm/reader-call";
+import { OTHER_JOB } from "@/lib/dm/reader-call-logic";
 import { arcTextTimeoutMs } from "@/lib/model-client";
 import { stripReasoningArtifacts } from "@/lib/story-prompt";
 import type { ArcBeat, StoryArc } from "@/lib/dm/arc-logic";
@@ -187,17 +189,18 @@ export async function judgeWaypoints(campaignId: string, sinceSeq: number): Prom
     if (!recent) {
       return [];
     }
+    const steps = `Beat: ${active.beat.text}\n\nSteps:\n${open.map((entry, at) => `${at + 1}. ${entry.waypoint.text}`).join("\n")}`;
     const { message, error } = await requestDmMessage(
       campaign.settings,
-      [
-        { role: "system", content: WAYPOINT_JUDGE_SYSTEM },
-        {
-          role: "user",
-          content: `Beat: ${active.beat.text}\n\nSteps:\n${open
-            .map((entry, at) => `${at + 1}. ${entry.waypoint.text}`)
-            .join("\n")}\n\nRecent play:\n${recent}`,
-        },
-      ],
+      messagesForStoryReader(campaign.settings, {
+        own: [
+          { role: "system", content: WAYPOINT_JUDGE_SYSTEM },
+          { role: "user", content: `${steps}\n\nRecent play:\n${recent}` },
+        ],
+        heading: "Recent play",
+        passage: recent,
+        question: `${OTHER_JOB}\n\n${WAYPOINT_JUDGE_SYSTEM}\n\n${steps}`,
+      }),
       { meta: { task: "waypoint_judge" }, timeoutMs: arcTextTimeoutMs() },
     );
     if (error) {

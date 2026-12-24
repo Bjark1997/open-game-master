@@ -90,7 +90,9 @@ await test("the players' own words part the party: the storyteller is told, and 
   const dm = await model.turn(world, "Mira and Tovin stay with Bram. I go on alone to the old mill.", kael.id, kael.userId);
   assert.equal(dm.content, "Kael slips through the mill's broken door.");
   assert.equal(model.partingRequests.length, 1, "one read, as the turn opened");
-  assert.match(model.partingRequests[0].messages[1].content, /^The party: Kael, Mira, Bram, Tovin\nThey are at: The Docks\nThe players' words:\n\[Bram\] I wait on the quay/);
+  const [, passage, asked] = model.partingRequests[0].messages;
+  assert.match(passage.content, /^The players' words:\n<<<\n\[Bram\] I wait on the quay/);
+  assert.match(asked.content, /\n\nThe party: Kael, Mira, Bram, Tovin\nThey are at: The Docks\n/);
   assert.match(prompt(model.requests[0]), /By the players' own words the party parts ways this turn: Mira, Bram and Tovin do not go with Kael\. When that one goes anywhere, your first call is move_party with the place and characterIds \["/);
   // Its move named nobody, and was read as Kael's.
   const told = model.results(model.requests[1]).at(-1).result.note;

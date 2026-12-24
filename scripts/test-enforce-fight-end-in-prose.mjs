@@ -42,7 +42,7 @@ const orders = () => model.requests.map((request) => String(request.messages.at(
 const endOrders = () => orders().filter((text) => /never called end_encounter/.test(text));
 const askedOf = (words) =>
   model.readerRequests
-    .map((request) => String(request.messages.at(-1)?.content ?? ""))
+    .map((request) => request.messages.map((message) => String(message.content ?? "")).join("\n\n"))
     .filter((content) => content.includes(words))
     .map((content) => /^Ask: (.*)$/m.exec(content)?.[1] ?? "");
 

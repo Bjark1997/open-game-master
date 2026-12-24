@@ -4,7 +4,8 @@ import { publishPersisted } from "@/lib/events";
 import { imageProducerReady } from "@/lib/image-generate";
 import { cueIds } from "@/lib/ambience/catalog";
 import { fulfillAutoImage } from "@/lib/dm/images";
-import { askReader } from "@/lib/dm/reader-call";
+import { askReader, messagesForReader } from "@/lib/dm/reader-call";
+import { OTHER_JOB, type ReaderAsk } from "@/lib/dm/reader-call-logic";
 import { isStartleSting, scareForRequest } from "@/lib/dm/scare";
 import { stripReasoningArtifacts } from "@/lib/story-prompt";
 import type { ImageRequest } from "@/lib/types";
@@ -100,20 +101,29 @@ export function fightBegan(calls: readonly TurnCall[]): string {
 // The read's two messages: what to answer, and the passage with its picture
 // and the fight it began.
 export function scareReadMessages(narration: string, picture: string | undefined, sounds: readonly string[], began = "") {
+  return scareAsk(narration, picture, sounds, began).own;
+}
+
+function scareAsk(narration: string, picture: string | undefined, sounds: readonly string[], began: string): ReaderAsk {
   // Roll cards and other markup are the transcript's, not the story's.
   const told = narration.replace(/\[[a-z]+:[^\]]*\]/gi, "").trim().slice(0, 3000);
-  const parts = [`Passage:\n${told}`];
+  const parts: string[] = [];
   if (picture) parts.push(`Picture the narrator asked for with it:\n${picture.slice(0, 800)}`);
   if (began) parts.push(`What happened in the game this turn:\n${began}`);
-  return [
-    { role: "system" as const, content: systemPrompt(sounds) },
-    { role: "user" as const, content: parts.join("\n\n") },
-  ];
+  return {
+    own: [
+      { role: "system", content: systemPrompt(sounds) },
+      { role: "user", content: [`Passage:\n${told}`, ...parts].join("\n\n") },
+    ],
+    heading: "Narration",
+    passage: told,
+    question: [OTHER_JOB, systemPrompt(sounds), ...parts].join("\n\n"),
+  };
 }
 
 async function readScare(campaign: Campaign, narration: string, picture: string | undefined, began: string): Promise<ScareReading | null> {
   const sounds = startleSounds();
-  const reply = await askReader(campaign.settings, scareReadMessages(narration, picture, sounds, began), { task: "pop_scare" }, (answer) => parseScareReading(answer, sounds) !== null);
+  const reply = await askReader(campaign.settings, messagesForReader(campaign.settings, scareAsk(narration, picture, sounds, began)), { task: "pop_scare" }, (answer) => parseScareReading(answer, sounds) !== null);
   return reply === null ? null : parseScareReading(reply, sounds);
 }
 

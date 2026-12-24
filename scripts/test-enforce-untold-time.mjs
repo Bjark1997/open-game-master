@@ -30,7 +30,7 @@ model.pointAt(world);
 const CAMP = "We make camp by the brook and sleep until dawn.";
 const SEARCH = "I keep searching the archive until I find the ledger.";
 const correction = (index) => model.requests[index]?.messages.map((message) => String(message.content ?? "")).findLast((content) => content.startsWith("[System]")) ?? "";
-const asked = () => model.readerRequests.map((request) => String(request.messages?.at(-1)?.content ?? "")).filter((content) => content.startsWith("Ask:"));
+const asked = () => model.readerRequests.map((request) => String(request.messages?.at(-1)?.content ?? "")).filter((content) => /^Ask:/m.test(content)).map((content) => content.slice(content.search(/^Ask:/m)));
 const askedClock = () => asked().filter((content) => /^Ask: [^\n]*\brested\b/.test(content));
 const now = () => getClock(world.campaignId).instant;
 // A minute on, outside any turn: the last rest is behind the party.
