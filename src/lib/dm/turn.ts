@@ -108,6 +108,8 @@ import { backstopTurn } from "@/lib/dm/backstop-calls";
 import { resumeBackstop } from "@/lib/dm/backstop-resume";
 import { aiPlaysSheet } from "@/lib/dm/companion-command";
 import { personRunsTable } from "@/lib/dm/enemies-due";
+import { beatClosedUnasked } from "@/lib/dm/ai-gate";
+import { prepareWordFor, snapshotAsksOnly, wordsSnapshot } from "@/lib/dm/player-word";
 import {
   narratorKeepsPromptStart,
   noteTurnHead,
@@ -810,6 +812,9 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
   const campaignId = campaign.id;
   // Where the story stood when this run began, for the stall clock.
   const markBefore = storyMarkFor(campaignId);
+  // The players' words this run answers, before the GM's own lines bury them:
+  // the chapter check reads them to see whether the turn did anything.
+  const wordsBefore = wordsSnapshot(campaignId, turn);
   let failed = "";
   let spotlightSet = false;
 
@@ -1600,6 +1605,14 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     const beatResults = new Map<string, Record<string, unknown>>();
     for (const beatCall of beatCalls) {
       if (heldAfterRoll.has(beatCall)) {
+        continue;
+      }
+      // Words that only asked or looked close no beat (ai-gate.ts beatClosedUnasked).
+      await prepareWordFor(campaign, turn, beatCall.rawArguments, "complete_beat");
+      const beatAsked = beatClosedUnasked(campaign, turn, argsObject(beatCall.rawArguments));
+      if (beatAsked) {
+        refused.add(beatCall);
+        beatResults.set(beatCall.id ?? "complete_beat", beatAsked);
         continue;
       }
       const outcome = handleCompleteBeat(campaignId, beatCall.rawArguments, beatCompleted);
@@ -2665,7 +2678,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
   if (!failed) {
     giveCardsBack(campaignId, unresolved, callsMade);
     setJobStage("closing_chapter");
-    await maybeCloseChapter(campaignId, { beatCompleted, beatGated, beatClaimed });
+    await maybeCloseChapter(campaignId, { beatCompleted, beatGated, beatClaimed, askedOnly: () => snapshotAsksOnly(campaign, wordsBefore) });
     if (isStageEnabled(context.campaign.gameSettings.stages, "compaction")) {
       compactHistoryInBackground(campaignId, undefined, Date.now(), { evicted: compactionEvicted(turn.contextTrace) });
     }

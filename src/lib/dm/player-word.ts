@@ -29,7 +29,7 @@ import type { CharacterSheet } from "@/lib/schemas/sheet";
 import type { ToolError } from "@/lib/dm/tool-errors";
 import type { Campaign } from "@/lib/db/campaigns";
 import { listEnemies } from "@/lib/db/encounters";
-import { movedUnstatedRefusal, statesNoGoing, lookedOnlyRefusal, lookedLootRefusal, onlyLooks, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, unaskedRefusal, type PlayerWord } from "@/lib/dm/player-word-logic";
+import { movedUnstatedRefusal, statesNoGoing, lookedOnlyRefusal, lookedLootRefusal, onlyLooks, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, unaskedRefusal, type PlayerWord, askedCloseRefusal } from "@/lib/dm/player-word-logic";
 import { keptWordReading, readWords } from "@/lib/dm/player-word-read";
 import { LEAD_NOTE_PREFIX } from "@/lib/campaign-types";
 import { englishEndsTurn } from "@/lib/dm/claims-logic";
@@ -228,6 +228,29 @@ export function lookedOnly(campaignId: string, actor: Pick<DmTurn, "actor"> | nu
   return { error: lookedOnlyRefusal(full.name), retry: true };
 }
 
+// A chapter close or an XP award answers a deed, never a question or a look:
+// refused while every line any player wrote since the GM last spoke only asks
+// or looks (and one was written). The same reading as lookedOnly, for the whole
+// table instead of one character; at another table's language the utility
+// model's kept reading (prepareWordFor) says whether it only looks. Out of a
+// fight only, never the lead's direction or a person at the console. Whether a
+// recorded reason backs a beat is the caller's to say (ai-gate.ts beatClosedUnasked).
+export function closeUnasked(campaignId: string, actor: Pick<DmTurn, "actor"> | null): ToolError | null {
+  if (actor?.actor !== "ai") {
+    return null;
+  }
+  const campaign = getCampaignById(campaignId);
+  const encounter = getActiveEncounter(campaignId);
+  if (!campaign || leadDirected(campaignId) || (encounter && encounter.kind !== "scene")) {
+    return null;
+  }
+  const lines = wordsSinceDm(campaignId);
+  const english = (campaign.gameSettings.tableLanguage ?? "english") === "english";
+  const said = lines.map((line) => ({ content: line.content, card: line.intent?.card ?? null }));
+  const reading = english || !said.length || said.some((line) => line.card) ? null : keptWordReading(campaign, lines.map((line) => line.content).join("\n\n"));
+  return onlyAsked(said, english) || onlyLooks(said, english, reading?.looks === true) ? { error: askedCloseRefusal(), retry: true } : null;
+}
+
 // The refusal of a deed's check (a climb, a leap, a sneak: player-word-logic.ts
 // deedCheck) that no one at the table chose, or null: every line any player
 // wrote since the DM last spoke only asks or listens, and a character the
@@ -332,6 +355,48 @@ export function lootLookedOnly(campaignId: string, actor: Pick<DmTurn, "actor"> 
   return said.length && onlyLooks(said, english, reading?.looks === true) ? { error: lookedLootRefusal(), retry: true } : null;
 }
 
+// The players' words a turn answers, taken when the turn begins (the GM's
+// own lines are posted after, so the words since the GM last spoke are gone by
+// the time the turn's chapter check runs), or null when nothing holds the turn
+// to them: not the AI's, no player line, a Hand card, the lead's direction, a
+// fight. closeUnasked holds the model's own calls; this holds the server's own
+// closing paths (the beat judges and the close at the message floor), which no
+// call of the model passes through (play test r33: a shop line, a look and a
+// count each closed the chapter and paid its XP).
+export type WordsSnapshot = { english: boolean; said: { content: string; card: string | null }[] };
+
+export function wordsSnapshot(campaignId: string, actor: Pick<DmTurn, "actor"> | null): WordsSnapshot | null {
+  if (actor?.actor !== "ai") {
+    return null;
+  }
+  const campaign = getCampaignById(campaignId);
+  const encounter = getActiveEncounter(campaignId);
+  if (!campaign || leadDirected(campaignId) || (encounter && encounter.kind !== "scene")) {
+    return null;
+  }
+  const said = wordsSinceDm(campaignId).map((line) => ({ content: line.content, card: line.intent?.card ?? null }));
+  if (!said.length || said.some((line) => line.card)) {
+    return null;
+  }
+  return { english: (campaign.gameSettings.tableLanguage ?? "english") === "english", said };
+}
+
+// Whether the snapshot's lines only asked, looked or did nothing (the reading
+// closeUnasked and buyUnasked use). At another table's language the utility
+// model's reading of the lines, kept per text: read here only when a close or a
+// judge is about to be decided, so an ordinary turn pays nothing for it.
+export async function snapshotAsksOnly(campaign: Campaign, snapshot: WordsSnapshot | null): Promise<boolean> {
+  if (!snapshot) {
+    return false;
+  }
+  if (snapshot.english) {
+    return onlyAsked(snapshot.said, true) || onlyLooks(snapshot.said, true, false);
+  }
+  const text = snapshot.said.map((line) => line.content).join("\n\n");
+  const reading = keptWordReading(campaign, text) ?? (await readWords(campaign, text).catch(() => null));
+  return onlyAsked(snapshot.said, false) || onlyLooks(snapshot.said, false, reading?.looks === true) || reading?.acts === false;
+}
+
 // The lead's direction since the DM last spoke: the party's choice, made.
 function leadDirected(campaignId: string): boolean {
   return sinceDm(campaignId).some((message) => message.authorType === "system" && message.content.startsWith(LEAD_NOTE_PREFIX));
@@ -391,7 +456,7 @@ export async function prepareWordFor(campaign: Campaign, actor: Pick<DmTurn, "ac
   }
   // A state change after words that may only look: read them once (kept by
   // text, so one read a turn), for lookedOnly.
-  if (name && (LOOK_GATED.has(name) || name === "roll_treasure" || name === "move_party") && !getActiveEncounter(campaign.id)?.orderReady) {
+  if (name && (LOOK_GATED.has(name) || name === "roll_treasure" || name === "move_party" || name === "complete_beat" || name === "award_xp" || name === "party_award") && !getActiveEncounter(campaign.id)?.orderReady) {
     const lines = wordsSinceDm(campaign.id);
     if (lines.length && !lines.some((line) => line.intent?.card)) {
       await readWords(campaign, lines.map((line) => line.content).join("\n\n"));
