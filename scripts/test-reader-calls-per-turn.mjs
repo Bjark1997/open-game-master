@@ -14,6 +14,7 @@ import { askedOf, isItemLook, isItemRead, isReaderRequest, readerJob } from "./l
 import { call, failure, fakeModel, reply } from "./lib/enforce-narrator.mjs";
 
 const { normalizeCreatureName } = await import("../src/lib/dm/engine-boundary.ts");
+const { claimsByPassage, claimsLeft } = await import("../src/lib/dm/item-read-logic.ts");
 const { upsertNpc } = await import("../src/lib/db/npcs.ts");
 const { test, finish } = suite("test-reader-calls-per-turn");
 
@@ -110,6 +111,66 @@ await test("a last reply whose read failed is read again at the turn's end", asy
   await model.turn(world, "Ich zähle nach, was wir haben.", kara.id, kara.userId);
   assert.ok(claimsReads().length >= 2 && failClaims === 0, `read ${claimsReads().length} time(s)`);
   assert.ok(claimsReads().at(-1).includes("cast"));
+});
+
+const pack = (name) => world.sheet(kara.id).equipment.filter((line) => line.name.toLowerCase() === name.toLowerCase()).reduce((sum, line) => sum + line.qty, 0);
+const itemReads = () => sent.filter((body) => kindOf(body) === "item_moves").map((body) => body.messages[1].content);
+const GIFT = `Garrick löst einen nassen Schlüssel vom Band und legt ihn dir in die Hand.${TAIL}`;
+const AFTER = `Garrick nickt zur Tür. "Geht nach Einbruch der Nacht", sagt er leise, "und nehmt kein Licht mit."`;
+const key = { kind: "item", who: kara.id, change: "gains", item: "nasser Schlüssel", quote: "legt ihn dir in die Hand" };
+
+await test("an action told in two replies is read once for the things both move, and the one its tool recorded is not booked twice", async () => {
+  const message = await play("Ich nehme den Schlüssel.", [reply({ text: GIFT, calls: [grant("Nasser Schlüssel")] }), reply({ text: AFTER })], { items: [[key]] });
+  show("action, item");
+  assert.deepEqual(reads(), ["party_split", "claims", "claims", "item_moves"]);
+  assert.ok(itemReads()[0].includes(GIFT) && itemReads()[0].includes(AFTER), "one read of both passages");
+  assert.match(message.content, /legt ihn dir in die Hand/);
+  assert.equal(calls().filter((kind) => kind === "story").length, 2);
+  assert.equal(pack("Nasser Schlüssel"), 1);
+});
+
+await test("a thing the first of two replies hands over with no tool behind it still sends the narrator back, and reaches the pack", async () => {
+  const lamp = `Garrick nimmt die Ration entgegen, stellt eine Öllampe vor dir ab, und du steckst sie ein.${TAIL}`;
+  const after = `Garrick bricht ein Stück ab, kaut und wünscht euch eine trockene Nacht.${TAIL}`;
+  await play(
+    "Ich gebe ihm eine Ration und bitte um Licht für den Weg.",
+    [reply({ text: lamp, calls: [call("remove_item", { characterId: kara.id, item: "Rations", qty: 1 })] }), reply({ text: after }), reply({ calls: [grant("Öllampe")] }), reply({ text: after.replace("trockene", "ruhige") })],
+    { items: [[{ kind: "item", who: kara.id, change: "gives", item: "i2", said: true, quote: "Garrick nimmt die Ration entgegen" }, { kind: "item", who: kara.id, change: "gains", item: "Öllampe", quote: "stellt eine Öllampe vor dir ab" }]] },
+  );
+  assert.equal(pack("Rations (1 day)"), 9, "the ration its tool took is not taken again");
+  assert.ok(calls().includes("item_look"), "the gain was asked about once more");
+  assert.match(JSON.stringify(model.requests.at(-2).messages), /no tool moved this turn[\s\S]*Öllampe/);
+  assert.equal(pack("Öllampe"), 1);
+});
+
+await test("coin the last reply tells is still read and credited", async () => {
+  const before = world.sheet(kara.id).gold;
+  const paid = `Garrick zählt dir 7 Goldmünzen in die Hand und brummt zufrieden.${TAIL}`;
+  await play("Ich nehme den Lohn für die Arbeit an der Mühle.", fourCalls(paid), { items: [[{ kind: "item", who: kara.id, change: "gains", item: "7 gp", quote: "zählt dir 7 Goldmünzen in die Hand" }]] });
+  assert.equal(world.sheet(kara.id).gold, before + 7);
+});
+
+await test("a passage the guard cut a sentence from keeps what was read of it", async () => {
+  const lie = "Mit einem Wink wirkt Kara Feuerball auf den Kamin.";
+  const text = `Garrick reicht dir ein Stück Kreide, und du steckst es ein.${TAIL} Der Wind drückt den Rauch in die Stube zurück, und irgendwo oben schlägt ein Laden. ${lie}`;
+  const chalk = { kind: "item", who: kara.id, change: "gains", item: "Kreide", quote: "reicht dir ein Stück Kreide" };
+  const message = await play("Ich nehme die Kreide.", [reply({ calls: [grant("Kreide")] }), reply({ text }), failure(500)], {
+    items: [[chalk], [chalk]],
+    claims: [[{ kind: "cast", caster: kara.id, spell: "Fireball", quote: lie }]],
+  });
+  assert.ok(message.content.includes("Stück Kreide") && !message.content.includes("Feuerball"), message.content);
+  assert.equal(itemReads().length, 1);
+});
+
+await test("a kept reading covers only what is left of the passage it read", () => {
+  const claim = (quote) => ({ kind: "item", character: "k", name: "Kara", change: "gains", item: "x", quote });
+  const told = "Er gibt dir den Ring. Du steckst ihn ein. \"Danke\", sagst du. Draußen regnet es.";
+  const claims = [claim("Er gibt dir den Ring."), claim("Draußen regnet es.")];
+  assert.deepEqual(claimsLeft(claims, told, "Er gibt dir den Ring. Du steckst ihn ein."), [claims[0]]);
+  assert.equal(claimsLeft(claims, told, "Er gibt dir den Ring nicht. Du steckst ihn ein."), null, "a rewritten sentence is read");
+  assert.equal(claimsLeft([claim("Er gibt dir den Ring. Du steckst ihn ein.")], told, "Du steckst ihn ein. Draußen regnet es."), null, "half of what a claim quotes was cut");
+  assert.deepEqual(claimsByPassage(claims, ["Draußen regnet es.", "Er gibt dir den Ring."]), [[claims[1]], [claims[0]]]);
+  assert.deepEqual(claimsByPassage([claim("nirgends")], ["a", "b"]).map((list) => list.length), [0, 1]);
 });
 
 const kit = await combatKit(world);

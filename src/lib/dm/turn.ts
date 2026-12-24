@@ -138,7 +138,7 @@ import { itemsReadable, openItems, readItemMoves, settleItemClaims, standingClai
 import { heldChangesOf } from "@/lib/dm/held-changes";
 import { coinBesidePurchases, handOffsBesideRolls, heldBack, rollingBeat, unrecordedItemsPrompt } from "@/lib/dm/item-claims-logic";
 import { callsAfterRoll, heldForRoll, waitsForRoll } from "@/lib/dm/roll-order-logic";
-import type { ItemClaim } from "@/lib/dm/item-read-logic";
+import { claimsByPassage, claimsLeft, type ItemClaim } from "@/lib/dm/item-read-logic";
 import { exchangeWords } from "@/lib/dm/story-moves";
 import { sendWhisperTool, fightRulesText } from "@/lib/dm/prompt";
 import {
@@ -909,18 +909,34 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
   // text, so the end of the turn reads only what no read covered. Read only
   // where it can matter (item-claims.ts itemsReadable), beside what the
   // players wrote this exchange.
-  const partItems = new Map<string, Promise<ItemClaim[]>>();
+  const partItems = new Map<string, ItemClaim[]>();
   let saidThisTurn: ReturnType<typeof exchangeWords> | null = null;
-  const itemsIn = (text: string): Promise<ItemClaim[]> => {
-    const known = partItems.get(text);
-    if (known) {
-      return known;
+  // Reads every passage of the narration as it stands that no read covered,
+  // in one read, and answers which those were. A reply that hands a thing
+  // over beside its tool call and the reply that tells what came of it were
+  // two passages and two reads of up to five seconds (Qwen3.6-35B,
+  // 2026-12-24): the first was left for the turn's end, after the second had
+  // been read on its own. A passage the turn has only cut sentences from
+  // since its read keeps that reading.
+  const readItems = async (): Promise<string[]> => {
+    for (const part of turn.narrationParts.filter((text) => !partItems.has(text))) {
+      for (const [text, read] of [...partItems]) {
+        const left = claimsLeft(read, text, part);
+        if (left) {
+          partItems.set(part, left);
+          break;
+        }
+      }
     }
-    saidThisTurn ??= exchangeWords(campaignId, sheets, turn.createdAt);
-    const read = itemsReadable(campaign, sheets, saidThisTurn) ? readItemMoves(campaign, { label: `turn ${turn.id}`, text, sheets, words: saidThisTurn }) : Promise.resolve([]);
-    partItems.set(text, read);
-    return read;
+    const unread = turn.narrationParts.filter((text) => !partItems.has(text));
+    if (unread.length) {
+      saidThisTurn ??= exchangeWords(campaignId, sheets, turn.createdAt);
+      const read = itemsReadable(campaign, sheets, saidThisTurn) ? await readItemMoves(campaign, { label: `turn ${turn.id}`, text: unread.join("\n\n"), sheets, words: saidThisTurn }) : [];
+      claimsByPassage(read, unread).forEach((claims, at) => partItems.set(unread[at], claims));
+    }
+    return unread;
   };
+  const itemsOf = (parts: readonly string[]): ItemClaim[] => parts.flatMap((part) => partItems.get(part) ?? []);
   // What of the narrator's share stands on a second look, against the
   // narration it was read in.
   const itemsStanding = (text: string, owed: readonly ItemClaim[]): Promise<ItemClaim[]> =>
@@ -2187,14 +2203,20 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       // tools, or to say that nothing changed hands. A gain or a payment is
       // looked at once more first (standingClaims): a lantern only held out
       // sends nobody back.
+      // The passages kept beside this turn's earlier calls are read with it,
+      // and what one of them moved with no tool behind it is owed here too: a
+      // gift told in both would otherwise be found in the first alone, and
+      // left for a note.
+      const itemsDue = !finalCall && toolsLeft && !itemNudged && narration && turn.narrationParts[turn.narrationParts.length - 1] === narration;
+      const itemPassages = itemsDue ? [...new Set([...(await readItems()), narration])] : [];
       const itemsOwed =
-        !finalCall && toolsLeft && !itemNudged && narration && turn.narrationParts[turn.narrationParts.length - 1] === narration
+        itemPassages.length
           ? await itemsStanding(
-              narration,
+              itemPassages.join("\n\n"),
               openItems(campaign, {
                 turn,
                 sheets,
-                claims: heldBack(await itemsIn(narration), heldChangesOf(turn)),
+                claims: heldBack(itemsOf(itemPassages), heldChangesOf(turn)),
                 pending: toolCalls.map((toolCall) => ({ name: toolCall.name, args: argsObject(toolCall.rawArguments), result: null })),
               }).owed,
             )
@@ -2651,7 +2673,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
         const read = text && text !== part ? partItems.get(part) : undefined;
         if (read) {
           const left = textKey(text);
-          partItems.set(text, read.then((claims) => claims.filter((claim) => left.includes(textKey(claim.quote)))));
+          partItems.set(text, read.filter((claim) => left.includes(textKey(claim.quote))));
         }
         return text;
       })
@@ -2682,11 +2704,8 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // (issue 1097, src/lib/dm/item-claims.ts): what a player's own words
     // declared is carried out now, through the turn's own rails, and the rest
     // is a note the GM reads next turn.
-    const unreadParts = turn.narrationParts.filter((part) => !partItems.has(part));
-    const itemClaims = [
-      ...(await Promise.all(turn.narrationParts.flatMap((part) => partItems.get(part) ?? []))).flat(),
-      ...(unreadParts.length ? await itemsIn(unreadParts.join("\n\n")) : []),
-    ];
+    await readItems();
+    const itemClaims = itemsOf(turn.narrationParts);
     const transfers = await settleItemClaims(campaign, {
       turn,
       sheets,

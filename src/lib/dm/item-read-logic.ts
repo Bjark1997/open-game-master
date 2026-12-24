@@ -264,6 +264,46 @@ export function checkItemMoves(reply: string, context: ItemContext): ItemClaim[]
   return kept;
 }
 
+// ---- a reading kept for the turn ----
+
+// The claims of one read of several passages, each with the passage that
+// tells it: the first that holds its quote, or the last when a quote runs
+// over a break between two.
+export function claimsByPassage(claims: readonly ItemClaim[], passages: readonly string[]): ItemClaim[][] {
+  const keys = passages.map(squash);
+  const found: ItemClaim[][] = passages.map(() => []);
+  for (const claim of claims) {
+    const at = keys.findIndex((text) => text.includes(squash(claim.quote)));
+    found[at < 0 ? passages.length - 1 : at].push(claim);
+  }
+  return found;
+}
+
+const sentencesOf = (text: string) => (text.match(/[^.!?\n]+/g) ?? []).map(squash).filter(Boolean);
+
+// What a reading of `read` says of `left`, a passage with nothing in it but
+// sentences of the one read: the claims whose words still stand. Null when
+// `left` holds words that were never read, or half of what a claim quotes:
+// that is another passage, and is read for itself.
+export function claimsLeft(claims: readonly ItemClaim[], read: string, left: string): ItemClaim[] | null {
+  const known = new Set(sentencesOf(read));
+  const stands = new Set(sentencesOf(left));
+  if (!stands.size || ![...stands].every((sentence) => known.has(sentence))) {
+    return null;
+  }
+  const text = squash(left);
+  const kept: ItemClaim[] = [];
+  for (const claim of claims) {
+    const quote = squash(claim.quote);
+    if (text.includes(quote)) {
+      kept.push(claim);
+    } else if ([...stands].some((sentence) => sentence.includes(quote) || sentencesOf(claim.quote).some((part) => sentence.includes(part)))) {
+      return null;
+    }
+  }
+  return kept;
+}
+
 // ---- the second look ----
 
 // A thing held out is not a thing taken, and the read above cannot be told
