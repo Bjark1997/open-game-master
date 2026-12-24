@@ -671,9 +671,8 @@ export function clockStood(campaignId: string, sheets: readonly CharacterSheet[]
   return !passedTime(turn.conversation) && turnClockMinutes(campaignId, turn.id) < 60 && !sheets.some((sheet) => justRested(campaignId, sheet.id));
 }
 
-// The narrator's asides in prose no reply read covers and that goes to the
-// table as it is: the forced final call's and the rescue's after it
-// (src/lib/dm/turn.ts), a reroll's take (renarrate.ts) and a continuation
+// The narrator's asides in prose no turn reads and that goes to the table as
+// it is: a reroll's take (renarrate.ts) and a continuation
 // (continue-scene.ts). Asides are asked, since nothing else found there
 // could still run; and, for a take or a continuation of a turn that moved no
 // clock, the rests and hours it tells, which have no tools to make them

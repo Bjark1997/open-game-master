@@ -160,7 +160,7 @@ await test("A plan returned by the rescue never reaches the table: the turn keep
   const message = await model.turn(world, "I take the job.", kara.id);
   assert.equal(model.served(), 4, "a second rescue was made");
   assert.doesNotMatch(message?.content ?? "", /I will narrate the exchange|I'll check how the table/, "a plan reached the table");
-  assert.match(asked(1), /^Ask: aside$/m, "the rescue's reply was read for asides");
+  assert.match(asked(1), /^Ask: .*\baside$/m, "the rescue's reply was read for asides");
 });
 
 await test("A plan on the forced final call never reaches the table.", async () => {
@@ -171,7 +171,7 @@ await test("A plan on the forced final call never reaches the table.", async () 
   // The four calls of the turn, and the one that asks for its narration.
   assert.equal(model.served(), 5);
   assert.doesNotMatch(message?.content ?? "", /I will set the landing/, "the plan reached the table");
-  assert.match(asked(0), /^Ask: aside$/m, "the final call's reply was read for asides");
+  assert.match(asked(0), /^Ask: .*\baside$/m, "the final call's reply was read for asides");
 });
 
 await test("A plan sent back right before the final call is not told to call tools that will be closed.", async () => {

@@ -98,7 +98,7 @@ import {
   repeatsEarlierNarration,
   withoutOrphanClosers,
 } from "@/lib/dm/narration-tidy-logic";
-import { liveStateFor, readAsides, readReply, readTurnEndInWords, registeringNames, ruledFor, turnOverFor } from "@/lib/dm/claims";
+import { liveStateFor, readReply, readTurnEndInWords, registeringNames, ruledFor, turnOverFor } from "@/lib/dm/claims";
 import type { SpokenLine } from "@/lib/dm/speech";
 import { pcLineCuts, unsaidPlayerLines, writtenInEnglish } from "@/lib/dm/pc-speech-logic";
 import type { ToolError, ToolResult } from "@/lib/dm/tool-errors";
@@ -128,7 +128,7 @@ import { takeBackItemCast } from "@/lib/dm/item-use";
 import { drawStopsCast, intentAnswered, intentCorrection, isStoredCast, returnedCardNote, unresolvedCards } from "@/lib/dm/intent-logic";
 import { handleCompleteBeat } from "@/lib/dm/arc";
 import { markActiveBeat, settleEarlyTicks, tickWaypointsFromCalls } from "@/lib/dm/waypoint-tick";
-import { enforceEngineBoundary, rewriteFits } from "@/lib/dm/narration-guard";
+import { enforceEngineBoundary, readLastReply, readOfKept, rewriteFits } from "@/lib/dm/narration-guard";
 import { noteUnstartedFight, settleFightTold } from "@/lib/dm/fight-told";
 import { mostlyEnglishNarration, textKey } from "@/lib/language/text-logic";
 import { partingOwed, readParting, sceneCutDue, sceneHistory } from "@/lib/dm/party-split";
@@ -1235,8 +1235,8 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // The reply's prose, read once by the claims reader (src/lib/dm/claims.ts)
     // for the rolls it asks in words, a fight it announces, a blow it lands,
     // who speaks its quoted lines, the narrator's asides to itself and, with
-    // the guard on, what it claims. Not read on the forced final call, where
-    // nothing found could run (only its asides are read, below); nor beside
+    // the guard on, what it claims. Not read here on the forced final call,
+    // where no roll or fight found could run (readLastReply, below); nor beside
     // a roll, a check or an attack, whose text is dropped below (and a reply
     // that already rolls must not roll twice). Kept prose left unread is
     // read by the guard at the end of the turn.
@@ -1398,11 +1398,11 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // she answers") are the model talking to itself, not the story: the
     // sentences the reader quoted as asides are cut from what the table
     // reads, and the echoed message keeps the reply whole for the model's
-    // own context. The final call's prose was not read above, so its asides
-    // are read on their own: it goes to the table as it is.
-    const narration = withoutOrphanClosers(
-      withoutAsides(prose, read ? claims : finalCall && prose ? await readAsides(campaign, sheets, turn, prose) : [], campaign.gameSettings.tableLanguage),
-    );
+    // own context. The final call's prose was not read above, so it is read
+    // here, for its asides and for what the guard below holds it to: it goes
+    // to the table as it is (narration-guard.ts readLastReply).
+    const lastRead = !read && finalCall && prose ? await readLastReply(campaign, turn, sheets, prose, ritualReadingHint(context, turn)) : null;
+    const narration = withoutOrphanClosers(withoutAsides(prose, read ? claims : (lastRead?.claims ?? []), campaign.gameSettings.tableLanguage));
     // Nothing of the story left: the reply was only the model's plan. Beside
     // tool calls nothing of it is kept, and the turn owes the narration of
     // what those calls did (needsFollowUp below); with none, it is sent back
@@ -1419,8 +1419,9 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     }
     if (narration && !finalRepeat && (!calledOutcomeTool || finalCall)) {
       turn.narrationParts.push(narration);
-      if (read) {
-        partReads.set(narration, read);
+      const covers = read ?? readOfKept(lastRead, prose, narration);
+      if (covers) {
+        partReads.set(narration, covers);
       }
     }
     const rollCalls = runnable.filter((toolCall) => toolCall.name === "request_roll");
@@ -2544,7 +2545,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       // table as "The GM had no answer" with nothing to say why (fork PR 1019).
       console.warn(`[dm-turn] turn ${turn.id}: the loop ended after ${turn.callIndex} call(s) with words and no narration; asking once more for the narration.`);
     }
-    failed = await narrateAfterToolLeak(context, turn, finalRepeated);
+    failed = await narrateAfterToolLeak(context, turn, partReads, finalRepeated);
   }
   // Still nothing: the reply a correction held back is the turn's story.
   const kept = withheld as { narration: string; read: PartRead | null } | null;
@@ -2800,7 +2801,7 @@ function planCorrection(toolsClosed: boolean): string {
 export const WRITTEN_ROLL_CORRECTION =
   "[System] That reply wrote a roll as text, which rolls nothing and was deleted. If the moment needs dice, call request_roll (or the check tool that fits) now and narrate from its result; if it needs none, narrate it.";
 
-async function narrateAfterToolLeak(context: TurnContext, turn: DmTurn, repeated = false) {
+async function narrateAfterToolLeak(context: TurnContext, turn: DmTurn, partReads: Map<string, PartRead>, repeated = false) {
   const { campaign, sheets } = context;
   const campaignId = campaign.id;
   let filter = createStreamingArtifactFilter();
@@ -2859,7 +2860,8 @@ async function narrateAfterToolLeak(context: TurnContext, turn: DmTurn, repeated
   // Read for the narrator's asides like the final call: a reply that was
   // only a plan keeps nothing, and finalize writes the empty-turn line
   // rather than the plan. There is no second rescue.
-  const read = prose ? withoutOrphanClosers(withoutAsides(prose, await readAsides(campaign, sheets, turn, prose), campaign.gameSettings.tableLanguage)) : "";
+  const lastRead = prose ? await readLastReply(campaign, turn, sheets, prose, ritualReadingHint(context, turn)) : null;
+  const read = lastRead ? withoutOrphanClosers(withoutAsides(prose, lastRead.claims, campaign.gameSettings.tableLanguage)) : "";
   // An earlier passage said again is no narration of this turn (issue 942).
   const again = Boolean(read) && repeatsEarlierNarration(read, recentGmNarrations(campaignId));
   const narration = again ? "" : read;
@@ -2869,13 +2871,17 @@ async function narrateAfterToolLeak(context: TurnContext, turn: DmTurn, repeated
   }
   if (narration) {
     turn.narrationParts.push(narration);
+    const covers = readOfKept(lastRead, prose, narration);
+    if (covers) {
+      partReads.set(narration, covers);
+    }
   }
   saveDmTurn(turn);
   resetDraftIfWithheld(campaignId, turn, shown, shownFrom);
   // A copy of an earlier passage is asked for once more, told so; a second
   // copy stops the turn for a retry.
   if (again && !repeated) {
-    return narrateAfterToolLeak(context, turn, true);
+    return narrateAfterToolLeak(context, turn, partReads, true);
   }
   if (again) {
     console.warn(`[dm-turn] the tools-closed narration repeated one of the last ${REPEAT_LOOKBACK} GM passages; the turn stops for a retry.`);

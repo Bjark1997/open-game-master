@@ -687,9 +687,9 @@ await test("The narration guard's rewrite has one reserved call outside the four
     reply({ text: "Kara's blade bites into the goblin." }),
     reply({ text: rewrite }),
   ]);
-  // The last call's prose is read for the narrator's asides alone, then by
-  // the guard at the end of the turn.
-  model.claims([[], [{ kind: "hit", target: normalizeCreatureName(kit.enemy(enemy.id).displayName, "english"), quote: "Kara's blade bites into the goblin." }]]);
+  // The last call's prose is read once, for the narrator's asides and for
+  // what the guard at the end of the turn holds it to.
+  model.claims([[{ kind: "hit", target: normalizeCreatureName(kit.enemy(enemy.id).displayName, "english"), quote: "Kara's blade bites into the goblin." }]]);
   const message = await model.turn(world, "I attack the goblin.", kara.id);
   world.clearDice();
   assert.equal(kit.enemy(enemy.id).currentHp, kit.enemy(enemy.id).maxHp, "the swing was meant to miss");
@@ -713,8 +713,8 @@ await test("When the guard's rewrite keeps the contradiction, the sentence that 
     reply({ text: `${lie} The goblin howls and staggers back through the rain, clutching the wound in its side.` }),
   ]);
   const hit = { kind: "hit", target: normalizeCreatureName(kit.enemy(enemy.id).displayName, "english"), quote: lie };
-  // The last call read for asides, the guard's read, then its read of the rewrite.
-  model.claims([[], [hit], [hit]]);
+  // The last call's read, then the guard's read of the rewrite.
+  model.claims([[hit], [hit]]);
   const message = await model.turn(world, "I attack the goblin.", kara.id);
   world.clearDice();
   assert.equal(kit.enemy(enemy.id).currentHp, kit.enemy(enemy.id).maxHp, "the swing was meant to miss");
@@ -733,7 +733,7 @@ await test("Every call tells the server whether to reason: the tool decisions do
     reply({ text: "Kara's blade bites into the goblin." }),
     reply({ text: "Kara's blade whistles past the goblin, and the creature snarls as it circles back toward her with its club raised, looking for an opening." }),
   ]);
-  model.claims([[], [{ kind: "hit", target: normalizeCreatureName(kit.enemy(enemy.id).displayName, "english"), quote: "Kara's blade bites into the goblin." }]]);
+  model.claims([[{ kind: "hit", target: normalizeCreatureName(kit.enemy(enemy.id).displayName, "english"), quote: "Kara's blade bites into the goblin." }]]);
   await model.turn(world, "I attack the goblin.", kara.id);
   world.clearDice();
   const thinking = (body) => body.chat_template_kwargs?.enable_thinking;

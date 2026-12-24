@@ -17,7 +17,7 @@ import {
   type Contradiction,
   type ResolvedOutcomes,
 } from "@/lib/dm/engine-boundary";
-import { claimKindsFor, cutKeepingEnough, englishOwnTurn, enoughLeft, withoutSentences, type ClaimKind, type NarrationClaim, type PartRead, type RitualReadingHint } from "@/lib/dm/claims-logic";
+import { claimKindsFor, cutKeepingEnough, englishOwnTurn, enoughLeft, squash, withoutSentences, type ClaimKind, type NarrationClaim, type PartRead, type RitualReadingHint } from "@/lib/dm/claims-logic";
 import { hasQuotedLine, spokenClaim, type SpokenLine } from "@/lib/dm/speech";
 import { castInWords } from "@/lib/dm/cast-words-logic";
 import { contentName } from "@/lib/content/names";
@@ -69,20 +69,9 @@ function foughtThisTurn(campaignId: string, turn: Pick<DmTurn, "createdAt">): bo
   return Boolean(ended && ended.updatedAt >= turn.createdAt);
 }
 
-// What the narration contradicts, who speaks its quoted lines, and whose
-// waiting turn it hands on (claims.ts turnOverFor): the claims already read
-// with each part (the turn loop reads every reply it keeps), plus one read
-// of the parts no read covered, ruled against the turn's outcomes and the
-// encounter as it now stands.
-async function readNarration(
-  campaign: Campaign,
-  turn: DmTurn,
-  sheets: readonly CharacterSheet[],
-  parts: readonly string[],
-  partReads: ReadonlyMap<string, PartRead>,
-  ritual?: RitualReadingHint,
-): Promise<{ contradictions: Contradiction[]; lines: SpokenLine[]; keptQuotes: string[]; deeds: DeedClaim[]; bonds: BondClaim[]; fight: FightClaim[]; unread: boolean }> {
-  const outcomes = guardOutcomes(turn.conversation, liveStateFor(campaign.id), campaign.gameSettings.tableLanguage);
+// What the end of the turn reads the narration that stands for, and what a
+// passage of it is asked.
+function standingKinds(campaign: Campaign, turn: DmTurn, outcomes: ResolvedOutcomes, sheets: readonly CharacterSheet[]) {
   const kinds = guardKinds(campaign, outcomes, sheets);
   const waiting = turnOverFor(campaign.id, turn);
   // While a fight runs, whether the narration that stands ends it or takes a
@@ -97,6 +86,54 @@ async function readNarration(
   const fightKinds: ClaimKind[] = outcomes.liveFight ? ["fight_end", "flees"] : !foughtThisTurn(campaign.id, turn) && fightStartOwed(turn.conversation) ? ["fight_start"] : [];
   const asked: ClaimKind[] = [...kinds, ...fightKinds, ...(waiting ? (["turn_over"] as const) : [])];
   const wanted = (part: string): ClaimKind[] => (hasQuotedLine(part) ? [...asked, "speaker"] : asked);
+  return { kinds, waiting, fightKinds, wanted };
+}
+
+// The turn's last reply, which goes to the table as it is: its asides, and in
+// the same read what the end of the turn holds the narration to. Read for its
+// asides alone, the same passage went to the reader a second time a moment
+// later, one to three seconds more on every turn that spent its calls
+// (2026-12-24). Every earlier reply was read this way already (claims.ts
+// readReply). One that could not be read is not kept for the turn's end,
+// which then asks for itself, as it did.
+export async function readLastReply(campaign: Campaign, turn: DmTurn, sheets: readonly CharacterSheet[], text: string, ritual?: RitualReadingHint): Promise<PartRead> {
+  const outcomes = guardOutcomes(turn.conversation, liveStateFor(campaign.id), campaign.gameSettings.tableLanguage);
+  const kinds: ClaimKind[] = [...standingKinds(campaign, turn, outcomes, sheets).wanted(text), "aside"];
+  const words = exchangeWords(campaign.id, sheets, turn.createdAt);
+  const label = `turn ${turn.id}`;
+  let unread = false;
+  const claims = await readClaims(campaign, { label, text, kinds, outcomes, sheets, words, ritual, onUnread: () => (unread = true) });
+  if (!unread) {
+    claims.push(...(await readMissedDeeds(campaign, sheets, { label, text, kinds, claims, outcomes, words })));
+  }
+  return { kinds, claims, ...(unread ? { unread: true } : {}) };
+}
+
+// The read of a last reply as it covers what its asides left of it: a claim
+// quoted from a sentence that was cut goes with it, since the turn's end used
+// to read the passage after the cut (a bond may quote the players' words
+// instead, and stays). Null when nothing was read.
+export function readOfKept(read: PartRead | null, prose: string, narration: string): PartRead | null {
+  const [told, kept] = [squash(prose), squash(narration)];
+  const cut = (quote: string) => told.includes(quote) && !kept.includes(quote);
+  return read && !read.unread ? { ...read, claims: read.claims.filter((claim) => !cut(squash(claim.kind === "speaker" ? claim.line : claim.quote))) } : null;
+}
+
+// What the narration contradicts, who speaks its quoted lines, and whose
+// waiting turn it hands on (claims.ts turnOverFor): the claims already read
+// with each part (the turn loop reads every reply it keeps), plus one read
+// of the parts no read covered, ruled against the turn's outcomes and the
+// encounter as it now stands.
+async function readNarration(
+  campaign: Campaign,
+  turn: DmTurn,
+  sheets: readonly CharacterSheet[],
+  parts: readonly string[],
+  partReads: ReadonlyMap<string, PartRead>,
+  ritual?: RitualReadingHint,
+): Promise<{ contradictions: Contradiction[]; lines: SpokenLine[]; keptQuotes: string[]; deeds: DeedClaim[]; bonds: BondClaim[]; fight: FightClaim[]; unread: boolean }> {
+  const outcomes = guardOutcomes(turn.conversation, liveStateFor(campaign.id), campaign.gameSettings.tableLanguage);
+  const { kinds, waiting, fightKinds, wanted } = standingKinds(campaign, turn, outcomes, sheets);
   // A part read before this turn's outcomes gave the guard more to check (an
   // attack resolved after its prose was read) was never asked those kinds,
   // so it is read again with all of them, and that read replaces its own.
