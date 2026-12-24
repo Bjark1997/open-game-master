@@ -524,6 +524,13 @@ async function writeSnapshot(narrator: Narrator, slot: number, key: string, made
   }
 }
 
+// Whether a helper call has a slot of its own on this narrator, as last
+// asked: it is then answered while a turn's reply is still being written, and
+// takes nothing the turn's prompt keeps.
+export function helperSlotBeside(address: NarratorAddress): boolean {
+  return helperSlotFor(knownNarrator(address)?.totalSlots ?? 1) !== null;
+}
+
 // Where a call that is not a table's turn goes on a narrator that keeps
 // snapshots: the slot that holds its first message (a turn's rescue, the
 // guard's rewrite, an out-of-character answer: the turn's own prompt), else

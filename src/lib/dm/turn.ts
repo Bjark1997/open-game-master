@@ -115,6 +115,7 @@ import {
   narratorKeepsPromptStart,
   noteTurnHead,
   noteTurnReuse,
+  readsBesideReply,
   readyTurnHead,
   scheduleNextTurnCheck,
   settleTurnWarmup,
@@ -1121,6 +1122,15 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     const narratorMessages = proseLanguage
       ? [...turn.conversation, { role: "user" as const, content: proseLanguage }]
       : turn.conversation;
+    // The players' words are all the read for an attack they declared needs
+    // (attackAsked, below), and it was sent only once the reply was whole:
+    // one to two seconds more behind a finished story. Where the narrator's
+    // server has a slot to spare it goes out as the reply's first words
+    // reach the table, never before them. A reply that then calls a tool has
+    // no use for it but the gates before that tool, which read the same words
+    // (player-word.ts prepareWordFor).
+    let wordsAhead =
+      slot !== undefined && !finalCall && turn.callIndex < MAX_MODEL_CALLS - 2 && !startNudged && !inEncounter && !turn.conversation.some((entry) => entry.role === "tool") && rewriteFits(turn.createdAt) && (await readsBesideReply(campaign.settings));
     const reply: DmCallResult = resolvesCard ? cardReply(direct) : await requestDmMessage(campaign.settings, narratorMessages, {
       tools,
       harness: {
@@ -1152,6 +1162,10 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
         const visible = closers.push(filter.push(text));
         if (visible) {
           batcher.push(visible);
+          if (wordsAhead) {
+            wordsAhead = false;
+            void declaredAttackWords(campaign).catch(() => null);
+          }
         }
       },
     });
@@ -1285,7 +1299,8 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       turnClockMinutes(campaignId, turn.id) < 60 &&
       !sheets.some((sheet) => justRested(campaignId, sheet.id));
     // The players' words, where the reply may be held to an attack they
-    // declared (declaredAttackWords below, which finds this reading kept):
+    // declared (declaredAttackWords below, which finds this reading kept),
+    // unless the read went out as the reply was written (wordsAhead, above):
     // read ahead of the reply's own reads, so those run back to back and a
     // local server reads the reply once for all of them
     // (reader-call-logic.ts readerMessages).

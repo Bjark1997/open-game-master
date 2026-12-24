@@ -3,7 +3,9 @@
 // table looks at a finished story and cannot answer (run 35/36 on
 // Qwen3.6-35B, 2026-12-24: 16 to 23 seconds a turn). Held here, on real turns
 // at a German table against the fake model: no passage is read twice for the
-// same thing, and what a read is for is still found.
+// same thing, a read that needs only the players' words runs while the story
+// is still being written where the server has a slot for it, and what a read is
+// for is still found.
 //
 // Usage: node scripts/test-reader-calls-per-turn.mjs
 import assert from "node:assert/strict";
@@ -11,7 +13,7 @@ import { openWorld } from "./lib/enforce-world.mjs";
 import { suite } from "./lib/enforce-harness.mjs";
 import { TRAINED, combatKit } from "./lib/enforce-combat.mjs";
 import { askedOf, isItemLook, isItemRead, isReaderRequest, readerJob } from "./lib/claims-reader.mjs";
-import { call, failure, fakeModel, reply } from "./lib/enforce-narrator.mjs";
+import { call, failure, fakeModel, reply, settleQueue } from "./lib/enforce-narrator.mjs";
 
 const { normalizeCreatureName } = await import("../src/lib/dm/engine-boundary.ts");
 const { claimsByPassage, claimsLeft } = await import("../src/lib/dm/item-read-logic.ts");
@@ -21,6 +23,8 @@ const { test, finish } = suite("test-reader-calls-per-turn");
 // Every model call as it goes out. While failClaims counts, a claims read is
 // answered with words that hold no answer.
 let failClaims = 0;
+// The answer to the next streamed story call (slow, below), or the script's.
+let nextStory = null;
 const sent = [];
 const fetchBefore = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
@@ -32,6 +36,11 @@ globalThis.fetch = async (url, init) => {
   if (failClaims > 0 && kindOf(body) === "claims") {
     failClaims -= 1;
     return new Response(JSON.stringify({ choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "Nichts." } }] }), { status: 200, headers: { "Content-Type": "application/json" } });
+  }
+  if (nextStory && body.stream && kindOf(body) === "story") {
+    const { respond } = nextStory;
+    nextStory = null;
+    return respond();
   }
   return fetchBefore(url, init);
 };
@@ -202,6 +211,88 @@ await test("in a fight, a hit the last reply tells and the dice missed is still 
   assert.deepEqual(reads(), ["player_word", "claims"]);
   assert.ok(message.content.includes(scene) && !message.content.includes(lie), message.content);
 });
+
+// ---- the read that needs only the players' words ----
+
+// A story reply whose first words are out while the rest is not: it ends once
+// the words read has been asked for, or after `ms` without one.
+const slow = (text, tools = [], ms = 1500) => {
+  const asked = () => calls().filter((kind) => kind === "player_word").length;
+  const encoder = new TextEncoder();
+  const chunk = (delta, finish = null) => encoder.encode(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
+  const seen = { during: 0 };
+  const body = () => new ReadableStream({
+    async start(controller) {
+      controller.enqueue(chunk({ content: text }));
+      const until = Date.now() + ms;
+      while (asked() === 0 && Date.now() < until) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      seen.during = asked();
+      if (tools.length) {
+        controller.enqueue(chunk({ tool_calls: tools.map((entry, index) => ({ index, id: entry.id, type: "function", function: { name: entry.name, arguments: JSON.stringify(entry.args) } })) }));
+      }
+      controller.enqueue(chunk({}, "stop"));
+      controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+      controller.close();
+    },
+  });
+  return { seen, respond: () => new Response(body(), { status: 200, headers: { "Content-Type": "text/event-stream" } }) };
+};
+
+async function slotTable(slots) {
+  const table = await openWorld({ gameSettings: { tableLanguage: "german", narrationGuard: true, ttsEnabled: false } });
+  const hero = table.addHero({ name: "Kara", class: "fighter", level: 3 });
+  const backend = await fakeModel(slots ? { slots } : {});
+  await backend.pointAt(table);
+  const go = async (line, reading, first, rest = []) => {
+    backend.script(rest);
+    backend.words([reading]);
+    sent.length = 0;
+    nextStory = first;
+    const message = await backend.turn(table, line, hero.id, hero.userId);
+    await settleQueue(table.campaignId);
+    return message;
+  };
+  return { backend, table, hero, go, close: () => (backend.close(), table.close()) };
+}
+
+const TWO = await slotTable(2);
+await test("with a slot beside the turn's, the players' words are read while the reply is written, once", async () => {
+  const first = slow(`"Die Glocke schweigt seit dem Winter", murmelt der Müller.${TAIL}`);
+  await TWO.go("Ich frage den Müller nach der Glocke.", WORDS, first);
+  assert.equal(first.seen.during, 1, "the read waited for the reply to end");
+  assert.equal(calls().filter((kind) => kind === "player_word").length, 1);
+  assert.ok(calls().indexOf("player_word") < calls().indexOf("claims"));
+});
+
+await test("an attack those words declare still sends the narrator back to start the fight", async () => {
+  const first = slow(`Du stürmst auf den Wegelagerer zu, und er reißt den Knüppel hoch.${TAIL}`);
+  await TWO.go("Ich stürme auf den Wegelagerer los und schlage zu.", { ...WORDS, attacks: true }, first, [reply({ text: `Der Wegelagerer weicht zurück und hebt beide Hände.${TAIL}` })]);
+  assert.equal(first.seen.during, 1);
+  assert.ok(TWO.backend.requests.some((body) => /A player declared an attack/.test(JSON.stringify(body.messages))), "the declared attack went by");
+});
+
+await test("a call the reply then makes is held to the same reading, read once", async () => {
+  const first = slow("Du zählst die Münzen auf den Tisch.", [call("modify_gold", { characterId: TWO.hero.id, delta: -5, reason: "gezählt" })]);
+  const before = TWO.table.sheet(TWO.hero.id).gold;
+  await TWO.go("Ich zähle die Münzen in meinem Beutel.", { ...WORDS, acts: false, looks: true }, first, [reply({ text: `Fünf Münzen liegen vor dir, und keine fehlt.${TAIL}` })]);
+  assert.equal(calls().filter((kind) => kind === "player_word").length, 1);
+  assert.equal(TWO.table.sheet(TWO.hero.id).gold, before, "a look paid nothing");
+});
+TWO.close();
+
+const ONE = await slotTable(0);
+await test("a server with one slot is asked only once the reply is whole, and not at all when it called a tool", async () => {
+  const first = slow(`Der Müller schüttelt den Kopf und schweigt eine Weile.${TAIL}`, [], 300);
+  await ONE.go("Ich warte auf seine Antwort.", WORDS, first);
+  assert.equal(first.seen.during, 0, "the read would have taken the turn's prompt");
+  assert.equal(calls().filter((kind) => kind === "player_word").length, 1);
+  const second = slow(`Du legst Seil und Haken bereit.${TAIL}`, [call("grant_item", { characterId: ONE.hero.id, items: [{ item: "Seil", tags: [] }] })], 300);
+  await ONE.go("Ich nehme das Seil vom Haken.", WORDS, second, [reply({ text: `Das Seil liegt schwer über deiner Schulter.${TAIL}` })]);
+  assert.equal(calls().filter((kind) => kind === "player_word").length, 0);
+});
+ONE.close();
 
 model.close();
 world.close();

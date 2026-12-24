@@ -30,6 +30,9 @@ moves: the words say their character or the party goes, walks, travels, enters, 
 buys: the words say their character buys, pays for or takes a thing at a price ("I buy the rope", "I'll take it", "here are 5 silver for it"). Asking what it costs, asking for a better price, haggling, offering less, or looking at the goods is not buying.`;
 
 const readings = new Map<string, WordReading>();
+// Reads under way: words asked about while their read is still out (turn.ts
+// sends it as the reply is written) wait for that one.
+const underWay = new Map<string, Promise<WordReading | null>>();
 const MAX_KEPT = 200;
 
 function keyOf(campaign: Campaign, text: string): string {
@@ -66,6 +69,16 @@ export async function readWords(campaign: Campaign, text: string): Promise<WordR
   if (kept) {
     return kept;
   }
+  const running = underWay.get(key);
+  if (running) {
+    return running;
+  }
+  const read = askWords(campaign, text, key).finally(() => underWay.delete(key));
+  underWay.set(key, read);
+  return read;
+}
+
+async function askWords(campaign: Campaign, text: string, key: string): Promise<WordReading | null> {
   const reply = await askReader(
     campaign.settings,
     messagesForReader(campaign.settings, {

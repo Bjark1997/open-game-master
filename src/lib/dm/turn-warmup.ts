@@ -22,9 +22,9 @@ import { listSheets } from "@/lib/db/sheets";
 import { createDmJobControl, runInDmJob, withJobStage, type DmJobControl } from "@/lib/dm/job-control";
 import { MODEL_STAGE_GRACE_MS } from "@/lib/dm/job-stage-logic";
 import { interactiveInFlight } from "@/lib/dm/inference-gate";
-import { requestDmMessage, storyRouteKey } from "@/lib/dm/model";
+import { helperSharesLocalNarrator, requestDmMessage, storyRouteKey } from "@/lib/dm/model";
 import { turnRulesMessage } from "@/lib/dm/prompt";
-import { SNAPSHOT_ACTION_TIMEOUT_MS, keepPromptHead, keepsPromptSnapshots, notePromptReuse, promptHeadKey, readyPromptHead, type NarratorAddress } from "@/lib/dm/prompt-snapshot";
+import { SNAPSHOT_ACTION_TIMEOUT_MS, helperSlotBeside, keepPromptHead, keepsPromptSnapshots, notePromptReuse, promptHeadKey, readyPromptHead, type NarratorAddress } from "@/lib/dm/prompt-snapshot";
 import { relationshipRosterForPrompt } from "@/lib/dm/relationship-tools";
 import { endpointKind } from "@/lib/dm/sampling-logic";
 import { hasHumanDm } from "@/lib/dm/viewer";
@@ -119,6 +119,14 @@ export function noteTurnReuse(
   if (narratorKeepsPromptStart(settings)) {
     notePromptReuse(narratorAddress(settings), campaignId, cachedTokens, first);
   }
+}
+
+// Whether a small read may go out while the narrator writes the turn's reply:
+// only to the narrator's own server, on a slot beside the turn's. On a server
+// with one slot it would take the turn's prompt between two of its calls, and
+// a hosted one would be paid for reads the reply may turn out not to need.
+export async function readsBesideReply(settings: StorySettings): Promise<boolean> {
+  return narratorKeepsPromptStart(settings) && helperSlotBeside(narratorAddress(settings)) && (await helperSharesLocalNarrator(settings));
 }
 
 // A turn's call went out with this first message: the narrator holds it now.
