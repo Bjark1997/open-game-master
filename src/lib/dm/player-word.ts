@@ -34,7 +34,7 @@ import { englishAttacks, movedUnstatedRefusal, statesNoGoing, askedBuyRefusal, b
 import { keptWordReading, readWords } from "@/lib/dm/player-word-read";
 import { LEAD_NOTE_PREFIX } from "@/lib/campaign-types";
 import { englishEndsTurn } from "@/lib/dm/claims-logic";
-import { declaresDeedInWords, turnEndInWords } from "@/lib/dm/turn-end-words-logic";
+import { declaresDeedInWords, declaresWalkInWords, turnEndInWords } from "@/lib/dm/turn-end-words-logic";
 import { textKey, words as wordsOf } from "@/lib/language/text-logic";
 import { listAuditSince } from "@/lib/db/sheet-audit";
 
@@ -434,7 +434,14 @@ export function moveUnstated(campaignId: string, actor: Pick<DmTurn, "actor"> | 
   if (walked !== null && walked >= Math.max(...lines.map((line) => line.seq))) {
     return null;
   }
-  const english = (campaign.gameSettings.tableLanguage ?? "english") === "english";
+  const language = campaign.gameSettings.tableLanguage ?? "english";
+  const english = language === "english";
+  // The words themselves say the party walks somewhere, with a verb of going
+  // and a place (German stems), when the reader says no or no parting read ran
+  // (one character at the table).
+  if (declaresWalkInWords(lines.map((line) => line.content).join("\n"), language)) {
+    return null;
+  }
   const said = lines.map((line) => ({ content: line.content, card: null }));
   const reading = english ? null : keptWordReading(campaign, lines.map((line) => line.content).join("\n\n"));
   // A line that only looks goes nowhere, whatever the reader made of moving.

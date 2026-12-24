@@ -124,9 +124,42 @@ await test("German: a walk the parting read found lets move_party through althou
   const walk = "Ich gehe zum Händler und frage, was eine Fackel kostet.";
   assert.equal(await play(walk, read("Ich gehe zum Händler", 1)), "Mühlbachs Handel", "the parting read found a walk");
   await world.invoke("move_party", { name: "Der Brunnen", visionClear: false, layoutDescription: "Ein Brunnen." });
-  assert.equal(await play(walk, read("Ich gehe zum Händler", 0, false)), "Der Brunnen", "no walk found: refused as before");
+  // The line itself names the walk (declaresWalkInWords), so a parting read that
+  // found none no longer holds it; a line without a walk still is.
+  assert.equal(await play(walk, read("Ich gehe zum Händler", 0, false)), "Mühlbachs Handel", "the words state the walk");
+  await world.invoke("move_party", { name: "Der Brunnen", visionClear: false, layoutDescription: "Ein Brunnen." });
+  assert.equal(await play("Ich schaue mir den Händlerstand an.", read("Ich schaue", 0, false)), "Der Brunnen", "a look is no walk");
   assert.equal(await play("Wo ist der Händler? Was kostet eine Fackel?", read("Wo ist der Händler?", 1)), "Der Brunnen", "a question is no walk");
   assert.equal(await play("Ich frage den Wirt nach dem Händler.", { who: [], done: false }), "Der Brunnen", "a line that only asks");
+  world.close();
+});
+
+// One character at the table: the party-split reader never runs, party.walk
+// stays null, and the word reading said moves=false for the same line. The
+// German words themselves state the walk; questions, looks, searches,
+// refusals and conditions do not.
+await test("German, one hero: 'Ich gehe zum Händler und frage ...' lets move_party through with moves=false; a question, look, search, refusal or condition is refused.", async () => {
+  const { getCurrentLocation } = await import("../src/lib/db/locations.ts");
+  const model = await fakeModel();
+  const world = await openWorld({ gameSettings: { ttsEnabled: false, tableLanguage: "german" } });
+  model.pointAt(world);
+  const sera = world.addHero({ name: "Sera", class: "rogue", level: 3, maxHp: 24 });
+  const start = await world.invoke("move_party", { name: "Der Brunnen", visionClear: false, layoutDescription: "Ein Brunnen." });
+  assert.equal(start.ok, true);
+  const move = reply({ calls: [call("move_party", { name: "Mühlbachs Handel", visionClear: false, layoutDescription: "Ein Laden." })] });
+  const play = async (line) => {
+    model.script([move, reply({ text: "Es bleibt still." }), reply({ text: "Es bleibt still." })]);
+    model.words([{ acts: true, holds: false, looks: false, moves: false }]);
+    await model.turn(world, line, sera.id, sera.userId);
+    await settleQueue(world.campaignId);
+    return getCurrentLocation(world.campaignId)?.name;
+  };
+  const back = () => world.invoke("move_party", { name: "Der Brunnen", visionClear: false, layoutDescription: "Ein Brunnen." });
+  assert.equal(await play("Ich gehe zum Händler und frage, was eine Fackel kostet."), "Mühlbachs Handel");
+  for (const line of ["Wo ist der Händler?", "Ich schaue mir den Händlerstand an.", "Ich suche eine Fackel.", "Ich gehe nicht zum Händler.", "Wenn ich zum Händler gehe, was kostet eine Fackel?"]) {
+    await back();
+    assert.equal(await play(line), "Der Brunnen", line);
+  }
   world.close();
 });
 
