@@ -17,6 +17,7 @@ import type { DmTurn } from "@/lib/db/dm-turns";
 import { getCampaignById } from "@/lib/db/campaigns";
 import { getActiveEncounter } from "@/lib/db/encounters";
 import { listRecentMessages } from "@/lib/db/messages";
+import { getParty } from "@/lib/db/party";
 import { getSheetById } from "@/lib/db/sheets";
 import { canAct } from "@/lib/dm/can-act";
 import { aiPlaysSheet, borrowerNow } from "@/lib/dm/companion-command";
@@ -423,6 +424,14 @@ export function moveUnstated(campaignId: string, actor: Pick<DmTurn, "actor"> | 
   }
   const lines = wordsSinceDm(campaignId);
   if (!lines.length || lines.some((line) => line.intent?.card)) {
+    return null;
+  }
+  // The turn's parting read, an independent reading of the same lines, found
+  // someone walking somewhere ("Ich gehe zum Händler und frage ..."): that
+  // states going whatever the word reading made of it. Kept by readParting
+  // as the turn opened, never asked for again here.
+  const walked = getParty(campaignId).walk;
+  if (walked !== null && walked >= Math.max(...lines.map((line) => line.seq))) {
     return null;
   }
   const english = (campaign.gameSettings.tableLanguage ?? "english") === "english";

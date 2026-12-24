@@ -19,6 +19,7 @@ import {
   moveGroups,
   moveNote,
   parseParting,
+  parseWalk,
   partingAsk,
   partingBlock,
   restCredit,
@@ -159,8 +160,8 @@ export async function readParting(
 ): Promise<void> {
   const before = getParty(campaign.id);
   const clear = () => {
-    if (before.parting) {
-      updateParty(campaign.id, (current) => ({ ...current, parting: null }));
+    if (before.parting || before.walk !== null) {
+      updateParty(campaign.id, (current) => ({ ...current, parting: null, walk: null }));
     }
   };
   const lines = unanswered(history);
@@ -180,11 +181,14 @@ export async function readParting(
   const place = getCurrentLocation(campaign.id)?.name ?? "";
   const words = lines.map((line) => `[${sheets.find((sheet) => sheet.id === line.characterId)?.name ?? "Unknown"}] ${line.content.slice(0, 600)}`);
   const reply = await read(messagesForReader(campaign.settings, partingAsk({ party: present.map((sheet) => sheet.name), place, words })));
-  const found = reply === null ? null : parseParting(reply, present, lines.map((line) => line.content).join("\n"), place);
-  if (!found) {
+  const said = lines.map((line) => line.content).join("\n");
+  const found = reply === null ? null : parseParting(reply, present, said, place);
+  const at = lines.at(-1)?.seq ?? 0;
+  const walk = reply !== null && parseWalk(reply, present, said) ? at : null;
+  if (!found && walk === null) {
     return clear();
   }
-  updateParty(campaign.id, (current) => ({ ...current, parting: { ...found, at: lines.at(-1)?.seq ?? 0 } }));
+  updateParty(campaign.id, (current) => ({ ...current, parting: found ? { ...found, at } : null, walk }));
 }
 
 // What the read found for the turn that is running, while it still holds:
@@ -203,8 +207,8 @@ function partingNow(campaign: Campaign, sheets?: CharacterSheet[]): { stays: Cha
 
 // The read is spent: applied by a move, or the turn it was read for is over.
 export function clearParting(campaignId: string) {
-  if (getParty(campaignId).parting) {
-    updateParty(campaignId, (current) => ({ ...current, parting: null }));
+  if (getParty(campaignId).parting || getParty(campaignId).walk !== null) {
+    updateParty(campaignId, (current) => ({ ...current, parting: null, walk: null }));
   }
 }
 

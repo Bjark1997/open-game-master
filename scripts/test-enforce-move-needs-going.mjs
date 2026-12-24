@@ -98,4 +98,36 @@ await test("A turn whose model moves the party after a look line leaves it where
   world.close();
 });
 
+// Play test 14, K1#8: "Ich gehe zum Händler und frage, was eine Fackel kostet."
+// The parting read called it a walk (way 1, near, to the merchant); the word
+// reading said moves=false, and move_party was refused as unstated. The two
+// readings are independent: a walk the parting read found counts as going.
+await test("German: a walk the parting read found lets move_party through although the word reading says moves=false; no walk found, or only a question, is still refused.", async () => {
+  const { getCurrentLocation } = await import("../src/lib/db/locations.ts");
+  const model = await fakeModel();
+  const world = await openWorld({ gameSettings: { ttsEnabled: false, tableLanguage: "german" } });
+  model.pointAt(world);
+  const sera = world.addHero({ name: "Sera", class: "rogue", level: 3, maxHp: 24 });
+  world.addHero({ name: "Bran", class: "fighter", level: 3, maxHp: 30 });
+  const start = await world.invoke("move_party", { name: "Der Brunnen", visionClear: false, layoutDescription: "Ein Brunnen." });
+  assert.equal(start.ok, true);
+  const move = reply({ calls: [call("move_party", { name: "Mühlbachs Handel", visionClear: false, layoutDescription: "Ein Laden." })] });
+  const read = (quote, way, near = true) => ({ who: [{ name: "Sera", way, to: way ? "zum Händler" : "", near, quote }], done: true });
+  const play = async (line, parting) => {
+    model.script([move, reply({ text: "Es bleibt still." }), reply({ text: "Es bleibt still." })]);
+    model.parting([parting]);
+    model.words([{ acts: true, holds: false, looks: false, moves: false }]);
+    await model.turn(world, line, sera.id, sera.userId);
+    await settleQueue(world.campaignId);
+    return getCurrentLocation(world.campaignId)?.name;
+  };
+  const walk = "Ich gehe zum Händler und frage, was eine Fackel kostet.";
+  assert.equal(await play(walk, read("Ich gehe zum Händler", 1)), "Mühlbachs Handel", "the parting read found a walk");
+  await world.invoke("move_party", { name: "Der Brunnen", visionClear: false, layoutDescription: "Ein Brunnen." });
+  assert.equal(await play(walk, read("Ich gehe zum Händler", 0, false)), "Der Brunnen", "no walk found: refused as before");
+  assert.equal(await play("Wo ist der Händler? Was kostet eine Fackel?", read("Wo ist der Händler?", 1)), "Der Brunnen", "a question is no walk");
+  assert.equal(await play("Ich frage den Wirt nach dem Händler.", { who: [], done: false }), "Der Brunnen", "a line that only asks");
+  world.close();
+});
+
 await finish();
