@@ -45,7 +45,7 @@ export type WordLine = {
 // `declines`: they turn an action down, and `ends`: they end the turn, read
 // as englishDeclines and englishEndsTurn read English (absent from a reply
 // that left them out: then neither is said).
-export type WordReading = { acts: boolean; holds: boolean; declines?: boolean; ends?: boolean; looks?: boolean; moves?: boolean };
+export type WordReading = { acts: boolean; holds: boolean; declines?: boolean; ends?: boolean; looks?: boolean; moves?: boolean; buys?: boolean };
 
 export type PlayerWord = {
   // Any own line since the DM last spoke.
@@ -628,6 +628,20 @@ export function lookedLootRefusal(): string {
 // The answer to a spend sent for a question.
 export function askedSpendRefusal(name: string): string {
   return `${name}'s player only asked a question, and nothing in it has ${name} use, drink or spend anything, so nothing was used. Answer the question from what ${name} knows (what it does, what it costs, when it comes back), then stop and let the player choose. Do not narrate ${name} using it.`;
+}
+
+// The answer to a purchase sent for words that only ask, look or haggle (play
+// tests K6 and K7: "Gebt Ihr mir das Seil für die Hälfte?" was answered with
+// the rope bought at the full price). An offer or a question about the price
+// is not a buy line: the shopkeeper answers it, and the player then says
+// whether they take it.
+export function askedBuyRefusal(): string {
+  return "The players only asked, looked or proposed a price since the GM last spoke, and no line says they buy, so nothing was bought and no coin was paid. Answer the offer or the question in character (accept, refuse or counter the price), then stop and wait for the player to say they take it. Do not narrate the purchase.";
+}
+
+// The answer to a second purchase of one thing for one buy line.
+export function boughtAlreadyRefusal(name: string, item: string): string {
+  return `${name} already bought ${item} for the words the players wrote since the GM last spoke, and no new line asks for another, so nothing more was bought and no more coin was paid. Go on with the story from there, and wait for the player to say they buy more.`;
 }
 
 // A line that is only the character's speech: everything in it stands between
