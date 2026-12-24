@@ -250,9 +250,10 @@ await test("out of a fight, and for every other narrator, nothing moves", () => 
   for (const extra of [{ encounter: null }, { momentApart: false }, { momentApart: false, stateAfterRules: false }, { momentAfterHistory: true }]) {
     const messages = buildDmMessages(state(extra), history);
     assert.equal(at(messages, THIS_ROUND_HEADING), -1);
-    assert.ok(!messages.some((message) => textOf(message).includes(FIGHT_STATE_CUE) || textOf(message).includes("as they stand now")));
+    assert.ok(!messages.some((message) => textOf(message).includes(FIGHT_STATE_CUE)));
   }
   const quiet = buildDmMessages(state({ encounter: null }), history);
+  assert.ok(textOf(quiet[at(quiet, THIS_MOMENT_HEADING)]).includes("Party, as they stand now:"), "the heroes' numbers ride in the moment");
   assert.equal(at(quiet, THIS_MOMENT_HEADING), quiet.length - history.length - 1, "the moment keeps its place before the transcript");
 });
 

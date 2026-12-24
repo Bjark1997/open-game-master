@@ -19,18 +19,21 @@
 // 5. every other narrator is sent the one message it was;
 // 6. turns that move the party, change the sound, tick a waypoint, finish a
 //    beat, turn an NPC's attitude or meet someone leave the first message
-//    byte for byte the same.
+//    byte for byte the same;
+// 7. so do turns that hurt a hero, spend a slot or a coin, hand over an item,
+//    record an event or kill someone: the sheets' changing lines ride in the
+//    second, under the hero's name and characterId.
 //
 // Usage: node scripts/test-prompt-cache-prefix.mjs
 import assert from "node:assert/strict";
 import { openWorld } from "./lib/enforce-world.mjs";
-import { fakeModel, reply, settleQueue } from "./lib/enforce-narrator.mjs";
+import { call, fakeModel, reply, settleQueue } from "./lib/enforce-narrator.mjs";
 
 const { THIS_TURN_HEADING, THIS_MOMENT_HEADING } = await import("../src/lib/prompt-boundary.ts");
 const { buildDmMessages, PLAYER_WHISPER_RULES } = await import("../src/lib/dm/prompt.ts");
 const { ARC_TURNING_HEADING, completeBeat, normalizeStoryArc } = await import("../src/lib/dm/arc-logic.ts");
 const { getCampaignById, listMembers, setCampaignScene, setStoryArc } = await import("../src/lib/db/campaigns.ts");
-const { listSheets } = await import("../src/lib/db/sheets.ts");
+const { listSheets, patchSheet } = await import("../src/lib/db/sheets.ts");
 const { setAmbience } = await import("../src/lib/db/ambience.ts");
 const { upsertNpc } = await import("../src/lib/db/npcs.ts");
 const { insertFact } = await import("../src/lib/db/facts.ts");
@@ -126,6 +129,38 @@ await test("two real turns a line of chat apart send the standing state byte for
   console.log(`  read again after one line of chat (chars/3.6): ${before} tokens before, ${after} after (standing state ${tokens([second[at]])}, moment ${tokens([second[at + 1]])}, transcript ${tokens(second.slice(at + 2))})`);
 });
 
+await test("a real turn that pays a hero, hands over an item, records an event or loses one of them leaves the standing state as it was", async () => {
+  const model = await fakeModel();
+  await model.pointAt(world);
+  const send = async (line, calls = []) => {
+    model.script([...(calls.length ? [reply({ calls })] : []), reply({ text: `The room takes note. ${line}` })]);
+    await model.turn(world, line, hero.id, hero.userId);
+    await settleQueue(world.campaignId);
+    return model.requests[0].messages;
+  };
+  const at = (messages) => messages.findIndex((message) => String(message.content).startsWith(THIS_TURN_HEADING));
+  let last = await send("I lean on the bar.", [
+    call("modify_gold", { characterId: hero.id, coins: "+3 gp", reason: "Found under the bar" }),
+    call("grant_item", { characterId: hero.id, item: "Brass Key", tags: [], qty: 1, reason: "Handed over" }),
+    call("record_event", { characterId: hero.id, kind: "story", summary: "Was given the mill's key." }),
+  ]);
+  for (const [what, line, shown, change] of [
+    ["gold, an item and an event", "I hold the key to the light.", ["Brass Key", "Was given the mill's key."], () => patchSheet(world.sheet(hero.id).id, { deathSaves: { successes: 0, failures: 3, stable: false, dead: true }, currentHp: 0 })],
+    ["the death of a hero", "Whose hand was that?", ["| DEAD"], () => {}],
+  ]) {
+    const next = await send(line);
+    assert.equal(next[at(next)].content, last[at(last)].content, `${what} changed the standing state`);
+    assert.equal(firstChange(last, next), at(next) + 1, `${what} changed the rules`);
+    for (const part of shown) {
+      assert.ok(next[at(next) + 1].content.includes(part), `the moment lacks "${part}"`);
+    }
+    console.log(`  after ${what}: read again ${tokens(next.slice(at(next)))} tokens before, ${tokens(next.slice(firstChange(last, next)))} after`);
+    last = next;
+    change();
+  }
+  model.close();
+});
+
 // ---- the prompt on its own ----
 
 const line = (seq, authorType, content) => ({ id: `m${seq}`, seq, authorType, characterId: authorType === "player" ? hero.id : null, content, intent: null });
@@ -144,7 +179,16 @@ const state = (extra = {}) => ({
   momentApart: true,
   ...extra,
 });
-const lines = (messages) => messages.map((message) => message.content).join("\n").split("\n").filter(Boolean).sort();
+// The same with the sheets' lines cut into their figures: a sheet in two parts
+// takes the slots off the line that lists the spells, says each hero's name
+// again over their changing lines, and says in its heading where those are.
+const parts = (messages) => messages.flatMap((message) => message.content.split(/\n| \| /)).map((text) => text.trim()).filter(Boolean);
+const NOW_HEADING = "Party, as they stand now:";
+const figures = (messages) =>
+  parts(messages)
+    .filter((text) => text !== ARC_TURNING_HEADING && text !== NOW_HEADING && !/^- [^(]+ characterId=\S+$/.test(text))
+    .map((text) => (text.startsWith("Party (their hit points") ? "Party:" : text))
+    .sort();
 const standingOf = (messages) => messages.find((message) => message.content.startsWith(THIS_TURN_HEADING)).content;
 const momentOf = (messages) => messages.find((message) => message.content.startsWith(THIS_MOMENT_HEADING)).content;
 
@@ -189,7 +233,12 @@ await test("the split loses, adds and repeats no line of what the model reads", 
     assert.equal(two.length, one.length + 1, "one message more");
     // The planned events say again that they are secret, away from the arc's
     // own heading, which said it for them.
-    assert.deepEqual(lines(two).filter((text) => text !== ARC_TURNING_HEADING), lines(one));
+    assert.deepEqual(figures(two), figures(one));
+    // Each hero's changing lines stand under their name and id, once.
+    for (const sheet of listSheets(world.campaignId)) {
+      assert.equal(momentOf(two).split(`- ${sheet.name} characterId=${sheet.id}\n  HP `).length, 2, `${sheet.name}'s numbers are not under their name`);
+      assert.ok(standingOf(two).includes(`characterId=${sheet.id} played by`), "who they are stands");
+    }
     const moved = state(extra);
     buildDmMessages(moved, history);
     const { historyStart, historyEnd, promptMessages } = moved.contextTrace.shape;
@@ -271,7 +320,7 @@ await test("turns of ordinary play leave the standing state as it was", () => {
     for (const part of shown) {
       assert.ok(momentOf(next).includes(part), `the moment lacks "${part}" when ${what}`);
     }
-    assert.deepEqual(lines(next).filter((text) => text !== ARC_TURNING_HEADING), lines(build({ momentApart: false })), `a line was lost or said twice when ${what}`);
+    assert.deepEqual(figures(next), figures(build({ momentApart: false })), `a line was lost or said twice when ${what}`);
     // A change in the first message had both and the transcript read again,
     // as the one message does.
     const before = tokens(asOne(next).slice(firstChange(asOne(last), asOne(next))));
@@ -284,6 +333,51 @@ await test("turns of ordinary play leave the standing state as it was", () => {
   console.log(`  ${turns.length} turns together: ${spent} before, ${kept} after (standing state ${tokens([{ content: standingOf(last) }])}, moment ${tokens([{ content: momentOf(last) }])})`);
 });
 
+await test("what play does to the sheets leaves the standing state as it was", () => {
+  let sheets = listSheets(world.campaignId);
+  let events = new Map();
+  let between = new Map();
+  let elsewhere = new Map();
+  const on = (name, change) => {
+    sheets = sheets.map((sheet) => (sheet.name === name ? { ...sheet, ...change(sheet) } : sheet));
+  };
+  const turns = [
+    ["a trap hurts Kara", () => on("Kara", () => ({ currentHp: 3, tempHp: 2, conditions: ["poisoned"] })), ["HP 3/", "Conditions: poisoned"]],
+    ["Iris spends a slot and holds Bless", () => on("Iris", (sheet) => ({ concentratingOn: "Bless", spellcasting: { ...sheet.spellcasting, slots: { ...sheet.spellcasting.slots, 1: { max: 4, used: 1 } } } })), ["Spell slots: L1 3/4 L2 2/2 | Concentrating on: Bless"]],
+    ["Kara finds a lantern", () => on("Kara", (sheet) => ({ equipment: [...sheet.equipment, { name: "Hooded Lantern", qty: 1 }] })), ["Hooded Lantern"]],
+    ["Kara is paid", () => on("Kara", () => ({ gold: 77 })), ["Purse: 77 gp"]],
+    ["an event is recorded", () => { events = new Map([[sheets[0].id, ["Broke the mill's lock."]]]); }, ["Recent developments: Broke the mill's lock."]],
+    ["Iris falls ill", () => { between = new Map([[sheets[1].id, ["Sewer Plague, day 1"]]]); }, ["Sewer Plague, day 1"]],
+    ["Iris goes off on her own", () => { elsewhere = new Map([[sheets[1].id, "The quay"]]); }, ["NOT IN THIS SCENE: elsewhere, at The quay."]],
+    ["Kara dies", () => {
+      on("Kara", () => ({ currentHp: 0, conditions: ["unconscious"], deathSaves: { successes: 0, failures: 3, stable: false, dead: true } }));
+      events = new Map([[sheets[0].id, ["Broke the mill's lock.", "Died at the wheel."]]]);
+    }, ["| DEAD", "Broke the mill's lock. | Died at the wheel."]],
+  ];
+  const build = (extra = {}) => buildDmMessages(state({ sheets, recentEventsByCharacter: events, betweenBySheet: between, elsewhere, ...extra }), history);
+  let last = build();
+  let spent = 0;
+  let after = 0;
+  // The layout as it was: a sheet that changed changed the standing state,
+  // and all behind the rules was read again.
+  const behindRules = (messages) => tokens(messages.slice(messages.findIndex((message) => message.content.startsWith(THIS_TURN_HEADING))));
+  for (const [what, play, shown] of turns) {
+    play();
+    const next = build();
+    assert.equal(standingOf(next), standingOf(last), `the standing state changed when ${what}`);
+    for (const part of shown) {
+      assert.ok(momentOf(next).includes(part), `the moment lacks "${part}" when ${what}`);
+    }
+    assert.deepEqual(figures(next), figures(build({ momentApart: false })), `a line was lost or said twice when ${what}`);
+    const now = tokens(next.slice(firstChange(last, next)));
+    spent += behindRules(next);
+    after += now;
+    console.log(`  ${what}: read again ${behindRules(next)} tokens before, ${now} after`);
+    last = next;
+  }
+  console.log(`  ${turns.length} turns together: ${spent} before, ${after} after`);
+});
+
 await test("a round of a fight leaves the standing state and the moment as they were", () => {
   const hurt = listSheets(world.campaignId).map((sheet) => ({ ...sheet, currentHp: 1 }));
   const first = buildDmMessages(state({ encounter }), history);
@@ -291,7 +385,7 @@ await test("a round of a fight leaves the standing state and the moment as they 
   assert.equal(standingOf(next), standingOf(first));
   assert.equal(momentOf(next), momentOf(first));
   assert.ok(!standingOf(first).includes("  HP ") && !momentOf(first).includes("  HP "), "hit points are told with the round");
-  assert.ok(standingOf(buildDmMessages(state(), history)).includes("Party:\n"), "out of a fight the sheets stand");
+  assert.ok(standingOf(buildDmMessages(state(), history)).includes("  Languages ("), "who the heroes are and what they can do stands");
 });
 
 await test("asked to follow the transcript, the moment still does", () => {

@@ -322,11 +322,11 @@ export type DmGameState = {
   // With stateAfterRules, for a narrator whose server keeps the prompt it
   // read (a local llama-server): the state as two messages, both before the
   // transcript. The first holds what ordinary play leaves alone (the premise,
-  // the world, the canon, the sheets out of a fight) and stays byte for byte
-  // the same from turn to turn; the second opens on THIS_MOMENT_HEADING and
-  // holds the rest. As one message, a new line of chat or a step into the
-  // next room had the whole state read again with the transcript, thousands
-  // of tokens a turn. What the newest lines pick, a move, a tool call of
+  // the world, the canon, who the heroes are and what they can do) and stays
+  // byte for byte the same from turn to turn; the second opens on
+  // THIS_MOMENT_HEADING and holds the rest. As one message, a new line of
+  // chat or a step into the next room had the whole state read again with the
+  // transcript, thousands of tokens a turn. What the newest lines pick, a move, a tool call of
   // ordinary play or a fight's every blow changes moves to the second message
   // (buildGameStateBlock `turning`).
   // In a fight it is three: see fightStateLast.
@@ -722,12 +722,13 @@ export function describeSheet(
 
 type DescribeSheetOptions = { encumbrance?: boolean; ownerUserId?: string; authors?: string[]; compact?: boolean; romance?: boolean; advances?: boolean };
 
-// The same sheet in two parts, for a fight whose state is told after the
-// transcript (fightStateLast): who they are and what they can do, which a
-// blow leaves alone, and what a round spends or changes (hit points, slots,
-// uses, conditions, gear, pets). A line of a new kind belongs to the second
-// unless nothing in a fight can change it: one that stands and then changes
-// has the narrator read the whole transcript again.
+// The same sheet in two parts, for a narrator whose server keeps the prompt
+// it read (buildGameStateBlock sheetsApart): who they are and what they can
+// do, which play leaves alone short of a level, and what play spends or
+// changes (hit points, slots, uses, conditions, gear, the purse, pets). In a fight the second follows the
+// transcript (fightStateLast), else it rides in the moment. A line of a new
+// kind belongs to the second unless nothing at the table can change it: one
+// that stands and then changes has the narrator read all that follows again.
 function describeSheetApart(sheet: CharacterSheet, playedBy: string, options: DescribeSheetOptions): { stands: string; now: string } {
   const lines = sheetLines(sheet, playedBy, options, true);
   const part = (stands: boolean) => lines.filter((line) => Boolean(line.stands) === stands).map((line) => line.text);
@@ -1752,10 +1753,16 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
         .join("\n")}`,
     );
   }
-  // In a fight every blow, slot and condition rewrites a sheet.
+  // Every blow, coin, slot and condition rewrites a sheet, in a fight and out
+  // of one: a hero's death told in a recorded event had 49,000 tokens read
+  // again (2026-12-24), the sheets standing before the transcript. Not for a
+  // call packed for a small window: its tools and rules follow the players'
+  // words, so its prompt is read from the start anyway, and the second name
+  // and heading cost it a tool group.
   const partyNow: string[] = [];
-  (fightLast ? sections : state.encounter ? turning : sections).push(
-    `${fightLast ? "Party (their hit points, slots, uses, conditions and gear change with the fight and are told as they stand under GAME STATE, THIS ROUND):" : "Party:"}\n${sheets
+  const sheetsApart = fightLast || Boolean(state.momentApart && !state.ruleContext);
+  (state.encounter && !sheetsApart ? turning : sections).push(
+    `${sheetsApart ? 'Party (their hit points, slots, uses, conditions, gear and purse change in play and are told as they stand under "Party, as they stand now"):' : "Party:"}\n${sheets
       .map((sheet) => {
         const described = [
           sheet,
@@ -1771,7 +1778,7 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
             romance: romanceOn,
           },
         ] as const;
-        const apart = fightLast ? describeSheetApart(...described) : null;
+        const apart = sheetsApart ? describeSheetApart(...described) : null;
         const base = apart ? apart.now : describeSheet(...described);
         const events = state.recentEventsByCharacter?.get(sheet.id);
         const between = state.betweenBySheet?.get(sheet.id);
