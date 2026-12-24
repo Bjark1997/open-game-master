@@ -9,7 +9,9 @@
 //    the last call and told so, a correction, a turn's retry: each request's
 //    messages open on every message of the request before it, byte for byte;
 // 2. each call still ends on the table's language, said once for each call;
-// 3. an English table is sent no such note, and the note's distances back no
+// 3. the notes the turn's end adds (tools closed, an empty last reply) stay
+//    for the guard's rewrite;
+// 4. an English table is sent no such note, and the note's distances back no
 //    figure the prose made up.
 //
 // Usage: node scripts/test-turn-calls-append.mjs
@@ -20,6 +22,7 @@ import { call, failure, fakeModel, reply, settleQueue } from "./lib/enforce-narr
 
 const { languageDirective, isLanguageNote } = await import("../src/lib/dm/table-language-logic.ts");
 const { FIGHT_BEGUN_NOTE } = await import("../src/lib/prompt-boundary.ts");
+const { TOOLS_CLOSED_NOTE } = await import("../src/lib/dm/model.ts");
 const { unrolledFigure } = await import("../src/lib/dm/engine-boundary.ts");
 const { traceTurn } = await import("../src/lib/dm/turn-trace-logic.ts");
 const { getDmTurn, getLatestDmTurnId } = await import("../src/lib/db/dm-turns.ts");
@@ -120,6 +123,33 @@ await test("a call refused again and again: the last call is told what was not d
   const last = requests[3].messages.slice(-2).map(text);
   assert.match(last[0], /^\[System\] Not done this turn/);
   assert.equal(last[1], NOTE);
+});
+
+await test("the rescue of an empty turn and the guard's rewrite after it go on from what was read", async () => {
+  const wrong = "Kara zaubert Hold Person. Der Nebel legt sich über den Hof, und irgendwo schlägt eine Tür im kalten Wind.";
+  model.claims([[{ kind: "cast", caster: kara.id, spell: "Hold Person", quote: "Kara zaubert Hold Person." }]]);
+  const { requests } = await send("Ich warte.", [
+    reply({ text: "" }), reply({ text: "" }), reply({ text: "" }),
+    reply({ text: wrong }),
+    reply({ text: "Der Nebel legt sich über den Hof, und irgendwo schlägt eine Tür im kalten Wind. Nichts rührt sich." }),
+  ]);
+  const different = requests.filter((request, at) => JSON.stringify(requests[at - 1]?.messages) !== JSON.stringify(request.messages));
+  assertAppends(different, 3);
+  assert.ok(different.some((request) => /Tools are closed for this turn/.test(text(request.messages.at(-1)))), "the rescue ran");
+  assert.equal(different.at(-1).messages.at(-2).role, "assistant", "the guard's rewrite ran");
+});
+
+await test("a last call that came back empty keeps the note it was asked again with", async () => {
+  const wrong = "Kara zaubert Hold Person. Der Regen läuft über die Schindeln, und der Hof liegt still in der Dämmerung.";
+  world.dice(new Array(40).fill(15));
+  model.claims([[], [], [], [{ kind: "cast", caster: kara.id, spell: "Hold Person", quote: "Kara zaubert Hold Person." }]]);
+  const { requests } = await send("Ich sehe mich um.", [
+    reply({ calls: [roll()] }), reply({ calls: [roll()] }), reply({ calls: [roll()] }),
+    reply({ text: "" }), reply({ text: wrong }),
+    reply({ text: "Der Regen läuft über die Schindeln, und der Hof liegt still in der Dämmerung. Niemand kommt." }),
+  ]);
+  assertAppends(requests, 5);
+  assert.ok(requests.some((request) => text(request.messages.at(-1)) === TOOLS_CLOSED_NOTE), "asked again, told so");
 });
 
 await test("a fight begun in the turn says its rules after what was read", async () => {
