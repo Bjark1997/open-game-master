@@ -26,6 +26,7 @@ import { hiddenNow } from "@/lib/dm/board-hidden";
 import { getRoll, type StoredRoll } from "@/lib/db/rolls";
 import { awayRefusal, canCrossAway } from "@/lib/dm/fight-away-logic";
 import { sceneCallRefusal } from "@/lib/dm/party-split";
+import { holdChange } from "@/lib/dm/held-changes";
 import { LOOK_GATED, lentGearHeld, lookedOnly, lootLookedOnly, moveUnstated, spendUnasked } from "@/lib/dm/player-word";
 import { isValidExpression } from "@/lib/dice";
 import { spellFactsFor, spellMechanicsFor } from "@/lib/content";
@@ -72,6 +73,11 @@ export type GateContext = {
   // the players'-words gates below hold the model's calls, never the
   // engine's, and no read of those words is made for it.
   engine?: boolean;
+  // With `engine`: the call carries out what the narration told, which no
+  // line of the players declared (the credit of coin found, item-claims.ts).
+  // It is held to the words that only look as the narrator's own call is, so
+  // the server never pays what the narrator was refused for the same line.
+  story?: boolean;
 };
 
 // The call to run (its arguments, perhaps with the server's own roll in
@@ -119,7 +125,7 @@ export function gateAiCall(name: string, rawArguments: string, ctx: GateContext)
   }
   // Dice sent to a damage or healing tool are rolled by the server whoever
   // sends them (the console's forms take dice too).
-  if (ctx.turn.actor !== "ai" || ctx.engine) {
+  if (ctx.turn.actor !== "ai" || (ctx.engine && !ctx.story)) {
     return NUMBER_TOOLS.has(name) && typeof args.dice === "string" ? number(ctx, args, name === "heal" ? "healing" : "damage", targetOf(name, args)) : { args: rawArguments };
   }
   // A stand-in plays a lent hero with what it carries; giving its gear away
@@ -133,8 +139,14 @@ export function gateAiCall(name: string, rawArguments: string, ctx: GateContext)
     const ref = String((typeof args.characterId === "string" ? args.characterId : args.token) ?? "");
     const looked = ref ? lookedOnly(ctx.campaign.id, ctx.turn, resolveSheetRef(ref, [...ctx.sheetsById.values()], ctx.sheetsById) ?? null) : null;
     if (looked) {
+      // Remembered for the turn: the narration that tells the same change is
+      // not carried out by the server either (item-claims.ts settleItemClaims).
+      holdChange(ctx.turn, name, args);
       return { result: looked };
     }
+  }
+  if (ctx.engine) {
+    return { args: rawArguments };
   }
   switch (name) {
     case "apply_damage":

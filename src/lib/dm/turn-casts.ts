@@ -155,11 +155,11 @@ export function castSlotlessFor(context: TurnContext, turn: DmTurn): (cast: { ca
 // settleItemClaims): through the same rails as a model's call, and beside
 // them in the turn's conversation, so a turn read again finds it recorded
 // and a turn taken back takes it back too.
-export async function runItemCall(context: TurnContext, turn: DmTurn, call: EngineItemCall | FightCall): Promise<Record<string, unknown>> {
+export async function runItemCall(context: TurnContext, turn: DmTurn, call: EngineItemCall | FightCall, how: { story?: boolean } = {}): Promise<Record<string, unknown>> {
   const id = `item_${turn.conversation.length}`;
   const rawArguments = JSON.stringify(call.args);
   turn.conversation.push({ role: "assistant", content: "", tool_calls: [{ id, type: "function", function: { name: call.name, arguments: rawArguments } }] });
-  const outcome = await answerModelCall(context, turn, { id, name: call.name, rawArguments, engine: true });
+  const outcome = await answerModelCall(context, turn, { id, name: call.name, rawArguments, engine: true, story: how.story });
   turn.conversation.push({ role: "tool", tool_call_id: id, content: JSON.stringify(outcome) });
   saveDmTurn(turn);
   return outcome as Record<string, unknown>;

@@ -132,7 +132,8 @@ import { partingOwed, readParting, sceneCutDue, sceneHistory } from "@/lib/dm/pa
 import { noteUnrecordedDeeds } from "@/lib/dm/deed-claims";
 import { recordDeclaredDeeds, settleStoryMoves } from "@/lib/dm/story-moves-settle";
 import { itemsReadable, openItems, readItemMoves, settleItemClaims, standingClaims } from "@/lib/dm/item-claims";
-import { coinBesidePurchases, handOffsBesideRolls, rollingBeat, unrecordedItemsPrompt } from "@/lib/dm/item-claims-logic";
+import { heldChangesOf } from "@/lib/dm/held-changes";
+import { coinBesidePurchases, handOffsBesideRolls, heldBack, rollingBeat, unrecordedItemsPrompt } from "@/lib/dm/item-claims-logic";
 import { callsAfterRoll, heldForRoll, waitsForRoll } from "@/lib/dm/roll-order-logic";
 import type { ItemClaim } from "@/lib/dm/item-read-logic";
 import { exchangeWords } from "@/lib/dm/story-moves";
@@ -2108,7 +2109,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
               openItems(campaign, {
                 turn,
                 sheets,
-                claims: await itemsIn(narration),
+                claims: heldBack(await itemsIn(narration), heldChangesOf(turn)),
                 pending: toolCalls.map((toolCall) => ({ name: toolCall.name, args: argsObject(toolCall.rawArguments), result: null })),
               }).owed,
             )
@@ -2605,7 +2606,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       turn,
       sheets,
       claims: itemClaims,
-      run: (call) => runItemCall(context, turn, call),
+      run: (call, how) => runItemCall(context, turn, call, how),
       look: (owed) => itemsStanding(turn.narrationParts.join("\n\n"), owed),
       unasked: !itemNudged,
       told: turn.narrationParts.join("\n\n"),
