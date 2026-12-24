@@ -11,6 +11,7 @@ import { localeOfTableLanguage } from "@/lib/i18n/locale";
 import { readerSystem } from "@/lib/dm/claims-logic";
 import { collectExchanges, type GuardMessage } from "@/lib/dm/engine-boundary";
 import { gearKindOf } from "@/lib/dm/gear-hands";
+import { heldChangesOf } from "@/lib/dm/held-changes";
 import { askReader } from "@/lib/dm/reader-call";
 import { normalizeSubject } from "@/lib/dm/fact-logic";
 import {
@@ -18,6 +19,7 @@ import {
   ITEM_NOTES_PER_EXCHANGE,
   engineItemCall,
   foundCoin,
+  heldBack,
   isProvision,
   isUsedUp,
   itemNote,
@@ -385,7 +387,10 @@ export async function settleItemClaims(
     turn: DmTurn | null;
     sheets: readonly CharacterSheet[];
     claims: readonly ItemClaim[];
-    run?: (call: EngineItemCall) => Promise<Record<string, unknown>>;
+    // `story` marks a call that carries out what the narration told, which
+    // no line of the players declared: it is held to their words as the
+    // narrator's own call is (ai-gate.ts GateContext.story).
+    run?: (call: EngineItemCall, how?: { story?: boolean }) => Promise<Record<string, unknown>>;
     // The second look at what is the narrator's to settle (standingClaims),
     // where the turn has the narration to ask it of.
     look?: (owed: readonly ItemClaim[]) => Promise<ItemClaim[]>;
@@ -398,6 +403,13 @@ export async function settleItemClaims(
   },
 ): Promise<{ applied: number; noted: number; unresolved: readonly ItemClaim[]; pendingTransfers: readonly ItemClaim[] }> {
   let changed = expireItemNotes(campaign.id);
+  // What a call of this turn tried and the players' words held back is not
+  // carried out by the server because the story told it (heldBack).
+  const claims = heldBack(input.claims, heldChangesOf(input.turn));
+  if (claims.length < input.claims.length) {
+    console.warn(`[items] turn ${input.turn?.id ?? "(none)"}: ${input.claims.length - claims.length} claim(s) the players' words had held back are left as refused`);
+  }
+  input = { ...input, claims };
   const open = openItems(campaign, input);
   const looked = input.look ? await input.look(open.owed) : [...open.owed];
   let applied = 0;
@@ -428,7 +440,7 @@ export async function settleItemClaims(
   for (const claim of looked) {
     const sheet = input.unasked && input.run && input.told !== undefined && !trade.has(claim) && !unpaid(claim) ? getSheetById(claim.character) : null;
     const call = sheet ? foundCoin(claim, { told: input.told ?? "", language: campaign.gameSettings.tableLanguage, purse: purseCopper(sheet) }) : null;
-    const result = call && input.run ? await input.run(call) : null;
+    const result = call && input.run ? await input.run(call, { story: true }) : null;
     if (result && typeof result.error !== "string") {
       applied += 1;
     } else {

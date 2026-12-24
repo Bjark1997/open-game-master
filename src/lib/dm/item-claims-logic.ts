@@ -218,6 +218,30 @@ export function unrecordedItems(claims: readonly ItemClaim[], calls: readonly It
   return open;
 }
 
+// The claims a call of this very turn already tried and the players' words
+// held back (look-only or ask-only lines: ai-gate.ts holdChange). The story
+// then tells the same thing, the reader reads it, and the engine's own credit
+// would pay what the gate refused a moment ago (play log K3 #6: "Ich zähle
+// mein Gold." was refused grant_item, modify_gold and a repeat, the narration
+// said "five gold", and the server credited +5 gp itself). A claim of the
+// same character and way is dropped: coin by direction, whatever the amount
+// the call or the reader gave, a thing by its name.
+export function heldBack(claims: readonly ItemClaim[], held: readonly Pick<ItemCall, "name" | "args">[]): ItemClaim[] {
+  if (!held.length) {
+    return [...claims];
+  }
+  const moves = itemMoves(held.map((call) => ({ ...call, result: null })));
+  return claims.filter((claim) => {
+    const way = claim.change === "gains" ? "in" : "out";
+    return !moves.some(
+      (move) =>
+        (move.who === "*" || move.who === claim.character) &&
+        move.way === way &&
+        (claim.copper !== undefined ? move.money : !move.money && move.item !== undefined && sameLine(claim.item, move.item)),
+    );
+  });
+}
+
 // A hand-off sent in the same reply as the roll that decides it (issue 1165).
 // A player offered an NPC a steel block; the narrator sent relationship_beat
 // gift, whose Persuasion roll failed, and remove_item beside it. The calls of
