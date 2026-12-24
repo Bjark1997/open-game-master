@@ -1104,16 +1104,20 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
           opens: turn.callIndex === (direct.length > 0 ? 1 : 0),
           pinned: rulesFollowTools && !toolsClosed,
         });
+    // After long tool exchanges the last instruction and tool outputs are
+    // often English, so every narrator call ends on the table's language. It
+    // stays in the turn's conversation where it was sent. Added to a copy for
+    // the one call, it was gone from the next, which then departed from what
+    // the narrator had read before that prompt's end; a hybrid model goes back
+    // only to a checkpoint, and read 55K tokens again (82 seconds) inside one
+    // turn. A call asked again finds it last and adds none.
+    const proseLanguage = languageDirective(campaign.gameSettings.tableLanguage);
+    if (proseLanguage && !resolvesCard && turn.conversation.at(-1)?.content !== proseLanguage) {
+      turn.conversation.push({ role: "user", content: proseLanguage });
+    }
     // The card's own tool call stands in for the first reply: the engine
     // resolves it below exactly as a call the model made, and the next call
     // narrates from the result (directCard).
-    // After long tool exchanges the last instruction and tool outputs are
-    // often English. Repeat the table language on each actual narrator call,
-    // without saving duplicate instructions in the campaign conversation.
-    const proseLanguage = languageDirective(campaign.gameSettings.tableLanguage);
-    const narratorMessages = proseLanguage
-      ? [...turn.conversation, { role: "user" as const, content: proseLanguage }]
-      : turn.conversation;
     // The players' words are all the read for an attack they declared needs
     // (attackAsked, below), and it was sent only once the reply was whole:
     // one to two seconds more behind a finished story. Where the narrator's
@@ -1123,14 +1127,13 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // (player-word.ts prepareWordFor).
     let wordsAhead =
       slot !== undefined && !finalCall && turn.callIndex < MAX_MODEL_CALLS - 2 && !startNudged && !inEncounter && !turn.conversation.some((entry) => entry.role === "tool") && rewriteFits(turn.createdAt) && (await readsBesideReply(campaign.settings));
-    const reply: DmCallResult = resolvesCard ? cardReply(direct) : await requestDmMessage(campaign.settings, narratorMessages, {
+    const reply: DmCallResult = resolvesCard ? cardReply(direct) : await requestDmMessage(campaign.settings, turn.conversation, {
       tools,
       harness: {
         campaignId,
         catalogue: dmTurnToolCatalogue(campaign, imageEnabled, leanTools),
         turn: true,
-        // The reminder above is this call's alone; the program is kept
-        // under the turn's own conversation (issue 1308).
+        // The program is kept under the turn's own conversation (issue 1308).
         conversation: turn.conversation,
       },
       // Fitted again to the window before it goes: the prompt has grown by
