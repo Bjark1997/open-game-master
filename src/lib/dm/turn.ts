@@ -126,6 +126,7 @@ import { drawStopsCast, intentAnswered, intentCorrection, isStoredCast, returned
 import { handleCompleteBeat } from "@/lib/dm/arc";
 import { markActiveBeat, settleEarlyTicks, tickWaypointsFromCalls } from "@/lib/dm/waypoint-tick";
 import { enforceEngineBoundary } from "@/lib/dm/narration-guard";
+import { moveHeldOff, moveUnstated, prepareWordFor } from "@/lib/dm/player-word";
 import { noteUnstartedFight, settleFightTold } from "@/lib/dm/fight-told";
 import { mostlyEnglishNarration, textKey } from "@/lib/language/text-logic";
 import { partingOwed, readParting, sceneCutDue, sceneHistory } from "@/lib/dm/party-split";
@@ -1481,6 +1482,19 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       // move answered ok.
       const door = modelCallArguments(campaign, locationCall.name, locationCall.rawArguments, sheets);
       const rawArguments = "refusal" in door ? "" : door.rawArguments;
+      // The party goes where its players' words say it goes: the AI's own
+      // move_party is held to them here, as everywhere else it is called
+      // (this batch runs the handlers itself, so the dispatch's gate never
+      // saw it: play test r33, a look moved the party to the village square).
+      if (locationCall.name === "move_party" && !("refusal" in door)) {
+        await prepareWordFor(campaign, turn, rawArguments, "move_party");
+        const held = moveHeldOff(campaignId, turn) ?? moveUnstated(campaignId, turn);
+        if (held) {
+          locationResults.set(locationCall.id ?? locationCall.name, held);
+          refused.add(locationCall);
+          continue;
+        }
+      }
       // A move_party lands where a travel spell cast earlier takes it, and
       // one sent beside that spell's cast waits for it (issue 1352,
       // src/lib/dm/magic-arrival.ts).

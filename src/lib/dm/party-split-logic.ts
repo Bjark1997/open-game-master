@@ -710,6 +710,47 @@ export function parseParting(reply: string, party: readonly Named[], words: stri
   return { ids, to: there ? `${there.charAt(0).toUpperCase()}${there.slice(1)}` : "" };
 }
 
+// Whether the same reading found someone walking somewhere this turn, whoever
+// else stays (play test 14, K1#8: "Ich gehe zum Händler und frage, was eine
+// Fackel kostet." was read way 1, near true, to "zum Händler", while the word
+// reading said moves=false, and move_party was refused as unstated). A
+// second, independent reading of the same lines: a character with a way of 1
+// or more, a place or a place within call, words the players really wrote
+// that do not end as a question, and nobody said to have only planned it.
+export function parseWalk(reply: string, party: readonly Named[], words: string): boolean {
+  const start = reply.indexOf("{");
+  const end = reply.lastIndexOf("}");
+  if (start < 0 || end <= start) {
+    return false;
+  }
+  let record: { who?: unknown; done?: unknown } | null = null;
+  try {
+    const parsed: unknown = JSON.parse(reply.slice(start, end + 1));
+    record = parsed && typeof parsed === "object" ? (parsed as { who?: unknown; done?: unknown }) : null;
+  } catch {
+    return false;
+  }
+  if (!record || !Array.isArray(record.who) || record.done === false) {
+    return false;
+  }
+  const said = textKey(words);
+  return record.who.some((entry) => {
+    const { name, way, to, near, quote } = (entry ?? {}) as { name?: unknown; way?: unknown; to?: unknown; near?: unknown; quote?: unknown };
+    const step = typeof way === "number" || (typeof way === "string" && way.trim() !== "") ? Number(way) : Number.NaN;
+    return (
+      typeof name === "string" &&
+      party.some((member) => textKey(member.name) === textKey(name)) &&
+      Number.isInteger(step) &&
+      step >= 1 &&
+      (near === true || (typeof to === "string" && to.trim() !== "")) &&
+      typeof quote === "string" &&
+      !ASKED.test(quote) &&
+      textKey(quote).length >= 3 &&
+      said.includes(textKey(quote))
+    );
+  });
+}
+
 // What the storyteller is told as the turn opens, when the players' words
 // part the party: who is not going, and the call that says so.
 export function partingBlock(parting: PartyParting, present: readonly Named[]): string {

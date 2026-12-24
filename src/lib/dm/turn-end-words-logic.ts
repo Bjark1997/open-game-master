@@ -119,3 +119,28 @@ export function turnEndInWords(text: string, language: string): boolean | null {
   }
   return named || !(words.turn.test(text) || ENGLISH_TURN.test(text)) ? false : null;
 }
+
+// The walks among those words, where the GM would move the party: a verb of
+// going with a place after it ("Ich gehe zum Händler und frage ...", "Wir
+// gehen in den Wald", "Ich trete an den Stand"). The same stems the deeds use,
+// without the blows. "gehe die Waren durch" or "gehe auf das Angebot ein" are
+// no walk, so only a place word follows ("in" and "ins" directly), and a
+// question, a refusal or a condition states none. The union with the reader's
+// moves flag (player-word.ts moveUnstated): the reader weighs a line that also
+// asks, and a table of one has no parting read to say it.
+const GERMAN_WALKS = [
+  word("(?:geh|lauf|läuf|renn|eil|marschier|schleich|reit|fahr|schwimm)\\p{L}*\\s+(?:\\p{L}+\\s+){0,2}?(?:zu|zum|zur|nach|zurück|hinein|hinaus|hinüber)"),
+  word("(?:geh|lauf|läuf|renn|eil|marschier|schleich|reit|fahr|schwimm)\\p{L}*\\s+(?:(?:jetzt|dann|nun|alle|zusammen)\\s+)?(?:in|ins)"),
+  word("(?:begeb|bewege?t?|näher)\\p{L}*\\s+(?:mich|uns|sich)\\s+(?:\\p{L}+\\s+){0,2}?(?:zu|zum|zur|nach|in|ins|hinein|hinaus)"),
+  word("tret\\p{L}*\\s+(?:wir\\s+)?(?:zu|zum|zur|an|ein|ins)"),
+];
+
+export function declaresWalkInWords(text: string, language: string): boolean {
+  const words = WORDS[language];
+  if (language !== "german" || !words) {
+    return false;
+  }
+  return text
+    .split(/(?<=[.!?\n])/)
+    .some((sentence) => !/[?¿]\s*$/.test(sentence.trim()) && !words.not.test(sentence) && !words.condition.test(sentence) && GERMAN_WALKS.some((pattern) => pattern.test(sentence)));
+}

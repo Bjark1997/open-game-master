@@ -91,6 +91,9 @@ export type PartyState = {
   cut: PartyCut | null;
   came: PartyCame | null;
   parting: PartyParting | null;
+  // The newest line (its seq) the parting read found someone walking in this
+  // turn, parted or not; null when it found none (party-split-logic.ts parseWalk).
+  walk: number | null;
 };
 
 export const PARTY_ITEM_NAME_MAX = 80;
@@ -122,6 +125,7 @@ export function emptyParty(): PartyState {
     cut: null,
     came: null,
     parting: null,
+    walk: null,
   };
 }
 
@@ -173,6 +177,7 @@ export function normalizeParty(raw: unknown): PartyState {
     cut: normalizeCut(record.cut),
     came: normalizeCame(record.came),
     parting: normalizeParting(record.parting),
+    walk: Number.isInteger(record.walk) && Number(record.walk) > 0 ? Number(record.walk) : null,
   };
 }
 
