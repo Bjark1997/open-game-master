@@ -55,7 +55,8 @@ export function oweTurnAfterRestart(campaignId: string): void {
   }
 }
 
-// Whether the table's narration waits on a player's dice outside a fight: a
+// Whether the table's narration waits on a player's dice outside a fight (or
+// on an opportunity-attack card inside one, below): a
 // check the storyteller asked for, its card with the player. That turn has
 // not written its narration yet; it does when the dice land
 // (turn.ts resumeDmTurn). A fight keeps its own ways for a story that goes on
@@ -68,7 +69,21 @@ function narrationWaitsOnDice(campaignId: string): boolean {
     return false;
   }
   const encounter = getActiveEncounter(campaignId);
-  return !encounter || encounter.kind === "scene";
+  if (!encounter || encounter.kind === "scene") {
+    return true;
+  }
+  // A fight's open cards keep their own ways, except one: the ask before a
+  // character's opportunity attack, put out while an enemy's walk is the
+  // turn's own last call (opportunity-ask.ts). That turn has told nothing yet
+  // (its miss, its dash and the walk are on the table, none in the
+  // transcript), so the next player's line ran a turn that read "Sharn" then
+  // "Sera" with the GM's whole beat missing, and the beat was told later above
+  // that line (play log K5#25/#26). The card's clock answers it within
+  // seconds whenever another player is at the table, which is exactly when a
+  // line can arrive; with no clock nobody else is here and nothing is held.
+  return listPendingForTurn(parked.id).some(
+    (pending) => pending.status === "pending" && pending.parkedFor === "opportunity" && Boolean(pending.carry?.ask?.deadline),
+  );
 }
 
 // Coalesces DM turns so rapid-fire player actions cannot pile up N full
