@@ -16,7 +16,9 @@
 //   - a snapshot the server lost, or one that turned out not to be reused,
 //     is written again;
 //   - a server that forgets a first message its slot still held has it saved
-//     after a turn's first call and put back after every turn;
+//     after a turn's first call and put back after every turn, written again
+//     once the standing state after it has changed and stayed, and left alone
+//     between two turns of a fight unless it is seen to forget there too;
 //   - a companion's answer to a question and an out-of-character answer are
 //     read on the table's own slot, from the first messages of its turns.
 import assert from "node:assert/strict";
@@ -31,7 +33,7 @@ process.env.DM_TURN_WARMUP = "1";
 
 const { THIS_MOMENT_HEADING } = await import("../src/lib/prompt-boundary.ts");
 const { test, finish } = suite("test-enforce-prompt-snapshot");
-const { fileToWrite, helperSlotFor, slotActionsOffered, slotIsEmpty, snapshotFileName, turnSlotFor, withEntry, withoutFile, SNAPSHOT_FILES } =
+const { fileToWrite, helperSlotFor, slotActionsOffered, slotIsEmpty, snapshotFileName, snapshotServes, turnSlotFor, withEntry, withoutFile, SNAPSHOT_FILES } =
   await import("../src/lib/dm/prompt-snapshot-logic.ts");
 
 // ---- the choices, on their own ----
@@ -73,6 +75,17 @@ await test("A first message is saved to the file that holds it, else an unused n
   assert.equal(next.length, SNAPSHOT_FILES);
   assert.ok(!next.some((entry) => entry.key === "k2"), "the first message the file held is still listed");
   assert.equal(withoutFile(next, name(2)).length, SNAPSHOT_FILES - 1);
+});
+
+await test("A snapshot serves with this fight's rules and the standing state as it is, once that state has stayed for a turn.", () => {
+  const entry = { file: "f", key: "k", at: 1, clean: true, fight: "goblins", standing: "a" };
+  assert.equal(snapshotServes(undefined), false);
+  assert.equal(snapshotServes({ ...entry, clean: false }), false);
+  assert.equal(snapshotServes(entry), true);
+  assert.equal(snapshotServes(entry, { standing: "a" }), true, "a fight's snapshot serves out of it");
+  assert.equal(snapshotServes(entry, { fight: "wolves", standing: "a" }), false);
+  assert.equal(snapshotServes(entry, { fight: "goblins", standing: "b" }), false, "a snapshot with an older state was kept");
+  assert.equal(snapshotServes(entry, { fight: "goblins", standing: "b" }, false), true, "one change of the state had half a gigabyte written");
 });
 
 await test("A server says it saves slots by refusing an unknown action by name; a slot that has read nothing means the server restarted.", () => {
@@ -381,6 +394,48 @@ await test("A question to a companion and one out of character are read on the t
   assert.ok(advice.messages[0].content.length < 4_000);
   assert.equal(advice.id_slot, 1, "advice was read over the turn's prompt");
   talk.close();
+});
+
+// The standing state after the rules is kept from turn to turn as well
+// (prompt.ts momentApart): a snapshot older than it had the slot go back to
+// the one before, and the new one was read again every turn.
+await test("A server that forgets has its snapshot written anew once the standing state changed and stayed.", async () => {
+  const { insertFact } = await import("../src/lib/db/facts.ts");
+  const play = async (line) => {
+    fresh();
+    model.script([reply({ text: `The yard is still. ${line}` })]);
+    await model.turn(world, line, alden.id, alden.userId);
+    await quiet();
+    return actions();
+  };
+  assert.deepEqual(await play("I sit on the trough."), ["restore:0:1"]);
+  insertFact({ campaignId: world.campaignId, category: "npc", subject: "The miller", fact: "The miller sleeps in the loft.", source: "manual" });
+  assert.deepEqual(await play("I ask after the miller."), ["restore:0:1"], "a state that had only just changed had a snapshot written");
+  assert.deepEqual(await play("I stand up again."), ["save:0:1", "restore:0:1"], "the snapshot put back still holds the old state");
+  assert.deepEqual(await play("I look down the lane."), ["restore:0:1"], "the snapshot was written though it holds this state");
+});
+
+await test("Between two turns of a fight the slot is left as it is, until the server is seen to forget there too.", async () => {
+  const goblin = await ambush("Yard Goblin");
+  const play = async (line, cached = 20_000) => {
+    fresh();
+    model.slots.cached = cached;
+    // Alden's turn stays his: nothing here ends it.
+    model.script([reply({ text: `The goblin circles, blade low. ${line}` })]);
+    await model.turn(world, line, alden.id, alden.userId);
+    model.slots.cached = 20_000;
+    await quiet();
+    assert.ok(world.encounter(), "the fight ended");
+    return actions();
+  };
+  assert.ok(goblin);
+  assert.ok(actions().at(-1).startsWith("restore:0:"), "the turn the fight began in ended with nothing put back");
+  assert.ok(!(await play("What does it carry?")).includes("restore:0:1"), "the slot was put back in the middle of the fight");
+  assert.deepEqual(await play("Is it alone?"), [], "a slot the fight goes on from was touched");
+  assert.deepEqual(await play("Can I reach the ladder?", 0), ["restore:0:1"], "a server that forgot a fight's prompt was trusted with the next");
+  assert.deepEqual(await play("Where is the door?"), ["restore:0:1"]);
+  await kit.endFight();
+  await quiet();
 });
 
 for (const slots of [2, 3]) {

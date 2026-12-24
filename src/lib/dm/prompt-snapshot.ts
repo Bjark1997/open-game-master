@@ -47,6 +47,7 @@ import {
   withEntry,
   withoutFile,
   type HelperHold,
+  type PromptCarried,
   type SnapshotEntry,
 } from "@/lib/dm/prompt-snapshot-logic";
 import { endpointKind } from "@/lib/dm/sampling-logic";
@@ -103,6 +104,10 @@ type Narrator = {
   // being put back.
   fresh: Set<number>;
   refreshing: Map<number, Promise<void>>;
+  // What each slot's last turn carried after its first message (hashes).
+  carried: Map<number, PromptCarried>;
+  // Slots left as a fight's turn ended them, for the next to go on from.
+  leftInFight: Set<number>;
 };
 
 declare global {
@@ -198,6 +203,8 @@ async function probe(address: NarratorAddress): Promise<Narrator | null> {
     expected: new Set(),
     fresh: new Set(),
     refreshing: new Map(),
+    carried: new Map(),
+    leftInFight: new Set(),
   };
   narrator.auth = auth;
   try {
@@ -225,6 +232,8 @@ async function probe(address: NarratorAddress): Promise<Narrator | null> {
     narrator.restored.clear();
     narrator.expected.clear();
     narrator.fresh.clear();
+    narrator.carried.clear();
+    narrator.leftInFight.clear();
   }
   narrator.checkedAt = Date.now();
   narrators().set(id, narrator);
@@ -282,16 +291,18 @@ function writeEntries(narrator: Narrator, entries: SnapshotEntry[]): void {
 // Whether this narrator was seen to forget a first message its slot still
 // held. Kept with the snapshots: an app started again would otherwise pay for
 // one whole reading to learn it.
-const forgetsKey = (narrator: Narrator) => `${narrator.id}#forgets`;
+// `fight`: it forgot it between two turns of a fight as well, where the next
+// prompt goes on from a place near the end of the last (leaveInFight).
+const forgetsKey = (narrator: Narrator, fight: boolean) => `${narrator.id}#forgets${fight ? "-fights" : ""}`;
 
-function forgets(narrator: Narrator): boolean {
-  return getAppSetting<Record<string, unknown>>(STORE_SETTING, {})?.[forgetsKey(narrator)] === true;
+function forgets(narrator: Narrator, fight = false): boolean {
+  return getAppSetting<Record<string, unknown>>(STORE_SETTING, {})?.[forgetsKey(narrator, fight)] === true;
 }
 
-function noteForgets(narrator: Narrator): void {
+function noteForgets(narrator: Narrator, fight = false): void {
   try {
     const stored = getAppSetting<Record<string, unknown>>(STORE_SETTING, {});
-    setAppSetting(STORE_SETTING, { ...(stored && typeof stored === "object" ? stored : {}), [forgetsKey(narrator)]: true });
+    setAppSetting(STORE_SETTING, { ...(stored && typeof stored === "object" ? stored : {}), [forgetsKey(narrator, fight)]: true });
   } catch (error) {
     console.warn("[dm] could not record that the narrator forgets its prompt", error);
   }
@@ -354,8 +365,12 @@ export async function readyPromptHead(address: NarratorAddress, campaignId: stri
   narrator.restored.delete(slot);
   narrator.expected.delete(slot);
   const fresh = narrator.fresh.delete(slot);
+  const left = narrator.leftInFight.has(slot);
+  if (!(held === key && check)) {
+    narrator.leftInFight.delete(slot);
+  }
   if (held === key && check && !fresh) {
-    if (forgets(narrator) && snapshotServes(readEntries(narrator).find((entry) => entry.key === key), undefined)) {
+    if (forgets(narrator) && !left && snapshotServes(readEntries(narrator).find((entry) => entry.key === key))) {
       held = null;
     } else {
       narrator.expected.add(slot);
@@ -381,13 +396,14 @@ export async function readyPromptHead(address: NarratorAddress, campaignId: stri
 // After the call readyPromptHead prepared: what it reused says whether the
 // snapshot restored for it was the right one, and whether the server forgot a
 // first message it was believed to hold. `first` is a turn's first call, with
-// the fight's rules it carried when one is on: a server that forgets has its
-// snapshot written now, ahead of the turn's next call, unless one serves.
+// the fight's rules it carried when one is on and the standing game state: a
+// server that forgets has its snapshot written now, ahead of the turn's next
+// call, unless one serves.
 export function notePromptReuse(
   address: NarratorAddress,
   campaignId: string,
   cachedTokens: number | undefined,
-  first?: { key: string; fight?: string },
+  first?: { key: string } & PromptCarried,
 ): void {
   const narrator = knownNarrator(address);
   if (!narrator) {
@@ -403,15 +419,23 @@ export function notePromptReuse(
   }
   // Only a snapshot helps a server that forgets, so one that saves none is
   // not marked: started with --slot-save-path later, it is judged afresh.
+  const left = narrator.leftInFight.delete(slot);
   if (narrator.expected.delete(slot) && reread && narrator.actions) {
-    noteForgets(narrator);
+    noteForgets(narrator, left);
   }
-  if (first && narrator.actions && forgets(narrator)) {
-    const fight = first.fight ? createHash("sha1").update(first.fight).digest("hex").slice(0, 12) : undefined;
-    if (!snapshotServes(readEntries(narrator).find((entry) => entry.key === first.key), fight)) {
-      void writeSnapshot(narrator, slot, first.key, { clean: true, ...(fight ? { fight } : {}) });
-    }
+  if (!first || !narrator.actions) {
+    return;
   }
+  const carried: PromptCarried = { ...hashed("fight", first.fight), ...hashed("standing", first.standing) };
+  const settled = carried.standing === narrator.carried.get(slot)?.standing;
+  narrator.carried.set(slot, carried);
+  if (forgets(narrator) && !snapshotServes(readEntries(narrator).find((entry) => entry.key === first.key), carried, settled)) {
+    void writeSnapshot(narrator, slot, first.key, { clean: true, ...carried });
+  }
+}
+
+function hashed(name: keyof PromptCarried, text: string | undefined): PromptCarried {
+  return text ? { [name]: createHash("sha1").update(text).digest("hex").slice(0, 12) } : {};
 }
 
 // Whether this narrator was found to keep prompt snapshots (a turn has asked).
@@ -423,8 +447,8 @@ export function keepsPromptSnapshots(address: NarratorAddress): boolean {
 // was read): saves the first message the table's slot holds when no snapshot
 // of it exists. Resolves true once one does. A server that forgets gets its
 // first message put back instead, and nothing written that would not serve.
-// Never throws.
-export async function keepPromptHead(address: NarratorAddress, campaignId: string, key: string, clean = false): Promise<boolean> {
+// `fightOn`: a fight is running now. Never throws.
+export async function keepPromptHead(address: NarratorAddress, campaignId: string, key: string, clean = false, fightOn = false): Promise<boolean> {
   const narrator = knownNarrator(address);
   if (!narrator?.actions) {
     return false;
@@ -435,6 +459,18 @@ export async function keepPromptHead(address: NarratorAddress, campaignId: strin
   }
   const entry = readEntries(narrator).find((candidate) => candidate.key === key);
   if (!clean && forgets(narrator)) {
+    // A fight's turn was built on the last one up to the round's state, so
+    // the next goes on from near the end of this one, which a server that
+    // keeps few checkpoints still can: it throws the oldest away first. Put
+    // back to the rules it would read the transcript again. The first time a
+    // server is seen to forget there too, its fights are put back as well.
+    // After the turn a fight begins in, and once it is over, the next prompt
+    // changes near its start.
+    if (fightOn && narrator.carried.get(slot)?.fight && !narrator.fresh.has(slot) && !forgets(narrator, true)) {
+      narrator.leftInFight.add(slot);
+      return Boolean(entry?.clean);
+    }
+    narrator.leftInFight.delete(slot);
     if (entry?.clean) {
       await putBack(narrator, slot, entry);
     }
@@ -461,7 +497,7 @@ async function putBack(narrator: Narrator, slot: number, entry: SnapshotEntry): 
   return work;
 }
 
-async function writeSnapshot(narrator: Narrator, slot: number, key: string, made: Pick<SnapshotEntry, "clean" | "fight">): Promise<boolean> {
+async function writeSnapshot(narrator: Narrator, slot: number, key: string, made: Pick<SnapshotEntry, "clean" | "fight" | "standing">): Promise<boolean> {
   try {
     if (narrator.saving.has(key)) {
       return false;
