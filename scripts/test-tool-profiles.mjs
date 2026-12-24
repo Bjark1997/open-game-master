@@ -30,6 +30,9 @@ import { removeTempDir } from "./lib/remove-temp-dir.mjs";
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "odm-tool-profiles-"));
 process.env.SQLITE_DB_PATH = path.join(dir, "test.sqlite");
 process.env.DB_ENCRYPTION_KEY = randomBytes(32).toString("hex");
+// No first message is sent ahead (turn-warmup.ts): one still on its way from an
+// earlier table landed among the requests a later test reads.
+process.env.DM_TURN_WARMUP = "0";
 process.env.OPENAI_COMPAT_CONTEXT = "16384";
 process.env.DM_THINKING = "0";
 register("./lib/register-alias.mjs", import.meta.url);
@@ -553,8 +556,9 @@ await test("a follow-up no tool set fits narrates what the turn did with no tool
   process.env.OPENAI_COMPAT_CONTEXT = "16384";
 });
 
-await test("a window the full set fits keeps the full set, uncut", async () => {
+await test("a window the full set fits keeps the full set, uncut where DM_TOOL_PROFILE asks for it", async () => {
   process.env.OPENAI_COMPAT_CONTEXT = "65536";
+  process.env.DM_TOOL_PROFILE = "full";
   const campaign = table("I look around.");
   script = [{ content: "Quiet fields." }];
   requests.length = 0;
@@ -563,6 +567,15 @@ await test("a window the full set fits keeps the full set, uncut", async () => {
   assert.equal(dmTurnTuning(campaign).toolProfile, "full");
   assert.deepEqual(first.tools, JSON.parse(JSON.stringify(dmTurnTools(campaign, false, false, false))), "the full set, as before");
   assert.ok(String(first.messages[0].content).includes(rules.DM_SYSTEM), "every rule, word for word");
+  delete process.env.DM_TOOL_PROFILE;
+  // Unasked, this local narrator has both sides of a fight in one short list
+  // (scripts/test-steady-compact-tools.mjs), with the same rules.
+  requests.length = 0;
+  script = [{ content: "A crow calls." }];
+  await playTurn(table("I look around again.").id);
+  const short = requests.find((body) => Array.isArray(body.tools));
+  assert.deepEqual(short.tools, JSON.parse(JSON.stringify(dmTurnTools(campaign, false, false, false, true, true))));
+  assert.ok(String(short.messages[0].content).includes(rules.DM_SYSTEM), "every rule, word for word");
   process.env.OPENAI_COMPAT_CONTEXT = "16384";
 });
 
@@ -575,7 +588,7 @@ await test("the first turn asks the endpoint for its window before it picks the 
   const turn = await playTurn(campaign.id);
   assert.equal(turn.contextTrace.profile.name, "full", "the 64K the server reports keeps the full set, not the 16K default's compact one");
   const first = requests.find((body) => Array.isArray(body.tools));
-  assert.equal(first.tools.length, dmTurnTools(campaign, false, false, false).length);
+  assert.equal(first.tools.length, dmTurnTools(campaign, false, false, false, true, true).length);
   // What the prompt was budgeted around: the full set's cost, not the compact
   // one a 16K guess would have reserved before the endpoint was asked.
   const reserved = turn.contextTrace.blocks.find((block) => block.kind === "tools")?.tokens ?? 0;

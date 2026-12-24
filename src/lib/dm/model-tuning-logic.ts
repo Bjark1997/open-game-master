@@ -34,6 +34,13 @@ export type ModelTuning = {
   // A smaller window keeps a list per side: the union is about a third
   // larger, and would push the 64K default down to the trimmed set.
   steadyTools: boolean;
+  // That one list in its short words (tool-profiles.ts steadyCompactTools),
+  // for a local narrator whose window has no room for the whole ones. Swapped
+  // at a fight's start and end, the lists cost a 64K llama-server a read of
+  // the whole prompt each time: 141 seconds at the start of a fight and 39 to
+  // 81 at its end on a 16 GB card (2026-12-23). The short list is smaller than
+  // either side's own, so the story gains room by it.
+  shortTools: boolean;
   // The short rules (src/lib/dm/prompt-rules.ts briefCoreText): a small
   // model reads a few plain lines and the compact tools better than the
   // whole rulebook, whatever its window.
@@ -50,6 +57,11 @@ export type ModelTuning = {
 // prompt and the reply, or the trimmed set is used. The documented default
 // (a 64K window, a ~27K tool set) keeps the full set.
 export const MIN_STORY_ROOM_TOKENS = 32_000;
+// A local narrator's one list in whole words must leave this much: the rules
+// and the state (about 19K tokens at a played table), the reply's reserve
+// (8K) and 12K for the transcript and the turn's own calls. A window with
+// less of it is offered the list in short words instead.
+export const LOCAL_STEADY_ROOM_TOKENS = 40_000;
 // The trimmed set must leave at least this much, or the compact profile is
 // used: a 48K window keeps the trimmed set as before, while 32K and less (the
 // windows where the rules, the tools and a reply did not fit together) get
@@ -93,6 +105,10 @@ export function tuneForModel(input: {
   // The cost of the full profile's one list for both sides of a fight; absent,
   // the full profile keeps a list per side.
   steadyToolTokens?: number;
+  // What the same list costs in short words, by the narrator's own count
+  // where it gives one; only a local narrator that keeps the prompt it read
+  // is given it (model-tuning.ts), and absent, the short list is never used.
+  shortSteadyToolTokens?: number;
   catalog: CatalogFacts | null;
   configuredOutputTokens: number;
   // The model's parameter count where the server or its name says; null
@@ -116,6 +132,13 @@ export function tuneForModel(input: {
     );
   }
   const room = input.windowTokens - input.fullToolTokens;
+  // Neither switch set: DM_TOOL_PROFILE=full (or DM_LEAN_TOOLS=0) keeps the
+  // full set in its whole words, a list per side where the window needs it.
+  const shortFits =
+    profileForced === null &&
+    leanForced === null &&
+    input.shortSteadyToolTokens !== undefined &&
+    input.windowTokens - input.shortSteadyToolTokens >= MIN_STORY_ROOM_TOKENS;
   const leanRoom = input.leanToolTokens === undefined ? Number.POSITIVE_INFINITY : input.windowTokens - input.leanToolTokens;
   let toolProfile: ModelTuning["toolProfile"];
   if (profileForced) {
@@ -129,7 +152,7 @@ export function tuneForModel(input: {
     notes.push("Trimmed tool set: the model catalog says this model takes no tool calls, so it is offered the fewest.");
   } else if (briefRules) {
     toolProfile = "compact";
-  } else if (room >= MIN_STORY_ROOM_TOKENS) {
+  } else if (room >= MIN_STORY_ROOM_TOKENS || shortFits) {
     toolProfile = "full";
   } else if (leanRoom >= MIN_LEAN_ROOM_TOKENS) {
     toolProfile = "lean";
@@ -143,8 +166,15 @@ export function tuneForModel(input: {
     );
   }
   const leanTools = toolProfile === "lean";
-  const steadyTools =
-    toolProfile === "full" && input.steadyToolTokens !== undefined && input.windowTokens - input.steadyToolTokens >= MIN_STORY_ROOM_TOKENS;
+  const steadyRoom = shortFits ? LOCAL_STEADY_ROOM_TOKENS : MIN_STORY_ROOM_TOKENS;
+  const steadyFits = input.steadyToolTokens !== undefined && input.windowTokens - input.steadyToolTokens >= steadyRoom;
+  const shortTools = toolProfile === "full" && shortFits && !steadyFits;
+  const steadyTools = toolProfile === "full" && (steadyFits || shortTools);
+  if (shortTools) {
+    notes.push(
+      `One tool list for the whole story, in short words (about ${tokens(input.shortSteadyToolTokens ?? 0)} tokens): a fight's start and end do not have the narrator read its prompt again.`,
+    );
+  }
 
   const thinkingForced = envSwitch(input.env?.thinking);
   let thinking: boolean;
@@ -164,5 +194,5 @@ export function tuneForModel(input: {
     notes.push(`Replies capped at ${tokens(catalog.outputTokens)} tokens, the most the model catalog says it writes.`);
   }
 
-  return { toolProfile, leanTools, steadyTools, briefRules, thinking, outputCap, notes };
+  return { toolProfile, leanTools, steadyTools, shortTools, briefRules, thinking, outputCap, notes };
 }

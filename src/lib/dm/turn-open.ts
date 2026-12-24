@@ -552,7 +552,7 @@ export async function openTurn(
       promptState.contextTrace,
       tuning.toolProfile === "compact"
         ? []
-        : dmTurnTools(campaign, Boolean(encounterNow), campaign.settings.imageGenerationEnabled && campaign.settings.autoImages, tuning.leanTools, tuning.steadyTools),
+        : dmTurnTools(campaign, Boolean(encounterNow), campaign.settings.imageGenerationEnabled && campaign.settings.autoImages, tuning.leanTools, tuning.steadyTools, tuning.shortTools),
     );
     return null;
   }

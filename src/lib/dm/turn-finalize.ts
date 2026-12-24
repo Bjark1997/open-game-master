@@ -366,7 +366,7 @@ export function warmNextTurnFor(campaignId: string) {
   if (after && narratorKeepsPromptStart(after.settings)) {
     const tuning = dmTurnTuning(after);
     warmNextTurn(campaignId, {
-      tools: dmTurnTools(after, Boolean(getActiveEncounter(campaignId)), after.settings.imageGenerationEnabled && after.settings.autoImages, tuning.leanTools, tuning.steadyTools),
+      tools: dmTurnTools(after, Boolean(getActiveEncounter(campaignId)), after.settings.imageGenerationEnabled && after.settings.autoImages, tuning.leanTools, tuning.steadyTools, tuning.shortTools),
       thinking: tuning.thinking,
       wordsDecide: tuning.toolProfile === "compact" || tuning.briefRules,
       steadyRules: tuning.steadyTools,

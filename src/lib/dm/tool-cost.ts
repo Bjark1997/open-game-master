@@ -54,6 +54,14 @@ export function measuredToolTokens(endpoint: ToolEndpoint, tools: readonly unkno
   return fresh(entry) ? entry.tokens : null;
 }
 
+// The last count the server gave for these tools, however old: for a choice
+// that must not change because an answer lapsed. Null when none was given, or
+// when the server has failed to answer since.
+export function lastCountedToolTokens(endpoint: ToolEndpoint, tools: readonly unknown[]): number | null {
+  const server = countingServer(endpoint.baseUrl, endpoint.apiKey, endpoint.model);
+  return (server && kept().get(keyOf(server.id, tools))?.tokens) ?? null;
+}
+
 async function post(root: string, key: string, path: string, body: unknown): Promise<unknown | null> {
   // Never redirected, and read under a ceiling, as the window's probe is
   // (model-client.ts probeCustomContextWindow): the address is a campaign's.
