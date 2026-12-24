@@ -130,6 +130,7 @@ const REGISTRY = {
   "turn-warmup.ts:__odmTurnWarmups": { kind: PLUMBING, what: "prompt warm-ups" },
   "turn-warmup.ts:__odmTurnHeadChecks": { kind: PLUMBING, what: "prompt warm-ups: the check waiting after a change between turns" },
   "turn-resolve.ts:CARDS_OUT": { kind: PLUMBING, what: "one call's scratch" },
+  "held-changes.ts:held": { kind: PLUMBING, what: "the changes the players' words held back this turn: a restart forgets them, and the turn's story is then read as it always was" },
   "held-call.ts:PARKED": { kind: PLUMBING, what: "one call's scratch: which answers are a held call's park" },
   "held-call.ts:WATCHED": { kind: PLUMBING, what: "one call's scratch: the watch stop a held call's answer opened" },
   "held-call.ts:__odmNamedHeldRunners": { kind: PLUMBING, what: "the runners of calls the server makes itself (the backstop's creature turns), registered at load: a restart registers them again" },

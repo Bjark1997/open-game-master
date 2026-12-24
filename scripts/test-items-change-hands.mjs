@@ -646,7 +646,7 @@ await test("Coin is credited only in an amount the narration itself writes out: 
   assert.equal(await last("You tip your purse out on the bar and count it twice: twelve gold, no more.", "12 gp", "You tip your purse out on the bar", "I count my coin."), 12, "a purse counted is not a purse filled");
   // Written out in the narration, in digits or in the table's number words, it is credited.
   assert.equal(await last("The quartermaster counts 30 gp into your hand without looking up.", "30 gp", "The quartermaster counts 30 gp into your hand", "I collect the bounty."), 42);
-  assert.equal(await last("A single gold coin gleams in the gutter, and you pocket it.", "1 gp", "A single gold coin gleams in the gutter", "I look down."), 13, "one coin named alone is one coin");
+  assert.equal(await last("A single gold coin gleams in the gutter, and you pocket it.", "1 gp", "A single gold coin gleams in the gutter", "I search the gutter."), 13, "one coin named alone is one coin");
   // The pure ruling, at a German table: the table's own number words count.
   const found = (fields, input) => logic.foundCoin({ kind: "item", character: "j", name: "Jason", change: "gains", item: "20 gp", copper: 2000, confirmed: true, quote: "q", ...fields }, { told: "", language: "english", purse: 1200, ...input });
   assert.deepEqual(found({}, { told: "Der Hauptmann zählt dir zwanzig Goldmünzen in die Hand.", language: "german" }), { name: "modify_gold", args: { characterId: "j", coins: "+20 gp", reason: "Gained in the story" } });
@@ -722,7 +722,7 @@ await test("Three copper found reach the purse once, by whichever door: the narr
   ]);
   model.items([[gains], [gains]]);
   model.looks([true]);
-  await model.turn(world, "I look under the bench.", jason.id, jason.userId);
+  await model.turn(world, "I search under the bench.", jason.id, jason.userId);
   assert.deepEqual(purse(), [12, 3], "three copper, once, and no gold");
   assert.ok(!asked().some((text) => /no tool moved this turn/.test(text)), "the booked coin sends nobody back");
   assert.equal(notes().length, 0);
@@ -737,7 +737,7 @@ await test("Three copper found reach the purse once, by whichever door: the narr
   const swept = { ...gains };
   model.items([[swept], [swept]]);
   model.looks([true]);
-  await model.turn(world, "I look under the bench again.", jason.id, jason.userId);
+  await model.turn(world, "I search under the bench again.", jason.id, jason.userId);
   assert.deepEqual(purse(), [12, 3], "three copper, once, and no gold");
   assert.equal(world.sheet(jason.id).equipment.some((line) => /münz|coin/i.test(line.name)), false, "no coin is in the pack");
   assert.equal(notes().length, 0, "nothing is left for the GM to book again");

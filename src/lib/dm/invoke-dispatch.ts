@@ -115,6 +115,8 @@ export type DispatchContext = {
   aiCall?: boolean;
   // The server's own call (ai-gate.ts GateContext.engine).
   engine?: boolean;
+  // With `engine`: it carries out what the narration told (ai-gate.ts GateContext.story).
+  story?: boolean;
 };
 
 export async function dispatchAdjudication(
@@ -184,12 +186,12 @@ async function dispatchCall(
   // A connected agent program is held to its player's words as the AI is
   // (src/lib/dm/player-word.ts); at a table in another language they are
   // read once first.
-  if (!context.engine) {
+  if (!context.engine || context.story) {
     await prepareWordFor(campaign, turn ?? null, coerced, name);
   }
   // The model's damage, healing and binding conditions are the server's to
   // roll (src/lib/dm/ai-gate.ts); the console keeps its free hand.
-  const gated = context.serverBuilt ? { args: coerced } : gateAiCall(name, coerced, { campaign, turn, sheetsById, engine: context.engine });
+  const gated = context.serverBuilt ? { args: coerced } : gateAiCall(name, coerced, { campaign, turn, sheetsById, engine: context.engine, story: context.story });
   if ("result" in gated) {
     return gated.result;
   }
