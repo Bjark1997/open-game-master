@@ -108,7 +108,7 @@ import { backstopTurn } from "@/lib/dm/backstop-calls";
 import { resumeBackstop } from "@/lib/dm/backstop-resume";
 import { aiPlaysSheet } from "@/lib/dm/companion-command";
 import { personRunsTable } from "@/lib/dm/enemies-due";
-import { declaredAttackWords, playerEndsTurnInWords, prepareWordFor } from "@/lib/dm/player-word";
+import { declaredAttackWords, playerDeclaresDeedInWords, playerEndsTurnInWords, prepareWordFor } from "@/lib/dm/player-word";
 import { declaredAttackPrompt, declaredTurnPrompt } from "@/lib/dm/turn-end-words-logic";
 import {
   narratorKeepsPromptStart,
@@ -1856,11 +1856,17 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       const declaredBy =
         !finalCall && toolsLeft && !declaredNudged && !toolCalls.length && keptProse() ? turnOverFor(campaignId, turn) : null;
       const declarer = declaredBy ? sheets.find((sheet) => sheet.id === declaredBy) : undefined;
-      if (declarer && !ruledFor(turn.conversation, declarer) && playerEndsTurnInWords(campaign, declarer)) {
+      // The player need not have ended the turn: a walk or a blow declared in
+      // words and told with no call is as unresolved (play test 2026-12-24, a
+      // commanded companion's line told in the third person). Then the turn
+      // stays open and the prompt says so; a line that only asks, looks or
+      // refuses declares no deed and is left alone.
+      const declaredEnds = declarer && !ruledFor(turn.conversation, declarer) ? playerEndsTurnInWords(campaign, declarer) : false;
+      if (declarer && !ruledFor(turn.conversation, declarer) && (declaredEnds || playerDeclaresDeedInWords(campaign, declarer))) {
         declaredNudged = true;
         holdBack();
         turn.conversation.push({ role: "assistant", content: visibleText || "", ...carried });
-        turn.conversation.push({ role: "user", content: declaredTurnPrompt(declarer.name) });
+        turn.conversation.push({ role: "user", content: declaredTurnPrompt(declarer.name, declaredEnds) });
         saveDmTurn(turn);
         continue;
       }
