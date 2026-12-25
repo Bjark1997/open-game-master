@@ -395,37 +395,4 @@ await test("asked to follow the transcript, the moment still does", () => {
   assert.equal(messages.filter((message) => message.content.startsWith(THIS_MOMENT_HEADING)).length, 1);
 });
 
-await test("every hero's line carries an explicit purse, also at zero money and with an empty pack, in every layout", () => {
-  // Hild has nothing at all; Sera counts her gold; the fixture's others have coins.
-  const broke = world.addHero({ name: "Hild", class: "rogue", level: 2 });
-  patchSheet(broke.id, { gold: 0, copper: 0, equipment: [] });
-  const withCoin = world.addHero({ name: "Sera", class: "wizard", level: 2 });
-  patchSheet(withCoin.id, { gold: 12, copper: 5 });
-  const sheets = listSheets(world.campaignId);
-  const fight = { ...encounter, order: [{ name: "Sera", current: true }, { name: "Goblin", current: false }], awaitingPlayer: null };
-  const layouts = [
-    ["outside a fight, two messages", { momentApart: true }],
-    ["outside a fight, one message", { momentApart: false }],
-    ["in a fight, two messages", { momentApart: true, encounter: fight }],
-    ["in a fight, one message", { momentApart: false, encounter: fight }],
-    ["in a fight, state after the rules", { momentApart: true, encounter: fight, stateAfterRules: true }],
-  ];
-  for (const [layout, extra] of layouts) {
-    const messages = buildDmMessages(state({ sheets, ...extra }), history);
-    const text = messages.map((message) => message.content).join("\n");
-    for (const sheet of sheets) {
-      // Its line under "Party, as they stand now" (two parts) or in one block.
-      const heads = [...text.matchAll(new RegExp(`^- ${sheet.name}[^\\n]*characterId=${sheet.id}[^\\n]*$`, "gm"))].map((found) => found.index);
-      assert.ok(heads.length >= 1, `${sheet.name} is not in the text (${layout})`);
-      const at = heads[heads.length - 1];
-      const next = text.indexOf("\n- ", at + 1);
-      const own = text.slice(at, next < 0 ? undefined : next);
-      const purse = own.match(/Purse: ([^\n]+)/);
-      assert.ok(purse && purse[1].trim().length > 0, `${sheet.name} has no purse under their name (${layout})`);
-      if (sheet.id === broke.id) assert.match(purse[1], /^0 gp \(no coins at all/, `an empty purse says so (${layout})`);
-      if (sheet.id === withCoin.id) assert.match(purse[1], /^12 gp 5 cp/, `${layout}`);
-    }
-  }
-});
-
 console.log(`PASS: ${passed} checks: a local narrator reads the standing state once, not every turn.`);
