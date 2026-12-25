@@ -735,13 +735,6 @@ function describeSheetApart(sheet: CharacterSheet, playedBy: string, options: De
   return { stands: part(true).join("\n"), now: [`- ${sheet.name} characterId=${sheet.id}`, ...part(false)].join("\n") };
 }
 
-// The purse in words. An empty one says so outright: "0 gp" alone read as a
-// missing line, and a narrator asked "how much gold do I have" made a sum up.
-function purseWords(sheet: CharacterSheet): string {
-  const copper = purseCopper({ gold: sheet.gold, copper: sheet.copper ?? 0 });
-  return copper > 0 ? formatPrice(copper) : `${formatPrice(0)} (no coins at all: they own no money, never invent any)`;
-}
-
 // `apart` gives the slots and the concentration a line of their own, off the
 // line that lists the spells.
 function sheetLines(sheet: CharacterSheet, playedBy: string, options: DescribeSheetOptions, apart = false): Array<{ text: string; stands?: boolean }> {
@@ -1051,7 +1044,7 @@ function sheetLines(sheet: CharacterSheet, playedBy: string, options: DescribeSh
       sheet.equipment.length
         ? sheet.equipment.map((item) => describeEquipmentItem(item, sheet.equipment)).join(", ")
         : "none"
-    } | Purse: ${purseWords(sheet)}`,
+    } | Purse: ${formatPrice(purseCopper({ gold: sheet.gold, copper: sheet.copper ?? 0 }))}`,
   );
   // What the hands hold and the body wears, on a sheet that says (issue
   // #424): an attack with anything else draws it first, the turn's free
