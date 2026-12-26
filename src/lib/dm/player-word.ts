@@ -34,6 +34,7 @@ import { getCurrentLocation } from "@/lib/db/locations";
 import { ridingAboard } from "@/lib/dm/march-state";
 import { movedUnstatedRefusal, statesNoGoing, lookedOnlyRefusal, lookedGiftRefusal, lookedLootRefusal, namesPlace, onlyLooks, onlyLooksNotAsks, onlyLooksOver, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, unaskedRefusal, type PlayerWord } from "@/lib/dm/player-word-logic";
 import { keptWordReading, readWords } from "@/lib/dm/player-word-read";
+import type { ItemChange } from "@/lib/dm/item-read-logic";
 import { LEAD_NOTE_PREFIX } from "@/lib/campaign-types";
 import { englishEndsTurn } from "@/lib/dm/claims-logic";
 import { turnEndInWords } from "@/lib/dm/turn-end-words-logic";
@@ -392,6 +393,33 @@ export function giftLookedOnly(campaignId: string, actor: Pick<DmTurn, "actor"> 
   const said = lines.map((line) => ({ content: line.content, card: line.intent?.card ?? null }));
   const reading = english || !said.length || said.some((line) => line.card) ? null : keptWordReading(campaign, lines.map((line) => line.content).join("\n\n"));
   return said.length && onlyLooksNotAsks(said, english, reading?.looks === true) ? { error: lookedGiftRefusal(), retry: true } : null;
+}
+
+// The item reader's claims once the table's lines are weighed: while every line
+// since the GM spoke only looks or counts, a gain of coin or of a thing the
+// narration tells ("Vierzehn Goldmünzen klappern in deiner Hand") is the count
+// told back, not a find. The gate would refuse the call anyway, so it neither
+// sends the narrator back nor is booked (play run 38 K1#27, K2#32, K5#39,
+// K6#26). Coin is judged as roll_treasure is (lootLookedOnly: a look under the
+// bench may still find three coppers), a thing as grant_item is (giftLookedOnly).
+// After a search, a taking or a question every claim stands as before. At a
+// table in another language the gates need the reading of the players' words
+// (kept per text, so the other gates reuse it): it is asked here only when the
+// reader found a gain and no reading is kept.
+export async function withoutLookedGains<T extends { change: ItemChange; copper?: number }>(campaignId: string, actor: Pick<DmTurn, "actor"> | null, claims: readonly T[]): Promise<T[]> {
+  if (actor?.actor !== "ai" || !claims.some((claim) => claim.change === "gains")) {
+    return [...claims];
+  }
+  const campaign = getCampaignById(campaignId);
+  if (campaign && (campaign.gameSettings.tableLanguage ?? "english") !== "english") {
+    const lines = wordsSinceDm(campaignId);
+    if (lines.length && !lines.some((line) => line.intent?.card)) {
+      await readWords(campaign, lines.map((line) => line.content).join("\n\n")).catch(() => null);
+    }
+  }
+  const coinHeld = lootLookedOnly(campaignId, actor) !== null;
+  const itemHeld = giftLookedOnly(campaignId, actor) !== null;
+  return claims.filter((claim) => claim.change !== "gains" || !(claim.copper !== undefined ? coinHeld : itemHeld));
 }
 
 // The lead's direction since the DM last spoke: the party's choice, made.

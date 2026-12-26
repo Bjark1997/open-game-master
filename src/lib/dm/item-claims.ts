@@ -65,11 +65,11 @@ const LINES_LISTED = 40;
 
 // What each party character carries, by the ref the reader copies: the lines
 // a thing can leave. A summoned creature carries nothing of its own.
-export function carriedRefs(sheets: readonly CharacterSheet[]): Map<string, { characterId: string; name: string; qty: number; by: string }> {
-  const refs = new Map<string, { characterId: string; name: string; qty: number; by: string }>();
+export function carriedRefs(sheets: readonly CharacterSheet[]): Map<string, { characterId: string; name: string; qty: number; by: string; tags?: CharacterSheet["equipment"][number]["tags"] }> {
+  const refs = new Map<string, { characterId: string; name: string; qty: number; by: string; tags?: CharacterSheet["equipment"][number]["tags"] }>();
   for (const sheet of sheets.filter((entry) => !entry.summon)) {
     for (const line of sheet.equipment.slice(0, LINES_LISTED)) {
-      refs.set(`i${refs.size + 1}`, { characterId: sheet.id, name: line.name, qty: line.qty, by: sheet.name });
+      refs.set(`i${refs.size + 1}`, { characterId: sheet.id, name: line.name, qty: line.qty, by: sheet.name, ...(line.tags?.length ? { tags: line.tags } : {}) });
     }
   }
   return refs;

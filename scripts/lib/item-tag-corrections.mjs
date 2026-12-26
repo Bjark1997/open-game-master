@@ -14,6 +14,13 @@ export const ADDED = [
   // Extreme Heat), which no equipment table prices.
   { name: "Cold Weather Gear", tags: ["kept", "cold_weather_gear"], why: "the extreme cold rule's gear: thick coats, gloves and the like" },
   { name: "Heavy Clothing", tags: ["kept", "heavy_clothing"], why: "the extreme heat rule's heavy clothing" },
+  // Listed in a pack of SRD 5.1 Adventuring Gear (the Priest's) with no price
+  // of their own. Kept gear the character opens, swings or wears: a reader
+  // that took "she opens the alms box" for a use sent the narrator back
+  // (play run 38).
+  { name: "Alms Box", tags: ["durable"], why: "a box that holds coin, opened and never used up" },
+  { name: "Censer", tags: ["durable"], why: "a vessel for incense, swung and never used up" },
+  { name: "Vestments", tags: ["durable"], why: "clothes, worn and never used up" },
 ];
 
 // Rows whose tags the rules get wrong, keyed by the item's name in lower

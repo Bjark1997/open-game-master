@@ -1,6 +1,7 @@
 import { FIGHT_BEGUN_NOTE, THIS_FIGHT_HEADING } from "@/lib/prompt-boundary";
 import { dialogueAnswer, dialogueFallback, partyDialogueAnswers, type DirectQuestion } from "@/lib/dm/direct-npc-question";
 import { readWords } from "@/lib/dm/player-word-read";
+import { withoutLookedGains } from "@/lib/dm/player-word";
 import { lineViolations } from "@/lib/dm/safety-lines-logic";
 import { tableT } from "@/lib/dm/lend-character";
 import { TABLE_LANGUAGE_NAMES } from "@/lib/schemas/game-settings-options";
@@ -2108,7 +2109,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
               openItems(campaign, {
                 turn,
                 sheets,
-                claims: await itemsIn(narration),
+                claims: await withoutLookedGains(campaign.id, turn, await itemsIn(narration)),
                 pending: toolCalls.map((toolCall) => ({ name: toolCall.name, args: argsObject(toolCall.rawArguments), result: null })),
               }).owed,
             )
@@ -2597,10 +2598,10 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // declared is carried out now, through the turn's own rails, and the rest
     // is a note the GM reads next turn.
     const unreadParts = turn.narrationParts.filter((part) => !partItems.has(part));
-    const itemClaims = [
+    const itemClaims = await withoutLookedGains(campaign.id, turn, [
       ...(await Promise.all(turn.narrationParts.flatMap((part) => partItems.get(part) ?? []))).flat(),
       ...(unreadParts.length ? await itemsIn(unreadParts.join("\n\n")) : []),
-    ];
+    ]);
     const transfers = await settleItemClaims(campaign, {
       turn,
       sheets,
