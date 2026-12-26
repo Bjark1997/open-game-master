@@ -966,6 +966,8 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
   // Whether an empty reply was already asked again, and whether the call
   // that ended the loop came back empty (see narrateAfterToolLeak).
   let emptyRetried = false;
+  // Whether the last reply was empty because its thought filled the reply cap.
+  let thoughtToTheCap = false;
   let lastReplyEmpty = false;
   // One shot at a reply that was only the model's plan, not narration (the
   // reader's aside claims: src/lib/dm/claims-logic.ts).
@@ -1128,6 +1130,16 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // (player-word.ts prepareWordFor).
     let wordsAhead =
       slot !== undefined && !finalCall && turn.callIndex < MAX_MODEL_CALLS - 2 && !startNudged && !inEncounter && !turn.conversation.some((entry) => entry.role === "tool") && rewriteFits(turn.createdAt) && (await readsBesideReply(campaign.settings));
+    // Thinking mode on tool-decision calls only: without it qwen3.6-35b
+    // narrates right past its tools (0/11 tool calls in live combat);
+    // with it, rolls and encounters fire reliably. The forced-narration
+    // final call skips it to keep turns snappy. DM_THINKING=0 disables.
+    // A turn that is only a question to a companion answers without
+    // thinking on its first call (src/lib/dm/dialogue-turn-logic.ts).
+    // Nor does a call asked again because its thought filled the whole reply
+    // cap: it would think as long again.
+    const thinking =
+      !finalCall && !thoughtToTheCap && tuning.thinking && !(turn.callIndex === 0 && !inEncounter && companionQuestionTurn(context, turn));
     const reply: DmCallResult = resolvesCard ? cardReply(direct) : await requestDmMessage(campaign.settings, turn.conversation, {
       tools,
       harness: {
@@ -1139,18 +1151,12 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       },
       // Fitted again to the window before it goes: the prompt has grown by
       // every call and result so far (src/lib/dm/turn-fit.ts).
-      ...turnCallOptions(campaign, turn, "turn"),
+      ...turnCallOptions(campaign, turn, "turn", thinking),
       ...(slot !== undefined ? { slot } : {}),
       // Force pure narration on the last permitted call so a tool-happy
       // model cannot loop forever.
       toolChoice: finalCall ? "none" : "auto",
-      // Thinking mode on tool-decision calls only: without it qwen3.6-35b
-      // narrates right past its tools (0/11 tool calls in live combat);
-      // with it, rolls and encounters fire reliably. The forced-narration
-      // final call skips it to keep turns snappy. DM_THINKING=0 disables.
-      // A turn that is only a question to a companion answers without
-      // thinking on its first call (src/lib/dm/dialogue-turn-logic.ts).
-      thinking: !finalCall && tuning.thinking && !(turn.callIndex === 0 && !inEncounter && companionQuestionTurn(context, turn)),
+      thinking,
       // A small model's thought is cut and the call asked again without it
       // when it runs long, on a server that sets no budget of its own.
       ...(tuning.briefRules ? { reasoningBudgetChars: SMALL_MODEL_REASONING_CHARS } : {}),
@@ -1235,7 +1241,8 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // out, not the model declining to speak (issue #120: the prompt filled
     // the window and a thinking model hit the cap mid-thought). Named in the
     // log so an operator finds it without recording the requests.
-    if (lastReplyEmpty && finishReason === "length") {
+    thoughtToTheCap = lastReplyEmpty && finishReason === "length";
+    if (thoughtToTheCap) {
       const trace = turn.contextTrace;
       console.warn(
         `[dm-turn] call ${turn.callIndex}: the model hit its output cap before any text or tool call (finish_reason=length)` +
@@ -2997,7 +3004,7 @@ async function ensureWhisperReplies(context: TurnContext, turn: DmTurn) {
       // The program that ran the turn answers it, and one started here is
       // held to the campaign's agent policy and stopped with the turn.
       harness: { campaignId: campaign.id, turn: true, conversation: turn.conversation },
-      ...turnCallOptions(campaign, turn, "whisper_backstop"),
+      ...turnCallOptions(campaign, turn, "whisper_backstop", true),
     },
   );
   noteTurnCall(turn, "whisper_backstop", whisperTools, backstop);
