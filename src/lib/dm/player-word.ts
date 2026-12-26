@@ -494,6 +494,17 @@ export function giftLookedOnly(campaignId: string, actor: Pick<DmTurn, "actor"> 
   return said.length && onlyLooksNotAsks(said, english, reading?.looks === true) ? { error: lookedGiftRefusal(), retry: true } : null;
 }
 
+// The item reader's claims once the table's lines are weighed: while every line
+// since the GM spoke only looks or counts (giftLookedOnly), a gain of coin or
+// of a thing the narration tells ("Vierzehn Goldmünzen klappern in deiner
+// Hand") is the count told back, not a find. The gate would refuse the call
+// anyway, so it neither sends the narrator back nor is booked (play run 38
+// K1#27, K2#32, K5#39, K6#26). After a search, a taking or a question every
+// claim stands as before.
+export function withoutLookedGains<T extends { change: string }>(campaignId: string, actor: Pick<DmTurn, "actor"> | null, claims: readonly T[]): T[] {
+  return claims.some((claim) => claim.change === "gains") && giftLookedOnly(campaignId, actor) ? claims.filter((claim) => claim.change !== "gains") : [...claims];
+}
+
 // The lead's direction since the DM last spoke: the party's choice, made.
 function leadDirected(campaignId: string): boolean {
   return sinceDm(campaignId).some((message) => message.authorType === "system" && message.content.startsWith(LEAD_NOTE_PREFIX));

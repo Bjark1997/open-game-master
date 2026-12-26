@@ -43,6 +43,42 @@ await test("A count line read as a use of 14 gp: no send-back, no extra model ca
   }
 });
 
+test("A use of a container the character only opens (purse, Alms Box, chest) is dropped like durable gear; a potion drunk stays.", () => {
+  const party = new Map([[sera.id, "Sera"]]);
+  const carried = new Map([["i1", { characterId: sera.id, name: "Alms Box" }], ["i2", { characterId: sera.id, name: "Backpack" }], ["i3", { characterId: sera.id, name: "Heiltrank" }]]);
+  const text = "Sera öffnet den Opferstock und zählt nach. Dann trinkt sie den Heiltrank.";
+  const check = (item, quote) => checkItemMoves(JSON.stringify({ claims: [{ kind: "item", who: sera.id, change: "uses", item, quote }] }), { text, party, carried, language: "german" });
+  assert.deepEqual(check("i1", "Sera öffnet den Opferstock und zählt nach"), []);
+  assert.deepEqual(check("Alms Box", "Sera öffnet den Opferstock und zählt nach"), []);
+  assert.deepEqual(check("i2", "Sera öffnet den Opferstock und zählt nach"), []);
+  assert.equal(check("i3", "Dann trinkt sie den Heiltrank")?.length, 1);
+});
+
+await test("A count line whose story the reader reads as a gain of 14 gp or a use of the Alms Box: no send-back, no extra model call.", async () => {
+  world.patch(sera.id, { gold: 30, copper: 0 });
+  model.script([reply({ text: `Vierzehn Goldmünzen klappern in deiner Hand, und du lässt sie zurück in den Beutel gleiten.${LONG}` })]);
+  const gains = { kind: "item", who: sera.id, change: "gains", item: "14 gp", quote: "Vierzehn Goldmünzen klappern in deiner Hand" };
+  const uses = { kind: "item", who: sera.id, change: "uses", item: "Alms Box", quote: "lässt sie zurück in den Beutel gleiten" };
+  model.items([[gains, uses], [gains, uses]]);
+  model.looks([true, true]);
+  model.words([{ acts: false, holds: false, looks: true }]);
+  await model.turn(world, "Ich öffne meinen Geldbeutel und zähle die Münzen.", sera.id, sera.userId);
+  assert.equal(model.requests.length, 1, "one narrator call");
+  assert.ok(!asked().some((text) => /no tool moved this turn/.test(text)), "not sent back");
+  assert.equal(world.sheet(sera.id).gold, 30);
+});
+
+await test("A real find after a search line is still credited and nudged.", async () => {
+  world.patch(sera.id, { gold: 30, copper: 0 });
+  model.script([reply({ text: `Du findest vierzehn Goldmünzen zwischen den Brettern und steckst sie ein.${LONG}` }), reply({ text: `Du findest vierzehn Goldmünzen zwischen den Brettern und steckst sie ein.${LONG}` })]);
+  const found = { kind: "item", who: sera.id, change: "gains", item: "14 gp", quote: "Du findest vierzehn Goldmünzen zwischen den Brettern" };
+  model.items([[found], [found]]);
+  model.looks([true, true]);
+  model.words([{ acts: true, holds: false, looks: false }]);
+  await model.turn(world, "Ich durchsuche die Truhe.", sera.id, sera.userId);
+  assert.ok(model.requests.length >= 2 || world.sheet(sera.id).gold === 44, "the find is nudged or credited");
+});
+
 model.close();
 world.close();
 await finish();

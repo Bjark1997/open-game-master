@@ -110,7 +110,7 @@ import { resumeBackstop } from "@/lib/dm/backstop-resume";
 import { aiPlaysSheet } from "@/lib/dm/companion-command";
 import { personRunsTable } from "@/lib/dm/enemies-due";
 import { beatClosedUnasked } from "@/lib/dm/ai-gate";
-import { declaredAttackWords, moveHeldOff, moveUnstated, playerDeclaresDeedInWords, playerEndsTurnInWords, prepareWordFor, snapshotAsksOnly, wordsSnapshot } from "@/lib/dm/player-word";
+import { declaredAttackWords, moveHeldOff, moveUnstated, playerDeclaresDeedInWords, playerEndsTurnInWords, prepareWordFor, snapshotAsksOnly, withoutLookedGains, wordsSnapshot } from "@/lib/dm/player-word";
 import { declaredAttackPrompt, declaredTurnPrompt } from "@/lib/dm/turn-end-words-logic";
 import {
   narratorKeepsPromptStart,
@@ -2281,7 +2281,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
               openItems(campaign, {
                 turn,
                 sheets,
-                claims: heldBack(itemsOf(itemPassages), heldChangesOf(turn)),
+                claims: withoutLookedGains(campaign.id, turn, heldBack(itemsOf(itemPassages), heldChangesOf(turn))),
                 pending: toolCalls.map((toolCall) => ({ name: toolCall.name, args: argsObject(toolCall.rawArguments), result: null })),
               }).owed,
             )
@@ -2770,7 +2770,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // declared is carried out now, through the turn's own rails, and the rest
     // is a note the GM reads next turn.
     await readItems();
-    const itemClaims = itemsOf(turn.narrationParts);
+    const itemClaims = withoutLookedGains(campaign.id, turn, itemsOf(turn.narrationParts));
     const transfers = await settleItemClaims(campaign, {
       turn,
       sheets,

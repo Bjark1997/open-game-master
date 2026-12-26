@@ -33,6 +33,8 @@ import { textKey } from "../language/text-logic.ts";
 import type { TableLanguage } from "../schemas/game-settings-options.ts";
 import { parseCoins } from "../srd/currency.ts";
 import { baseName, lineNamed } from "../srd/item-row.ts";
+import { itemUseProblem } from "./item-logic.ts";
+import type { ItemTag } from "../schemas/item-tags.ts";
 
 // How a thing or money moves: into a party character's keeping, handed on by
 // them, used up by them, or taken from them.
@@ -145,11 +147,11 @@ export type ItemContext = {
   // Party character id to name.
   party: ReadonlyMap<string, string>;
   // Each line a party character carries, by the ref the request listed.
-  carried: ReadonlyMap<string, { characterId: string; name: string }>;
+  carried: ReadonlyMap<string, { characterId: string; name: string; tags?: readonly string[] }>;
   language: TableLanguage;
 };
 
-type Line = { ref: string; characterId: string; name: string };
+type Line = { ref: string; characterId: string; name: string; tags?: readonly string[] };
 
 // A name's words without its trailing note, by stem and in order, so "ration"
 // is "Rations (1 day)" and "healing potions" a "Potion of Healing" is not.
@@ -259,6 +261,13 @@ export function checkItemMoves(reply: string, context: ItemContext): ItemClaim[]
       continue;
     }
     if (line?.characterId !== claim.who) {
+      continue;
+    }
+    // Gear that is kept, worn or wielded is never used up (use_item says so:
+    // itemUseProblem), so a "uses" of a purse, an alms box, a chest or a
+    // pack the character only opens is no claim: it sent the narrator back
+    // for a whole extra call (play run 38 K1#27, K2#32, K5#39, K6#26).
+    if (claim.change === "uses" && itemUseProblem({ name: line.name, ...(line.tags ? { tags: line.tags as ItemTag[] } : {}) })) {
       continue;
     }
     // Only another of the party is a receiver the engine can hand to.
