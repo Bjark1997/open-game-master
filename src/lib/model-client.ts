@@ -52,6 +52,8 @@ import { currentUsageScope } from "@/lib/usage/scope";
 import { apiSpeedEligibility } from "@/lib/speed-tier";
 import { noteSpeed } from "@/lib/speed-status";
 import { DEFAULT_LOCAL_CONTEXT_TOKENS, knownLocalContextWindow, knownLocalModelParams } from "@/lib/text-models";
+import { createRunawayGuard, type RunawaySign } from "@/lib/dm/runaway-reply-logic";
+import type { TableLanguage } from "@/lib/schemas/game-settings-options";
 import { SMALL_MODEL_PARAMS } from "@/lib/dm/model-tuning-logic";
 import { catalogContextWindow, hostedCatalogModel, hostedContextWindow } from "@/lib/model-registry/catalog";
 import { ollamaModelInfo, soleListedModel, soleModelListing } from "@/lib/model-registry/discovery";
@@ -202,6 +204,10 @@ export type ChatRequestOptions = {
   // none, and Qwen3.5 9B there thought 18,700 characters to the reply cap
   // and wrote nothing.
   reasoningBudgetChars?: number;
+  // A streamed reply that is no narration (src/lib/dm/runaway-reply-logic.ts)
+  // is cut and the same call asked once more without thinking. `restart`
+  // runs in between: the caller takes back everything onDelta was given.
+  runaway?: { language: TableLanguage; restart: () => void };
   // The most this call's reply may run to: what the window leaves after the
   // prompt (src/lib/dm/request-fit.ts), or what the task needs. The backend's
   // own cap still applies when it is smaller. Unset keeps that cap alone.
@@ -922,15 +928,41 @@ function repeatedStreamResult(error: StreamRepetitionError, options: ChatRequest
 
 // Whether any of the reply has reached the table, shared by a call's two
 // guards: a call whose reasoning loops is asked again only while the table
-// has seen nothing of it.
-type StreamShown = { any: boolean };
+// has seen nothing of it. `called` once the reply has begun a tool call: it
+// has decided what to do, and is no runaway.
+type StreamShown = { any: boolean; called?: boolean };
 
-function guardStreamDelta(onDelta: StreamDeltaHandler | undefined, cancel: () => void, shown: StreamShown) {
+// A reply that streams on as no narration (ChatRequestOptions.runaway).
+class RunawayReplyError extends Error {
+  readonly sign: RunawaySign;
+
+  constructor(sign: RunawaySign) {
+    super("The model's reply ran away.");
+    this.sign = sign;
+  }
+}
+
+// The same call asked again, once: without thinking, since what ran away is
+// the thought carried on in the reply, and unwatched, so a table whose
+// narrator really has that much to say reads it.
+function afterRunaway(options: ChatRequestOptions, { sign }: RunawayReplyError): ChatRequestOptions {
+  console.warn(`[model] the reply ran away (${sign === "language" ? "not in the table's language" : "far past a narration's length"}); it is taken back and the call asked again without thinking`);
+  options.runaway?.restart();
+  return { ...options, thinking: false, reasoningBudgetChars: undefined, runaway: undefined };
+}
+
+function guardStreamDelta(onDelta: StreamDeltaHandler | undefined, cancel: () => void, shown: StreamShown, runaway: ChatRequestOptions["runaway"]) {
   if (!onDelta) return undefined;
   const guard = createStreamRepetitionGuard();
+  const runawayGuard = runaway ? createRunawayGuard(runaway.language) : null;
   let streamed = "";
   return (text: string) => {
     streamed += text;
+    const sign = shown.called ? null : runawayGuard?.push(text);
+    if (sign) {
+      cancel();
+      throw new RunawayReplyError(sign);
+    }
     if (guard.push(text)) {
       cancel();
       throw new StreamRepetitionError(firstCopyOf(streamed, guard.firstCopyEnd));
@@ -1520,7 +1552,7 @@ async function requestCustomMessageNow(
   const timeoutMs = resolveTextTimeoutMs(options.timeoutMs, "CUSTOM_TEXT_TIMEOUT_MS", TEXT_TIMEOUT_MS.custom);
   const requestTimeout = createRequestTimeout(timeoutMs);
   const shown: StreamShown = { any: false };
-  const guardedDelta = guardStreamDelta(onDelta, requestTimeout.cancel, shown);
+  const guardedDelta = guardStreamDelta(onDelta, requestTimeout.cancel, shown, options.runaway);
   const guardedReasoning = guardReasoningDelta(Boolean(onDelta), requestTimeout.cancel, shown, options.reasoningBudgetChars);
   let upstream: Response;
   try {
@@ -1746,6 +1778,7 @@ async function requestCustomMessageNow(
       return onDelta ? result : cutWholeReply(result, options);
     } catch (error) {
       if (error instanceof ReasoningBudgetError) return requestCustomMessageNow(baseUrl, model, apiKey, messages, withoutThinking(options));
+      if (error instanceof RunawayReplyError) return requestCustomMessageNow(baseUrl, model, apiKey, messages, afterRunaway(options, error));
       if (error instanceof ReasoningLoopError) {
         const again = afterReasoningLoop(options);
         return again ? requestCustomMessageNow(baseUrl, model, apiKey, messages, again) : repeatedStreamResult(new StreamRepetitionError(null), options);
@@ -1809,16 +1842,19 @@ async function requestCustomMessageNow(
         if (thought) {
           guardedReasoning?.(thought);
         }
+        // The calls first: text that arrives with one is no runaway.
+        if (Array.isArray(delta?.tool_calls)) {
+          addToolCallPieces(toolCalls, delta.tool_calls);
+          shown.called ||= toolCalls.length > 0;
+        }
         if (typeof delta?.content === "string" && delta.content) {
           said += delta.content;
           guardedDelta?.(delta.content);
         }
-        if (Array.isArray(delta?.tool_calls)) {
-          addToolCallPieces(toolCalls, delta.tool_calls);
-        }
       }, noteJobProgress);
     } catch (error) {
       if (error instanceof ReasoningBudgetError) return requestCustomMessageNow(baseUrl, model, apiKey, messages, withoutThinking(options));
+      if (error instanceof RunawayReplyError) return requestCustomMessageNow(baseUrl, model, apiKey, messages, afterRunaway(options, error));
       if (error instanceof ReasoningLoopError) {
         const again = afterReasoningLoop(options);
         return again ? requestCustomMessageNow(baseUrl, model, apiKey, messages, again) : repeatedStreamResult(new StreamRepetitionError(null), options);
@@ -1964,7 +2000,7 @@ async function requestLocalMessageNow(
   const timeoutMs = resolveTextTimeoutMs(options.timeoutMs, "LOCAL_TEXT_TIMEOUT_MS", TEXT_TIMEOUT_MS.local);
   const requestTimeout = createRequestTimeout(timeoutMs);
   const shown: StreamShown = { any: false };
-  const guardedDelta = guardStreamDelta(onDelta, requestTimeout.cancel, shown);
+  const guardedDelta = guardStreamDelta(onDelta, requestTimeout.cancel, shown, options.runaway);
   const guardedReasoning = guardReasoningDelta(Boolean(onDelta), requestTimeout.cancel, shown, options.reasoningBudgetChars);
   let upstream: Response;
   try {
@@ -2037,17 +2073,19 @@ async function requestLocalMessageNow(
         if (typeof record.message?.thinking === "string" && record.message.thinking) {
           guardedReasoning?.(record.message.thinking);
         }
+        if (Array.isArray(record.message?.tool_calls)) {
+          toolCalls.push(...record.message.tool_calls);
+          shown.called ||= toolCalls.length > 0;
+        }
         if (typeof record.message?.content === "string" && record.message.content) {
           said += record.message.content;
           guardedDelta?.(record.message.content);
-        }
-        if (Array.isArray(record.message?.tool_calls)) {
-          toolCalls.push(...record.message.tool_calls);
         }
         localUsage = ollamaUsage(record) ?? localUsage;
       }, noteJobProgress);
     } catch (error) {
       if (error instanceof ReasoningBudgetError) return requestLocalMessageNow(requestedModel, messages, withoutThinking(options));
+      if (error instanceof RunawayReplyError) return requestLocalMessageNow(requestedModel, messages, { ...options, ...afterRunaway(options, error) });
       if (error instanceof ReasoningLoopError) {
         const again = afterReasoningLoop(options);
         return again ? requestLocalMessageNow(requestedModel, messages, again) : repeatedStreamResult(new StreamRepetitionError(null), options);

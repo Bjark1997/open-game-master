@@ -104,9 +104,11 @@ export function rawCall(name, raw) {
 }
 
 // One model reply: prose, tool calls, or both. `finish` is the reason the
-// backend gives for its end ("length": cut at the reply cap).
-export function reply({ text = "", calls = [], finish = "stop" } = {}) {
-  return { text, calls, finish };
+// backend gives for its end ("length": cut at the reply cap). `piece` streams
+// the prose that many characters at a time, as a model writes it, until the
+// client hangs up; the entry's `sent` says how many went out.
+export function reply({ text = "", calls = [], finish = "stop", piece = 0 } = {}) {
+  return { text, calls, finish, piece };
 }
 
 // A call the backend fails instead of answering, as a server that falls over
@@ -193,7 +195,7 @@ export async function fakeModel({ slots = 0, counts = null, strict = true, noSlo
   let partingGate = null;
   const fallback = reply({ text: "The moment settles, and the table waits on the next move." });
 
-  function sse(res, entry) {
+  async function sse(res, entry) {
     // A held reply (held() below) answers once the test lets it go, so the
     // turn is still running while the test acts.
     if (entry.held) {
@@ -202,7 +204,16 @@ export async function fakeModel({ slots = 0, counts = null, strict = true, noSlo
     }
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     const deltas = [];
-    if (entry.text) {
+    if (entry.text && entry.piece) {
+      entry.sent = 0;
+      while (entry.sent < entry.text.length && !res.destroyed) {
+        const content = entry.text.slice(entry.sent, entry.sent + entry.piece);
+        res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content }, finish_reason: null }] })}\n\n`);
+        entry.sent += content.length;
+        await new Promise((resolve) => setTimeout(resolve, 2));
+      }
+      if (res.destroyed) return;
+    } else if (entry.text) {
       deltas.push({ content: entry.text });
     }
     if (entry.calls.length) {

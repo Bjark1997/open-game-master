@@ -41,5 +41,10 @@ export function createDeltaBatcher(
     // Call at stream end and before tool processing so no text sits buffered
     // across a boundary.
     flush,
+    // Drops what is still buffered: the reply it came from was taken back.
+    discard() {
+      buffer = "";
+      flush();
+    },
   };
 }
