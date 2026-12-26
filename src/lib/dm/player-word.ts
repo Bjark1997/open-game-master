@@ -32,7 +32,7 @@ import { getClock } from "@/lib/db/clock";
 import { listEnemies } from "@/lib/db/encounters";
 import { getCurrentLocation } from "@/lib/db/locations";
 import { ridingAboard } from "@/lib/dm/march-state";
-import { movedUnstatedRefusal, statesNoGoing, lookedOnlyRefusal, lookedLootRefusal, namesPlace, onlyLooks, onlyLooksOver, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, unaskedRefusal, type PlayerWord } from "@/lib/dm/player-word-logic";
+import { movedUnstatedRefusal, statesNoGoing, lookedOnlyRefusal, lookedGiftRefusal, lookedLootRefusal, namesPlace, onlyLooks, onlyLooksNotAsks, onlyLooksOver, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, unaskedRefusal, type PlayerWord } from "@/lib/dm/player-word-logic";
 import { keptWordReading, readWords } from "@/lib/dm/player-word-read";
 import { LEAD_NOTE_PREFIX } from "@/lib/campaign-types";
 import { englishEndsTurn } from "@/lib/dm/claims-logic";
@@ -204,7 +204,8 @@ export function spendUnasked(campaignId: string, actor: Pick<DmTurn, "actor"> | 
 }
 
 // The calls a look-only line may not make (lookedOnly). Not grant_item: the
-// world may hand a hero a thing whatever the player wrote.
+// world may hand a hero a thing in answer to a question; a pure look or count
+// holds it separately (giftLookedOnly).
 export const LOOK_GATED = new Set(["remove_item", "handle_item", "modify_gold", "move_token"]);
 
 // The losses refused once in a turn: the same one sent again is the world's
@@ -368,6 +369,29 @@ export function lootLookedOnly(campaignId: string, actor: Pick<DmTurn, "actor"> 
   const said = lines.map((line) => ({ content: line.content, card: line.intent?.card ?? null }));
   const reading = english || !said.length || said.some((line) => line.card) ? null : keptWordReading(campaign, lines.map((line) => line.content).join("\n\n"));
   return said.length && onlyLooksOver(said, english, reading?.looks === true) ? { error: lookedLootRefusal(), retry: true } : null;
+}
+
+// A thing handed over (grant_item) answers a find, a taking or a question,
+// never a pure look or a count of what one holds (play run 38: "Ich zähle
+// nach, wie viel Gold ich habe." and a silver amulet appeared for two heroes).
+// Refused only while every line since the GM spoke only looks or counts;
+// a question stays free, so a person may hand something over in answer. It
+// uses only a reading the turn already kept (keptWordReading), so a turn that
+// grants an item adds no model call; an unknown reading allows.
+export function giftLookedOnly(campaignId: string, actor: Pick<DmTurn, "actor"> | null): ToolError | null {
+  if (actor?.actor !== "ai") {
+    return null;
+  }
+  const campaign = getCampaignById(campaignId);
+  const encounter = getActiveEncounter(campaignId);
+  if (!campaign || leadDirected(campaignId) || (encounter && encounter.kind !== "scene")) {
+    return null;
+  }
+  const lines = wordsSinceDm(campaignId);
+  const english = (campaign.gameSettings.tableLanguage ?? "english") === "english";
+  const said = lines.map((line) => ({ content: line.content, card: line.intent?.card ?? null }));
+  const reading = english || !said.length || said.some((line) => line.card) ? null : keptWordReading(campaign, lines.map((line) => line.content).join("\n\n"));
+  return said.length && onlyLooksNotAsks(said, english, reading?.looks === true) ? { error: lookedGiftRefusal(), retry: true } : null;
 }
 
 // The lead's direction since the DM last spoke: the party's choice, made.

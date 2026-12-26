@@ -26,7 +26,7 @@ import { hiddenNow } from "@/lib/dm/board-hidden";
 import { getRoll, type StoredRoll } from "@/lib/db/rolls";
 import { awayRefusal, canCrossAway } from "@/lib/dm/fight-away-logic";
 import { sceneCallRefusal } from "@/lib/dm/party-split";
-import { LOOK_GATED, lentGearHeld, lookedOnly, lootLookedOnly, moveUnstated, spendUnasked } from "@/lib/dm/player-word";
+import { LOOK_GATED, giftLookedOnly, lentGearHeld, lookedOnly, lootLookedOnly, moveUnstated, spendUnasked } from "@/lib/dm/player-word";
 import { isValidExpression } from "@/lib/dice";
 import { spellFactsFor, spellMechanicsFor } from "@/lib/content";
 import { contentName } from "@/lib/content/names";
@@ -134,6 +134,14 @@ export function gateAiCall(name: string, rawArguments: string, ctx: GateContext)
     const looked = ref ? lookedOnly(ctx.campaign.id, ctx.turn, resolveSheetRef(ref, [...ctx.sheetsById.values()], ctx.sheetsById) ?? null, changeOf(name, args)) : null;
     if (looked) {
       return { result: looked };
+    }
+  }
+  // A thing handed over is not from a pure look or count (giftLookedOnly); a
+  // question stays free.
+  if (name === "grant_item") {
+    const gift = giftLookedOnly(ctx.campaign.id, ctx.turn);
+    if (gift) {
+      return { result: gift };
     }
   }
   switch (name) {
