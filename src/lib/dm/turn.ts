@@ -29,7 +29,7 @@ import {
 } from "@/lib/db/dm-turns";
 import { haltDmTurn } from "@/lib/dm/turn-halt";
 import { assertJobLive, DmJobStopped, jobAbandoned, runInTurnScope, setJobStage } from "@/lib/dm/job-control";
-import { noteTurnCall, turnCallOptions } from "@/lib/dm/turn-fit";
+import { narratorIsOwn, noteTurnCall, turnCallOptions } from "@/lib/dm/turn-fit";
 import { MORE_TOOLS } from "@/lib/dm/tool-profiles";
 import { SMALL_MODEL_REASONING_CHARS } from "@/lib/dm/model-tuning-logic";
 import { doneParts } from "@/lib/dm/action-parts-logic";
@@ -49,7 +49,7 @@ import { createStreamingArtifactFilter, extractReplyText, extractStoryText, stri
 import { salvageJsonToolCalls, salvageWrittenCalls } from "@/lib/dm/json-salvage";
 import { imagesAvailable } from "@/lib/capabilities";
 import { imageProducerReady } from "@/lib/image-generate";
-import { requestDmMessage, TOOLS_CLOSED_NOTE, type DmCallResult } from "@/lib/dm/model";
+import { requestDmMessage, TOOLS_CLOSED_NOTE, type DmCallOptions, type DmCallResult } from "@/lib/dm/model";
 import type { ChatMessage } from "@/lib/model-client";
 import { leftOut, leftOutPrompt } from "@/lib/dm/left-out-logic";
 import { stopWordsFor } from "@/lib/language/language";
@@ -815,6 +815,13 @@ function resetDraftIfWithheld(campaignId: string, turn: DmTurn, shown: string, k
   publishEphemeral(campaignId, "dm_draft_reset", { text: turn.narrationParts.join("\n\n").trim() });
 }
 
+// A streamed story call's watch for a reply that is no narration
+// (src/lib/dm/runaway-reply-logic.ts), on the host's own narrator: a paid one
+// would bill the second ask, and its replies have not been seen to do it.
+function runawayWatch(campaign: Campaign, restart: () => void): Pick<DmCallOptions, "runaway"> {
+  return narratorIsOwn(campaign.settings) ? { runaway: { language: campaign.gameSettings.tableLanguage, restart } } : {};
+}
+
 async function runAdvance(context: TurnContext, turn: DmTurn) {
   const { campaign, sheets, sheetsById } = context;
   const campaignId = campaign.id;
@@ -1070,8 +1077,8 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     }
     // Fresh reasoning-artifact filter per model call; each call is its own
     // stream. Withheld trailing text is flushed after the call completes.
-    const filter = createStreamingArtifactFilter();
-    const closers = createOrphanCloserFilter();
+    let filter = createStreamingArtifactFilter();
+    let closers = createOrphanCloserFilter();
     const batcher = createDeltaBatcher((text) => {
       shown += text;
       narrationShown(campaignId, turn.id);
@@ -1160,6 +1167,14 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       // A small model's thought is cut and the call asked again without it
       // when it runs long, on a server that sets no budget of its own.
       ...(tuning.briefRules ? { reasoningBudgetChars: SMALL_MODEL_REASONING_CHARS } : {}),
+      // A reply that thinks aloud instead of narrating is cut as it streams
+      // and asked again; the draft goes back to what the turn has told.
+      ...runawayWatch(campaign, () => {
+        batcher.discard();
+        filter = createStreamingArtifactFilter();
+        closers = createOrphanCloserFilter();
+        settleDraft();
+      }),
       onDelta: (text) => {
         const visible = closers.push(filter.push(text));
         if (visible) {
@@ -2853,7 +2868,7 @@ async function narrateAfterToolLeak(context: TurnContext, turn: DmTurn, partRead
   const { campaign, sheets } = context;
   const campaignId = campaign.id;
   let filter = createStreamingArtifactFilter();
-  const closers = createOrphanCloserFilter();
+  let closers = createOrphanCloserFilter();
   let shown = "";
   const shownFrom = turn.narrationParts.length;
   const batcher = createDeltaBatcher((text) => {
@@ -2873,6 +2888,13 @@ async function narrateAfterToolLeak(context: TurnContext, turn: DmTurn, partRead
       harness: { campaignId, turn: true, conversation: turn.conversation },
       thinking: false,
       ...turnCallOptions(campaign, turn, "tools_closed_rescue"),
+      ...runawayWatch(campaign, () => {
+        batcher.discard();
+        filter = createStreamingArtifactFilter();
+        closers = createOrphanCloserFilter();
+        resetDraftIfWithheld(campaignId, turn, shown, shownFrom);
+        shown = "";
+      }),
       onDelta: (text) => {
         const visible = closers.push(filter.push(text));
         if (visible) {
