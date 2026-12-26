@@ -975,6 +975,10 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
   let emptyRetried = false;
   // Whether the last reply was empty because its thought filled the reply cap.
   let thoughtToTheCap = false;
+  // Once a call's tool call was cut by the story reply cap (finish_reason
+  // length), the turn's later calls go out with the backend's own cap: a
+  // call that needs that much is no runaway, and must not be cut again.
+  let capLifted = false;
   let lastReplyEmpty = false;
   // One shot at a reply that was only the model's plan, not narration (the
   // reader's aside claims: src/lib/dm/claims-logic.ts).
@@ -1159,6 +1163,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       // Fitted again to the window before it goes: the prompt has grown by
       // every call and result so far (src/lib/dm/turn-fit.ts).
       ...turnCallOptions(campaign, turn, "turn", thinking),
+      ...(capLifted ? { maxOutputTokens: undefined } : {}),
       ...(slot !== undefined ? { slot } : {}),
       // Force pure narration on the last permitted call so a tool-happy
       // model cannot loop forever.
@@ -1256,7 +1261,8 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // out, not the model declining to speak (issue #120: the prompt filled
     // the window and a thinking model hit the cap mid-thought). Named in the
     // log so an operator finds it without recording the requests.
-    thoughtToTheCap = lastReplyEmpty && finishReason === "length";
+    const hitCap = finishReason === "length";
+    thoughtToTheCap = lastReplyEmpty && hitCap;
     if (thoughtToTheCap) {
       const trace = turn.contextTrace;
       console.warn(
@@ -1264,6 +1270,21 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
           (trace ? `; the prompt was packed at ~${trace.promptTokens} of ${trace.limitTokens} tokens` : "") +
           ". The context window is likely too small for the prompt plus a reply: raise it (OPENAI_COMPAT_CONTEXT) or set DM_LEAN_TOOLS=1.",
       );
+    }
+    // A tool call that ran into the story reply cap is cut mid-arguments
+    // (turn-fit.ts storyReplyCap: 3,072 tokens, about three times the largest
+    // call the tools take, but a long list or settlement may still run to it).
+    // It is asked again once with the backend's own cap, while the turn can
+    // still afford it (rewriteFits); the draft goes back to what the turn has
+    // told, so the prose beside the call is not told twice. Past the budget
+    // the cut call goes on as it is, and the turn's later calls are uncapped.
+    if (hitCap && !capLifted && !finalCall && !lastReplyEmpty && extractToolCalls(message?.tool_calls).length && narratorIsOwn(campaign.settings)) {
+      capLifted = true;
+      const again = rewriteFits(turn.createdAt);
+      console.warn(`[dm-turn] call ${turn.callIndex}: a tool call ran into the story reply cap; ${again ? "asked again with the backend's own cap" : "the turn is past its budget, so the cut call stands and later calls are uncapped"}`);
+      if (again) {
+        continue;
+      }
     }
     if (lastReplyEmpty && !finalCall && !emptyRetried) {
       emptyRetried = true;

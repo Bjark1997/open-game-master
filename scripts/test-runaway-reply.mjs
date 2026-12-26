@@ -109,6 +109,15 @@ await test("A German narration is no runaway up to three times the longest one a
   assert.equal(sign("german", `${prose(700, GERMAN)} „You there, what have you brought from the old road, and who sent you to my door?“ ${prose(1_200, GERMAN)}`), null);
 });
 
+await test("English names, items and spells inside German narration are no English run, however many there are.", () => {
+  const names = "Burglar's Pack, Potion of Healing, Rope (hempen, 50 feet), Cure Wounds, Scroll of Magic Missile, Thieves' Tools, Dungeoneer's Pack, Sword of Sharpness";
+  const tale = `${prose(1_400, GERMAN, 3)} Im Rucksack liegen: ${names}. Die Händlerin zählt sie laut auf: „${names}.“ ${prose(1_800, GERMAN, 5)} Auf dem Zettel steht: ${names}; ${names}. ${prose(1_500, GERMAN, 7)}`;
+  assert.equal(sign("german", tale), null);
+  // Even an English letter of some 600 characters, read aloud in a German scene.
+  const letter = "Dear Captain, the road north is closed since the flood, and the miller will not sell us any grain until we have paid what we owe him from the autumn. Send word to the lord and ask him whether the guard may come before the first snow, for the village cannot hold out much longer without help, and the children are already hungry. We will wait at the old bridge until the new moon.";
+  assert.equal(sign("german", `${prose(1_300, GERMAN, 9)} Sie liest vor: „${letter}“ ${prose(1_300, GERMAN, 11)}`), null);
+});
+
 await test("Reasoning left in the reply and a call written as text are not the story.", () => {
   assert.equal(sign("german", `<think>${prose(9_000, META)}</think>\n\n${TELLING}`), null);
   assert.equal(sign("german", `{"enemies":[{"monster":"goblin","note":"${prose(4_000, META).replace(/\n/g, " ")}"}]}`), null);

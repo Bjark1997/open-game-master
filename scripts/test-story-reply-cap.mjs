@@ -69,6 +69,16 @@ await test("An empty reply that simply stopped is asked again as it was.", async
   assert.ok(thinks(requests[1]), "the second ask still thinks");
 });
 
+await test("A tool call cut by the cap is asked again once with the backend's own cap, without telling its prose twice; later calls stay uncapped.", async () => {
+  const cut = reply({ text: "Der Wirt wischt den Tresen.", calls: [call("pass_time", { amount: 5, unit: "minutes", reason: "wartet" })], finish: "length" });
+  const { dm, requests } = await send("I wait.", [cut, reply({ calls: [call("pass_time", { amount: 5, unit: "minutes", reason: "wartet" })], finish: "length" }), reply({ text: "Fünf Minuten vergehen im Schankraum." })]);
+  assert.equal(requests[0].max_tokens, 5_120, "the first call is capped");
+  assert.ok(requests[1].max_tokens > 5_120, "the second asks with the backend's cap");
+  assert.ok(requests.slice(1).every((request) => request.max_tokens > 5_120), "and so does every later call");
+  assert.deepEqual(requests[1].messages, requests[0].messages, "asked as it was, nothing of the cut call added");
+  assert.doesNotMatch(dm.content, /wischt den Tresen/, "the prose of the call that was taken back is not told");
+});
+
 model.close();
 world.close();
 finish();

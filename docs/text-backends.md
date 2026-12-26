@@ -126,6 +126,8 @@ turn instead of 100, and fight turns went from a median of 87 seconds to 38.
 On a server of your own a story call's reply is capped at 3,072 tokens, and at 5,120
 where the call thinks (its reasoning counts against the same cap), so keep the budget
 at 2,048 or below. A call that spends its whole cap thinking is asked again without.
+A tool call cut by the cap is asked again once with the backend's own cap (while the turn
+is within its first 30 seconds), and the turn's later calls are not capped.
 
 On such a server a reply that is no narration is also cut while it streams: English for
 a few hundred tokens at a table of another language, or some 1,000 words with no tool
