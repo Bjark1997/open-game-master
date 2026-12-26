@@ -188,4 +188,23 @@ await test("A count line pays nothing: roll_treasure is refused after it, at an 
   model.close();
 });
 
+await test("A count line holds every character's gold, the companion's and another player's too (play run 38 K5#32/K5#39).", async () => {
+  const model = await fakeModel();
+  const { world, ai, brom, refusal } = await table("german");
+  model.pointAt(world);
+  const murga = world.addHero({ name: "Murga", class: "barbarian", level: 3, maxHp: 30, isCompanion: true });
+  const kesh = world.addHero({ name: "Kesh", class: "fighter", level: 3, maxHp: 30 });
+  for (const who of [murga, kesh]) {
+    world.say("dm", "Der Gang liegt still.");
+    world.say("player", "Ich öffne meinen Geldbeutel und zähle die Münzen.", brom);
+    ai.fresh();
+    model.words([{ acts: false, holds: false, looks: true }]);
+    const gold = world.sheet(who.id).gold;
+    const out = await ai.invoke("modify_gold", { characterId: who.id, coins: "+10 gp", reason: "gezählt" });
+    assert.match(refusal(out) ?? "", /only looked or asked/, `${who.name}: ${JSON.stringify(out)}`);
+    assert.equal(world.sheet(who.id).gold, gold, `${who.name}'s gold moved for a count`);
+  }
+  world.close();
+});
+
 await finish();
