@@ -27,7 +27,7 @@ import { getRoll, type StoredRoll } from "@/lib/db/rolls";
 import { awayRefusal, canCrossAway } from "@/lib/dm/fight-away-logic";
 import { sceneCallRefusal } from "@/lib/dm/party-split";
 import { holdChange } from "@/lib/dm/held-changes";
-import { LOOK_GATED, boughtAlready, buyUnasked, closeUnasked, lentGearHeld, lookedOnly, lootLookedOnly, moveUnstated, spendUnasked } from "@/lib/dm/player-word";
+import { LOOK_GATED, boughtAlready, buyUnasked, closeUnasked, giftLookedOnly, lentGearHeld, lookedOnly, lootLookedOnly, moveUnstated, spendUnasked } from "@/lib/dm/player-word";
 import { isValidExpression } from "@/lib/dice";
 import { spellFactsFor, spellMechanicsFor } from "@/lib/content";
 import { contentName } from "@/lib/content/names";
@@ -144,6 +144,15 @@ export function gateAiCall(name: string, rawArguments: string, ctx: GateContext)
       // not carried out by the server either (item-claims.ts settleItemClaims).
       holdChange(ctx.turn, name, args);
       return { result: looked };
+    }
+  }
+  // A thing handed over is not from a pure look or count (giftLookedOnly); a
+  // question stays free. The narration's own gain of it is held the same way.
+  if (name === "grant_item") {
+    const gift = giftLookedOnly(ctx.campaign.id, ctx.turn);
+    if (gift) {
+      holdChange(ctx.turn, name, args);
+      return { result: gift };
     }
   }
   if (ctx.engine) {

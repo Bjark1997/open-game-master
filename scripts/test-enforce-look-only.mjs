@@ -57,9 +57,9 @@ await test("After a look, nothing is given, taken, handled or paid for the chara
   world.close();
 });
 
-await test("The world may still hand a hero a thing after a look.", async () => {
+await test("The world may still hand a hero a thing after a question.", async () => {
   const { world, brom, asks, refusal } = await table();
-  const given = await asks("I look at the hole.", "grant_item", { characterId: brom.id, item: "Dagger" });
+  const given = await asks("What is in the hole?", "grant_item", { characterId: brom.id, item: "Dagger" });
   assert.equal(refusal(given), null, JSON.stringify(given));
   world.close();
 });

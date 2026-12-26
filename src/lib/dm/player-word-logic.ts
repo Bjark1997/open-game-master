@@ -628,9 +628,26 @@ export function onlyLooks(lines: readonly Pick<WordLine, "content" | "card">[], 
   return lines.every((line) => LOOK_LINE.test(line.content.trim()) || COUNT_LINE.test(line.content.trim()) || (onlyAsksOrListens(line.content, english) && !asksForCheck(line.content)));
 }
 
+// Only looks and counts, never a question: the narrower reading of onlyLooks,
+// for a thing the world hands over (grant_item). A question may be answered
+// with a gift ("Was hast du für mich?"), a look or a count of one's own purse
+// never is. English: every line a look or a count; another language: the
+// reader's own say that it looks, which a question alone does not earn.
+export function onlyLooksNotAsks(lines: readonly Pick<WordLine, "content" | "card">[], english: boolean, readLooks = false): boolean {
+  if (!lines.length || lines.some((line) => line.card || ASKS_LEAVE_TO_USE.test(line.content))) {
+    return false;
+  }
+  return english ? lines.every((line) => LOOK_LINE.test(line.content.trim()) || COUNT_LINE.test(line.content.trim())) : readLooks;
+}
+
 // The answer to a state change sent for a line that only looks.
 export function lookedOnlyRefusal(name: string): string {
   return `${name}'s player only looked or asked, and nothing in it has ${name} take, use, give, climb or move anything, so nothing was changed. Describe what ${name} sees from where they stand, then stop and let the player choose. Do not narrate ${name} doing more.`;
+}
+
+// The answer to a thing handed over for words that only look or count.
+export function lookedGiftRefusal(): string {
+  return "The players only looked at something or counted what they already hold since the GM last spoke, so nothing was handed to anyone and nothing was added to a pack: an item does not appear from a look or a count. Describe what they see or what they carry, then stop. Give the thing when a player takes it, finds it by searching or asks someone for it.";
 }
 
 // The answer to a hoard or purse rolled for words that only look or count.
