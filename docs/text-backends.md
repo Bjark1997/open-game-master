@@ -123,6 +123,10 @@ prompt cache below) and gpt-oss is asked for low effort on every call, which abo
 halves a turn: gpt-oss-20b on the BC-250 played the town smoke at about 50 seconds a
 turn instead of 100, and fight turns went from a median of 87 seconds to 38.
 
+On a server of your own a story call's reply is capped at 3,072 tokens, and at 5,120
+where the call thinks (its reasoning counts against the same cap), so keep the budget
+at 2,048 or below. A call that spends its whole cap thinking is asked again without.
+
 A small model (below) gets a budget from the app as well, for servers that have
 none: once its thinking passes about 6,000 characters (some 1,500 tokens), the
 call is cut off and asked again without thinking. Qwen3.5 9B on Ollama thought

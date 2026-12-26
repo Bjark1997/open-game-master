@@ -2,7 +2,7 @@ import type { Campaign } from "@/lib/db/campaigns";
 import type { DmTurn } from "@/lib/db/dm-turns";
 import { responseReserveTokens, type CallTrace } from "@/lib/dm/context-budget";
 import type { DmCallOptions, DmCallResult } from "@/lib/dm/model";
-import { storyContextTokens } from "@/lib/model-client";
+import { customBackendIsPaid, storyContextTokens } from "@/lib/model-client";
 
 // How each call of a DM turn is fitted and recorded
 // (docs/agent-context-efficiency-audit-2026-10-17.md F04, F09). The prompt
@@ -44,6 +44,34 @@ export function turnMinOutputTokens(campaign: Campaign): number {
   return Math.max(1_024, Math.floor(responseReserveTokens(storyContextTokens(campaign.settings)) / 2));
 }
 
+// The most a story call's reply may run to on the host's own narrator. The
+// backend's cap is 16,384 tokens there, and a reply that never found its end
+// (Qwen3.6-35B, thinking aloud in the story after its reasoning budget ran
+// out) wrote all of them: 300 seconds on a one-line "I buy the rope".
+//
+// What a reply needs: the longest narration a table can ask for is about 300
+// words (narration-style-logic.ts), some 600 tokens in German, and the
+// largest call the tools take (start_encounter with its eight foes, a quest
+// with 3,000 characters of objectives) is about 1,000. So 3,072 holds both
+// with room for a second large call.
+const STORY_REPLY_TOKENS = 3_072;
+// A thinking call's reasoning counts against the same cap. The docs run
+// llama-server on a budget of 1,024 to 2,048 (docs/text-backends.md).
+const STORY_THOUGHT_TOKENS = 2_048;
+
+// A narrator the host pays nothing for: Ollama, or a server on this machine,
+// the LAN or without a key. A paid one keeps the backend's own cap: hosted
+// models think far past the budgets a local server is run with.
+export function narratorIsOwn(settings: Campaign["settings"]): boolean {
+  return settings.textProvider === "local" || (settings.textProvider === "custom" && !customBackendIsPaid(settings.customBaseUrl, settings.customApiKey));
+}
+
+// The reply cap a story call is sent with; a smaller one the server's
+// variables set still wins (model-client.ts callOutputCap).
+export function storyReplyCap(settings: Campaign["settings"], thinking = false): Pick<DmCallOptions, "maxOutputTokens"> {
+  return narratorIsOwn(settings) ? { maxOutputTokens: STORY_REPLY_TOKENS + (thinking ? STORY_THOUGHT_TOKENS : 0) } : {};
+}
+
 // The room a call that has to drop transcript lines leaves for the turn's
 // later calls: a sixteenth of the window, 4,000 tokens at most. A turn's
 // call and its result add about 700 tokens, and a turn makes four calls and
@@ -56,10 +84,12 @@ export function turnCallOptions(
   campaign: Campaign,
   turn: Pick<DmTurn, "id" | "callIndex" | "contextTrace">,
   task: string,
-): Pick<DmCallOptions, "fit" | "minOutputTokens" | "meta"> {
+  thinking = false,
+): Pick<DmCallOptions, "fit" | "minOutputTokens" | "maxOutputTokens" | "meta"> {
   return {
     fit: { ...turnCallFit(turn), headroomTokens: turnDropHeadroomTokens(storyContextTokens(campaign.settings)) },
     minOutputTokens: turnMinOutputTokens(campaign),
+    ...storyReplyCap(campaign.settings, thinking),
     meta: { task, turnId: turn.id, callIndex: turn.callIndex },
   };
 }

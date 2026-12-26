@@ -13,6 +13,7 @@ import { fightNames } from "@/lib/db/encounters";
 import { withoutCombatBookkeeping, withoutOrphanClosers, withoutToolTalk } from "@/lib/dm/narration-tidy-logic";
 import { readAsides } from "@/lib/dm/claims";
 import { enqueueDmJob } from "@/lib/dm/queue";
+import { storyReplyCap } from "@/lib/dm/turn-fit";
 import { requestDmMessage } from "@/lib/dm/model";
 import { setDmStatus } from "@/lib/dm/status";
 import { stripToolText } from "@/lib/dm/tool-text";
@@ -105,6 +106,7 @@ export async function runContinueScene(input: {
         // No tools at all on top of toolChoice "none": a continuation that
         // called a tool would resolve mechanics outside any turn.
         toolChoice: "none",
+        ...storyReplyCap(campaign.settings),
         meta: { task: "continue_scene" },
       });
       if (error) {
