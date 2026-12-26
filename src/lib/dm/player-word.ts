@@ -213,11 +213,15 @@ export function lookedOnly(campaignId: string, actor: Pick<DmTurn, "actor"> | nu
   const campaign = getCampaignById(campaignId);
   const full = sheet ? getSheetById(sheet.id) : null;
   const encounter = getActiveEncounter(campaignId);
-  if (!campaign || !sheet || !full || aiPlaysSheet(campaign, full) || leadDirected(campaignId) || (encounter && encounter.kind !== "scene")) {
+  if (!campaign || !sheet || !full || leadDirected(campaignId) || (encounter && encounter.kind !== "scene")) {
     return null;
   }
+  // The table's lines, whichever character the call names: a count by one
+  // player pays nobody, neither the companion nor another player's hero (play
+  // run 38 K5#32/K5#39: Sera's gold was held, Murga's +10 and +20 went
+  // through on the reader's send-back).
   const lines = wordsSinceDm(campaignId);
-  if (!lines.some((line) => line.characterId === sheet.id)) {
+  if (!lines.length) {
     return null;
   }
   const english = (campaign.gameSettings.tableLanguage ?? "english") === "english";
