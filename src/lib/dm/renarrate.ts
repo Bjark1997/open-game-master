@@ -14,6 +14,7 @@ import { fightNames } from "@/lib/db/encounters";
 import { tableNarrationParts, withoutCombatBookkeeping, withoutOrphanClosers, withoutRepeatedSentences, withoutToolTalk } from "@/lib/dm/narration-tidy-logic";
 import { readAsides } from "@/lib/dm/claims";
 import { enqueueDmJob } from "@/lib/dm/queue";
+import { storyReplyCap } from "@/lib/dm/turn-fit";
 import { requestDmMessage } from "@/lib/dm/model";
 import { setDmStatus } from "@/lib/dm/status";
 import { stripToolText } from "@/lib/dm/tool-text";
@@ -139,6 +140,7 @@ export async function runRenarrate(input: {
         // No tools at all, on top of toolChoice "none": a variant that called
         // a tool would re-run mechanics that already resolved.
         toolChoice: "none",
+        ...storyReplyCap(campaign.settings),
         meta: { task: "renarrate" },
         // Slightly hotter than the first pass, as a relative offset from the
         // story model's base rather than an absolute value that would

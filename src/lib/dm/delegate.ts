@@ -24,6 +24,7 @@ import { arcTextTimeoutMs } from "@/lib/model-client";
 import { trackUtilityCall } from "@/lib/dm/call-tracker";
 import { invokeEngine } from "@/lib/dm/invoke";
 import { requestDmMessage, requestUtilityMessage } from "@/lib/dm/model";
+import { storyReplyCap } from "@/lib/dm/turn-fit";
 import { buildDmSystem } from "@/lib/dm/prompt";
 import { enqueueDmJob } from "@/lib/dm/queue";
 import { setDmStatus } from "@/lib/dm/status";
@@ -451,6 +452,7 @@ export async function expandBeat(
         // called a tool would invent mechanics the DM already resolved by
         // hand at the table.
         toolChoice: "none",
+        ...storyReplyCap(campaign.settings),
         meta: { task: "beat_expand" },
       });
       if (error) {

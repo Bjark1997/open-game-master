@@ -27,7 +27,7 @@ import {
 import { haltDmTurn, haltUnbuiltTurn } from "@/lib/dm/turn-halt";
 import { assertJobLive, bindJobTurn, DmJobStopped, jobAbandoned, setJobStage } from "@/lib/dm/job-control";
 import { describeStage, unbuiltReason, type DmJobStage } from "@/lib/dm/job-stage-logic";
-import { turnCallFit, turnMinOutputTokens } from "@/lib/dm/turn-fit";
+import { storyReplyCap, turnCallFit, turnMinOutputTokens } from "@/lib/dm/turn-fit";
 import { autoGroups, TOOL_GROUPS, type ToolGroupId } from "@/lib/dm/tool-profiles";
 import { ruleContextFor } from "@/lib/dm/rule-context";
 import type { RuleContext } from "@/lib/dm/prompt-rules";
@@ -668,6 +668,7 @@ async function answerOutOfCharacter(
         thinking: false,
         fit: turnCallFit({ contextTrace: trace ?? null }),
         minOutputTokens: turnMinOutputTokens(campaign),
+        ...storyReplyCap(campaign.settings),
         meta: { task: "ooc_answer" },
       },
     );

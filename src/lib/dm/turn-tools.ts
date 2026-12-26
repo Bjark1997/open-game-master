@@ -517,7 +517,8 @@ export function compactToolsThatFit(
   const names = full.map((tool) => tool.function.name);
   const offered = new Set(names.filter((name) => wanted.has(name)));
   variants.push([...full.filter((tool) => offered.has(tool.function.name)).map(compactTool), moreToolsTool(closedGroups(names, offered))]);
-  const options = turnCallOptions(campaign, turn, "turn");
+  // Sized as the call that chooses tools is sent, with room to think.
+  const options = turnCallOptions(campaign, turn, "turn", true);
   const fitting = variants.find((tools) => fitsStoryWindow(campaign.settings, turn.conversation, { ...options, tools }));
   return { tools: fitting ?? variants.at(-1)!, fits: Boolean(fitting) };
 }

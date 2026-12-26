@@ -29,7 +29,7 @@ import {
 } from "@/lib/db/dm-turns";
 import { haltDmTurn } from "@/lib/dm/turn-halt";
 import { assertJobLive, DmJobStopped, jobAbandoned, runInTurnScope, setJobStage } from "@/lib/dm/job-control";
-import { noteTurnCall, turnCallOptions } from "@/lib/dm/turn-fit";
+import { narratorIsOwn, noteTurnCall, turnCallOptions } from "@/lib/dm/turn-fit";
 import { MORE_TOOLS } from "@/lib/dm/tool-profiles";
 import { SMALL_MODEL_REASONING_CHARS } from "@/lib/dm/model-tuning-logic";
 import { doneParts } from "@/lib/dm/action-parts-logic";
@@ -49,7 +49,7 @@ import { createStreamingArtifactFilter, extractReplyText, extractStoryText, stri
 import { salvageJsonToolCalls, salvageWrittenCalls } from "@/lib/dm/json-salvage";
 import { imagesAvailable } from "@/lib/capabilities";
 import { imageProducerReady } from "@/lib/image-generate";
-import { requestDmMessage, type DmCallResult } from "@/lib/dm/model";
+import { requestDmMessage, type DmCallOptions, type DmCallResult } from "@/lib/dm/model";
 import { leftOut, leftOutPrompt } from "@/lib/dm/left-out-logic";
 import { stopWordsFor } from "@/lib/language/language";
 import { releaseHarnessConversation } from "@/lib/harness/bridge";
@@ -125,7 +125,7 @@ import { takeBackItemCast } from "@/lib/dm/item-use";
 import { drawStopsCast, intentAnswered, intentCorrection, isStoredCast, returnedCardNote, unresolvedCards } from "@/lib/dm/intent-logic";
 import { handleCompleteBeat } from "@/lib/dm/arc";
 import { markActiveBeat, settleEarlyTicks, tickWaypointsFromCalls } from "@/lib/dm/waypoint-tick";
-import { enforceEngineBoundary } from "@/lib/dm/narration-guard";
+import { enforceEngineBoundary, rewriteFits } from "@/lib/dm/narration-guard";
 import { noteUnstartedFight, settleFightTold } from "@/lib/dm/fight-told";
 import { mostlyEnglishNarration, textKey } from "@/lib/language/text-logic";
 import { partingOwed, readParting, sceneCutDue, sceneHistory } from "@/lib/dm/party-split";
@@ -805,6 +805,13 @@ function resetDraftIfWithheld(campaignId: string, turn: DmTurn, shown: string, k
   publishEphemeral(campaignId, "dm_draft_reset", { text: turn.narrationParts.join("\n\n").trim() });
 }
 
+// A streamed story call's watch for a reply that is no narration
+// (src/lib/dm/runaway-reply-logic.ts), on the host's own narrator: a paid one
+// would bill the second ask, and its replies have not been seen to do it.
+function runawayWatch(campaign: Campaign, restart: () => void): Pick<DmCallOptions, "runaway"> {
+  return narratorIsOwn(campaign.settings) ? { runaway: { language: campaign.gameSettings.tableLanguage, restart } } : {};
+}
+
 async function runAdvance(context: TurnContext, turn: DmTurn) {
   const { campaign, sheets, sheetsById } = context;
   const campaignId = campaign.id;
@@ -937,6 +944,12 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
   // Whether an empty reply was already asked again, and whether the call
   // that ended the loop came back empty (see narrateAfterToolLeak).
   let emptyRetried = false;
+  // Whether the last reply was empty because its thought filled the reply cap.
+  let thoughtToTheCap = false;
+  // Once a call's tool call was cut by the story reply cap (finish_reason
+  // length), the turn's later calls go out with the backend's own cap: a
+  // call that needs that much is no runaway, and must not be cut again.
+  let capLifted = false;
   let lastReplyEmpty = false;
   // One shot at a reply that was only the model's plan, not narration (the
   // reader's aside claims: src/lib/dm/claims-logic.ts).
@@ -1028,8 +1041,8 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     }
     // Fresh reasoning-artifact filter per model call; each call is its own
     // stream. Withheld trailing text is flushed after the call completes.
-    const filter = createStreamingArtifactFilter();
-    const closers = createOrphanCloserFilter();
+    let filter = createStreamingArtifactFilter();
+    let closers = createOrphanCloserFilter();
     const batcher = createDeltaBatcher((text) => {
       shown += text;
       narrationShown(campaignId, turn.id);
@@ -1086,6 +1099,16 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     const narratorMessages = proseLanguage
       ? [...turn.conversation, { role: "user" as const, content: proseLanguage }]
       : turn.conversation;
+    // Thinking mode on tool-decision calls only: without it qwen3.6-35b
+    // narrates right past its tools (0/11 tool calls in live combat);
+    // with it, rolls and encounters fire reliably. The forced-narration
+    // final call skips it to keep turns snappy. DM_THINKING=0 disables.
+    // A turn that is only a question to a companion answers without
+    // thinking on its first call (src/lib/dm/dialogue-turn-logic.ts).
+    // Nor does a call asked again because its thought filled the whole reply
+    // cap: it would think as long again.
+    const thinking =
+      !finalCall && !thoughtToTheCap && tuning.thinking && !(turn.callIndex === 0 && !inEncounter && companionQuestionTurn(context, turn));
     const reply: DmCallResult = resolvesCard ? cardReply(direct) : await requestDmMessage(campaign.settings, narratorMessages, {
       tools,
       harness: {
@@ -1098,21 +1121,24 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       },
       // Fitted again to the window before it goes: the prompt has grown by
       // every call and result so far (src/lib/dm/turn-fit.ts).
-      ...turnCallOptions(campaign, turn, "turn"),
+      ...turnCallOptions(campaign, turn, "turn", thinking),
+      ...(capLifted ? { maxOutputTokens: undefined } : {}),
       ...(slot !== undefined ? { slot } : {}),
       // Force pure narration on the last permitted call so a tool-happy
       // model cannot loop forever.
       toolChoice: finalCall ? "none" : "auto",
-      // Thinking mode on tool-decision calls only: without it qwen3.6-35b
-      // narrates right past its tools (0/11 tool calls in live combat);
-      // with it, rolls and encounters fire reliably. The forced-narration
-      // final call skips it to keep turns snappy. DM_THINKING=0 disables.
-      // A turn that is only a question to a companion answers without
-      // thinking on its first call (src/lib/dm/dialogue-turn-logic.ts).
-      thinking: !finalCall && tuning.thinking && !(turn.callIndex === 0 && !inEncounter && companionQuestionTurn(context, turn)),
+      thinking,
       // A small model's thought is cut and the call asked again without it
       // when it runs long, on a server that sets no budget of its own.
       ...(tuning.briefRules ? { reasoningBudgetChars: SMALL_MODEL_REASONING_CHARS } : {}),
+      // A reply that thinks aloud instead of narrating is cut as it streams
+      // and asked again; the draft goes back to what the turn has told.
+      ...runawayWatch(campaign, () => {
+        batcher.discard();
+        filter = createStreamingArtifactFilter();
+        closers = createOrphanCloserFilter();
+        settleDraft();
+      }),
       onDelta: (text) => {
         const visible = closers.push(filter.push(text));
         if (visible) {
@@ -1185,13 +1211,30 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // out, not the model declining to speak (issue #120: the prompt filled
     // the window and a thinking model hit the cap mid-thought). Named in the
     // log so an operator finds it without recording the requests.
-    if (lastReplyEmpty && finishReason === "length") {
+    const hitCap = finishReason === "length";
+    thoughtToTheCap = lastReplyEmpty && hitCap;
+    if (thoughtToTheCap) {
       const trace = turn.contextTrace;
       console.warn(
         `[dm-turn] call ${turn.callIndex}: the model hit its output cap before any text or tool call (finish_reason=length)` +
           (trace ? `; the prompt was packed at ~${trace.promptTokens} of ${trace.limitTokens} tokens` : "") +
           ". The context window is likely too small for the prompt plus a reply: raise it (OPENAI_COMPAT_CONTEXT) or set DM_LEAN_TOOLS=1.",
       );
+    }
+    // A tool call that ran into the story reply cap is cut mid-arguments
+    // (turn-fit.ts storyReplyCap: 3,072 tokens, about three times the largest
+    // call the tools take, but a long list or settlement may still run to it).
+    // It is asked again once with the backend's own cap, while the turn can
+    // still afford it (rewriteFits); the draft goes back to what the turn has
+    // told, so the prose beside the call is not told twice. Past the budget
+    // the cut call goes on as it is, and the turn's later calls are uncapped.
+    if (hitCap && !capLifted && !finalCall && !lastReplyEmpty && extractToolCalls(message?.tool_calls).length && narratorIsOwn(campaign.settings)) {
+      capLifted = true;
+      const again = rewriteFits(turn);
+      console.warn(`[dm-turn] call ${turn.callIndex}: a tool call ran into the story reply cap; ${again ? "asked again with the backend's own cap" : "the turn is past its budget, so the cut call stands and later calls are uncapped"}`);
+      if (again) {
+        continue;
+      }
     }
     if (lastReplyEmpty && !finalCall && !emptyRetried) {
       emptyRetried = true;
@@ -2719,7 +2762,7 @@ async function narrateAfterToolLeak(context: TurnContext, turn: DmTurn, repeated
   const { campaign, sheets } = context;
   const campaignId = campaign.id;
   let filter = createStreamingArtifactFilter();
-  const closers = createOrphanCloserFilter();
+  let closers = createOrphanCloserFilter();
   let shown = "";
   const shownFrom = turn.narrationParts.length;
   const batcher = createDeltaBatcher((text) => {
@@ -2734,6 +2777,13 @@ async function narrateAfterToolLeak(context: TurnContext, turn: DmTurn, repeated
       harness: { campaignId, turn: true, conversation: turn.conversation },
       thinking: false,
       ...turnCallOptions(campaign, turn, "tools_closed_rescue"),
+      ...runawayWatch(campaign, () => {
+        batcher.discard();
+        filter = createStreamingArtifactFilter();
+        closers = createOrphanCloserFilter();
+        resetDraftIfWithheld(campaignId, turn, shown, shownFrom);
+        shown = "";
+      }),
       onDelta: (text) => {
         const visible = closers.push(filter.push(text));
         if (visible) {
@@ -2856,7 +2906,7 @@ async function ensureWhisperReplies(context: TurnContext, turn: DmTurn) {
       // The program that ran the turn answers it, and one started here is
       // held to the campaign's agent policy and stopped with the turn.
       harness: { campaignId: campaign.id, turn: true, conversation: turn.conversation },
-      ...turnCallOptions(campaign, turn, "whisper_backstop"),
+      ...turnCallOptions(campaign, turn, "whisper_backstop", true),
     },
   );
   noteTurnCall(turn, "whisper_backstop", whisperTools, backstop);
