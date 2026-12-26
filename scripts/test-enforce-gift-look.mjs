@@ -10,6 +10,7 @@ import { aiEngine, fakeModel } from "./lib/enforce-narrator.mjs";
 
 const { test, finish } = suite("test-enforce-gift-look");
 const { onlyLooksNotAsks } = await import("../src/lib/dm/player-word-logic.ts");
+const { readWords } = await import("../src/lib/dm/player-word-read.ts");
 const lines = (...texts) => texts.map((content) => ({ content, card: null }));
 
 await test("onlyLooksNotAsks: looks and counts yes, questions and deeds no.", () => {
@@ -36,6 +37,10 @@ async function grant(line, words, hero = sera) {
   world.say("player", line, sera);
   ai.fresh();
   model.words([words]);
+  // The turn's own read of the players' words (turn.ts asks it as the reply is
+  // written); the gate only uses a reading that is already kept and never asks
+  // for one itself, so a grant_item turn adds no model call.
+  await readWords(world.campaign(), line);
   return ai.invoke("grant_item", { characterId: hero.id, item: "silbernes Amulett", tags: [] });
 }
 

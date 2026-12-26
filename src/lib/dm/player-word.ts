@@ -549,8 +549,10 @@ export async function prepareWordFor(campaign: Campaign, actor: Pick<DmTurn, "ac
     return;
   }
   // A state change after words that may only look: read them once (kept by
-  // text, so one read a turn), for lookedOnly.
-  if (name && (LOOK_GATED.has(name) || name === "complete_beat" || name === "roll_treasure" || name === "grant_item" || name === "move_party" || name === "purchase" || name === "award_xp" || name === "party_award") && !getActiveEncounter(campaign.id)?.orderReady) {
+  // text, so one read a turn), for lookedOnly. Not grant_item: its gate
+  // (giftLookedOnly) only uses a reading the turn already kept, so a turn that
+  // grants an item adds no model call (test-reader-calls-per-turn).
+  if (name && (LOOK_GATED.has(name) || name === "complete_beat" || name === "roll_treasure" || name === "move_party" || name === "purchase" || name === "award_xp" || name === "party_award") && !getActiveEncounter(campaign.id)?.orderReady) {
     const lines = wordsSinceDm(campaign.id);
     if (lines.length && !lines.some((line) => line.intent?.card)) {
       await readWords(campaign, lines.map((line) => line.content).join("\n\n"));
