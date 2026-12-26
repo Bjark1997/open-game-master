@@ -240,7 +240,11 @@ export function checkItemMoves(reply: string, context: ItemContext): ItemClaim[]
     const base = { kind: "item" as const, character: claim.who, name, quote, ...(claim.said === true && claim.change !== "gains" && claim.change !== "loses" ? { said: true as const } : {}) };
     const copper = copperOf(claim.item);
     if (copper !== null) {
-      if (copper > 0) {
+      // Money is never used up: a count of coins ("Sera zählt vierzehn
+      // Goldmünzen") filed as a use is no payment the engine can settle, and
+      // its refusal sent the narrator back for a whole extra call (play runs
+      // 11 and 38). Paying is the reader's gives or loses; a find, its gains.
+      if (copper > 0 && claim.change !== "uses") {
         kept.push({ ...base, change: claim.change, item: claim.item, copper });
       }
       continue;
