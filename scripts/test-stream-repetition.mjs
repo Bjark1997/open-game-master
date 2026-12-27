@@ -362,6 +362,50 @@ try {
   const localAgain = await requestLocalMessage("test-model", [{ role: "user", content: "We attack." }], { thinking: true, onDelta: () => {} });
   assert.equal(localAgain.message?.content, "The goblins charge.", "Ollama's thinking loop is asked again too");
   console.log("ok: a reasoning loop before any story text asks the call again, then without thinking, then halts");
+
+  // A reply cut as a runaway (planning in the story, run 39) closes its
+  // request to the server before the call is asked again: the server has one
+  // slot a turn call, and the re-ask would queue behind a request still
+  // generating (the tester saw 90 seconds of it).
+  {
+    const planning = ["Der Spieler möchte das Seil kaufen. Ich muss `purchase` aufrufen. ", "Ich werde purchase aufrufen. * Ich werde purchase aufrufen. * ".repeat(40)];
+    const asks = [];
+    let restarts = 0;
+    globalThis.fetch = async (_url, init) => {
+      const ask = { signal: init.signal, cancelled: false, abortedWhenAskedAgain: false };
+      const earlier = asks.at(-1);
+      if (earlier) earlier.abortedWhenAskedAgain = earlier.signal.aborted && earlier.cancelled;
+      asks.push(ask);
+      const deltas = asks.length === 1 ? planning : ["Der Händler schiebt dir das Seil über den Tresen."];
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(deltas.map(event).join("") + "data: [DONE]\n\n"));
+          // A server that keeps generating: the stream never ends by itself.
+          if (asks.length > 1) controller.close();
+        },
+        cancel() {
+          ask.cancelled = true;
+        },
+      });
+      return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
+    };
+    let shown = "";
+    const result = await requestCustomMessage("http://127.0.0.1:8080/v1", "test-model", "", [{ role: "user", content: "Ich kaufe das Seil." }], {
+      tools: [{ type: "function", function: { name: "purchase", description: "Buy", parameters: { type: "object", properties: {} } } }],
+      toolChoice: "auto",
+      thinking: true,
+      runaway: { language: "german", restart: () => { restarts += 1; shown = ""; }, toolNames: ["purchase"] },
+      onDelta: (text) => { shown += text; },
+    });
+    assert.equal(asks.length, 2, "asked again once");
+    assert.equal(restarts, 1);
+    assert.equal(asks[0].signal.aborted, true, "the first request's signal is aborted");
+    assert.equal(asks[0].cancelled, true, "and its response body is cancelled");
+    assert.equal(asks[0].abortedWhenAskedAgain, true, "both before the second request goes out");
+    assert.equal(result.message?.content, "Der Händler schiebt dir das Seil über den Tresen.");
+    assert.equal(shown, "Der Händler schiebt dir das Seil über den Tresen.");
+  }
+  console.log("ok: a runaway cut closes the request to the server before the call is asked again");
 } finally {
   globalThis.fetch = realFetch;
   removeTempDir(dir);
