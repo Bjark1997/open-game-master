@@ -222,7 +222,11 @@ const KIND_LINES: Record<Exclude<ClaimKind, "bond">, string> = {
   miss: '{"kind":"miss","target":REF,"quote":Q}: an attack aimed at that creature misses it, including a blow their shield, armor or parry stops before it wounds. target is the creature attacked, never the attacker: "an arrow from the bandit flies past Mira" and "the bandit\'s sword rings off Mira\'s shield" are misses on Mira, not on the bandit.',
   dies: '{"kind":"dies","target":REF,"quote":Q}: that creature dies, is killed, or is now a corpse.',
   downed: '{"kind":"downed","target":REF,"quote":Q}: that creature falls unconscious or drops.',
-  amount: '{"kind":"amount","value":N,"of":"damage"|"healing","quote":Q}: a figure of damage or healing written in digits.',
+  // unit is what the figure counts, read from the sentence in the table's own
+  // language: coins, experience and distances are never an amount of hit
+  // points (r18-r22, 2026-12-20: a purse's count cut a whole sentence), and
+  // no word list of ours covers sixteen languages.
+  amount: '{"kind":"amount","value":N,"of":"damage"|"healing","unit":"hp"|"coin"|"xp"|"other","quote":Q}: a figure of damage or healing written in digits. unit says what the figure counts: "hp" only for hit points lost or regained; "coin" for coins, gold, silver, a purse or a price; "xp" for experience points; "other" for any other count or distance. Coins, experience and distances are never an amount of hit points, in any language.',
   // spent is kept out of the template: shown in it, a small local model
   // tied a cast beside a spend to that spend, even a spell the narration
   // named, so the cast went unflagged (measured on the reader's test
@@ -553,7 +557,15 @@ export function renderReaderQuestion(kinds: readonly ClaimKind[], refs: ReaderRe
 const quoteField = z.string().trim().min(1).max(600);
 const claimSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.enum(["hit", "miss", "dies", "downed"]), target: z.string().min(1).max(120), quote: quoteField }),
-  z.object({ kind: z.literal("amount"), value: z.number().int().min(0).max(999), of: z.enum(["damage", "healing"]), quote: quoteField }),
+  // unit is optional and forgiving: a small reader that leaves it out or
+  // writes something else gets the word lists below as before.
+  z.object({
+    kind: z.literal("amount"),
+    value: z.number().int().min(0).max(999),
+    of: z.enum(["damage", "healing"]),
+    unit: z.enum(["hp", "coin", "xp", "other"]).optional().catch(undefined),
+    quote: quoteField,
+  }),
   z.object({
     kind: z.literal("cast"),
     caster: z.string().min(1).max(120),
@@ -765,7 +777,9 @@ export function checkClaims(raw: readonly unknown[], context: ClaimContext): Nar
         }
         break;
       case "amount":
-        if (!experienceFigure(claim.quote, claim.value)) {
+        // The reader's own reading of what the figure counts decides when it
+        // gave one; the word lists are only for a reader that did not.
+        if (claim.unit ? claim.unit === "hp" : !experienceFigure(claim.quote, claim.value)) {
           kept.push(claim);
         }
         break;

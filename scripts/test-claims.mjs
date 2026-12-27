@@ -536,6 +536,54 @@ await test("A figure the narration gives as coins is no damage or healing, in an
   assert.equal(checkClaims([{ kind: "amount", value: 9, of: "damage", quote: "The gold-hilted blade hits for 9 damage" }], context("The gold-hilted blade hits for 9 damage.", ALL)).length, 1);
 });
 
+// Owner rule 2026-12-27: a fix works in all 16 table languages, read from the
+// text by the reader rather than a word list per language. The reader names
+// what an amount counts (unit); only hit points are damage or healing.
+await test("An amount the reader says counts coins, experience or something else is no damage or healing, in any table language.", () => {
+  const lines = [
+    ["Hay 30 monedas de oro en la bolsa.", 30, "coin"],
+    ["Ci sono 25 monete d'argento nella borsa.", 25, "coin"],
+    ["В кошельке лежит 40 золотых монет.", 40, "coin"],
+    ["Há 18 moedas de ouro na bolsa.", 18, "coin"],
+    ["Er liggen 12 gouden munten in de buidel.", 12, "coin"],
+    ["Ognuno riceve 75 punti esperienza.", 75, "xp"],
+    ["Каждый получает 120 очков опыта.", 120, "xp"],
+    ["Cada uno gana 60 puntos de experiencia.", 60, "xp"],
+    ["Il sentiero continua per 30 metri.", 30, "other"],
+  ];
+  for (const [text, value, unit] of lines) {
+    const quote = text.replace(/\.$/, "");
+    for (const of of ["healing", "damage"]) {
+      assert.deepEqual(checkClaims([{ kind: "amount", value, of, unit, quote }], context(text, ALL)), [], text);
+    }
+  }
+});
+
+await test("An amount the reader says counts hit points is read, even beside a coin or experience word the old lists would take for a purse's.", () => {
+  const text = "Mira heals 25 hit points and earns 25 XP, then drops 3 gp.";
+  const claim = { kind: "amount", value: 25, of: "healing", unit: "hp", quote: "Mira heals 25 hit points and earns 25 XP" };
+  assert.equal(checkClaims([claim], context(text, ALL)).length, 1);
+  const italian = "Il goblin subisce 7 danni mentre perde 2 monete.";
+  assert.equal(checkClaims([{ kind: "amount", value: 7, of: "damage", unit: "hp", quote: "Il goblin subisce 7 danni mentre perde 2 monete" }], context(italian, ALL)).length, 1);
+});
+
+await test("An amount with no unit, or a unit the reader invented, is read as before: the word lists still decide.", () => {
+  const coins = "Hay 30 monedas de oro en la bolsa.";
+  const plain = { kind: "amount", value: 30, of: "damage", quote: "Hay 30 monedas de oro en la bolsa" };
+  assert.deepEqual(checkClaims([plain], context(coins, ALL)), []);
+  assert.deepEqual(checkClaims([{ ...plain, unit: "gold bars" }], context(coins, ALL)), []);
+  assert.deepEqual(checkClaims([{ ...plain, unit: null }], context(coins, ALL)), []);
+  // A language the lists do not know keeps the claim, as it always did.
+  const italian = "Ci sono 25 monete nella borsa.";
+  assert.equal(checkClaims([{ kind: "amount", value: 25, of: "damage", quote: "Ci sono 25 monete nella borsa" }], context(italian, ALL)).length, 1);
+  assert.equal(checkClaims([{ kind: "amount", value: 25, of: "damage", unit: "coin", quote: "Ci sono 25 monete nella borsa" }], context(italian, ALL)).length, 0);
+});
+
+await test("The reader is told to name what an amount counts.", () => {
+  assert.match(readerSystem(["amount"]), /"unit":"hp"\|"coin"\|"xp"\|"other"/);
+  assert.match(readerSystem(["amount"]), /never an amount of hit points/i);
+});
+
 await test("A roll ask whose empty fields the reader wrote as null is kept as if they were left out.", () => {
   const text = "Mira, roll Perception. Mira, make a Wisdom saving throw, DC 13.";
   const ctx = context(text, ALL);
