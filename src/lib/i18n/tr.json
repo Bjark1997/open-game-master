@@ -15764,7 +15764,15 @@
     "Each goes after what its entry already says. Nothing written there is replaced.": "Her not, kaydında zaten yazanların ardına eklenir. Orada yazılı hiçbir şey değiştirilmez.",
     "Keep the note on {name}": "{name} notunu sakla",
     "Goes to its hidden truth": "Gizli gerçeğine eklenir",
-    "The note on {name}": "{name} notu"
+    "The note on {name}": "{name} notu",
+    "The moment hangs there, waiting on the party's next move.": "An havada asılı kalıyor ve grubun bir sonraki hamlesini bekliyor.",
+    "Your action went through, and its dice and changes are on the table, but the GM gave no narration for it. Go on with your next move.": "Eyleminiz gerçekleşti, zarları ve değişiklikleri masada, ama Oyun Yöneticisi bunu anlatmadı. Bir sonraki hamlenizle devam edin.",
+    "The GM's dice and changes are on the table, but it gave no narration for them. Go on with your next move.": "Oyun Yöneticisinin zarları ve değişiklikleri masada, ama bunları anlatmadı. Bir sonraki hamleyle devam edin.",
+    "You can also play it from the cards in your hand.": "Elinizdeki kartlardan da oynayabilirsiniz.",
+    "The GM could not resolve that: {reason}": "Oyun Yöneticisi bunu çözemedi: {reason}",
+    "The GM had no answer to that. Try again saying plainly what your character does, and to whom or what; for a spell, its name as it is on your sheet, the slot level and the target.": "Oyun Yöneticisinin buna bir yanıtı olmadı. Karakterinizin ne yaptığını ve kime ya da neye yaptığını açıkça söyleyerek tekrar deneyin; bir büyü için formunuzdaki adını, yuva seviyesini ve hedefi belirtin.",
+    "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} on myself.\"": "Oyun Yöneticisi {spell} büyüsünü çözemedi. Büyüyü, yuvayı ve hedefi açıkça belirterek tekrar deneyin, örneğin: \"Kendime {spell} büyüsünü yapıyorum.\"",
+    "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} using a level {level} slot on myself.\"": "Oyun Yöneticisi {spell} büyüsünü çözemedi. Büyüyü, yuvayı ve hedefi açıkça belirterek tekrar deneyin, örneğin: \"Kendime {level}. seviye bir yuvayla {spell} büyüsünü yapıyorum.\""
   },
   "contexts": {
     "Surface": {

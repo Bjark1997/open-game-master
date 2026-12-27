@@ -15764,7 +15764,15 @@
     "Each goes after what its entry already says. Nothing written there is replaced.": "每条补充都接在条目已有内容之后，不会替换已写的任何文字。",
     "Keep the note on {name}": "保留关于{name}的补充",
     "Goes to its hidden truth": "归入其隐藏的真相",
-    "The note on {name}": "关于{name}的补充"
+    "The note on {name}": "关于{name}的补充",
+    "The moment hangs there, waiting on the party's next move.": "这一刻悬在那里，等待队伍的下一步行动。",
+    "Your action went through, and its dice and changes are on the table, but the GM gave no narration for it. Go on with your next move.": "你的行动已经完成，它的骰子和变化都摆在桌面上，但 GM 没有为此作出叙述。请继续你的下一步行动。",
+    "The GM's dice and changes are on the table, but it gave no narration for them. Go on with your next move.": "GM 的骰子和变化都摆在桌面上，但 GM 没有为此作出叙述。请继续下一步行动。",
+    "You can also play it from the cards in your hand.": "你也可以通过手牌来打出它。",
+    "The GM could not resolve that: {reason}": "GM 无法处理该操作：{reason}",
+    "The GM had no answer to that. Try again saying plainly what your character does, and to whom or what; for a spell, its name as it is on your sheet, the slot level and the target.": "GM 对此没有回应。请再试一次，清楚说明你的角色做什么，对谁或对什么；如果是法术，请写出它在角色卡上的名称、法术位等级和目标。",
+    "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} on myself.\"": "GM 无法处理 {spell}。请再试一次，把法术、法术位和目标写清楚，例如：“我对自己施放 {spell}。”",
+    "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} using a level {level} slot on myself.\"": "GM 无法处理 {spell}。请再试一次，把法术、法术位和目标写清楚，例如：“我用 {level} 环法术位对自己施放 {spell}。”"
   },
   "contexts": {
     "Surface": {

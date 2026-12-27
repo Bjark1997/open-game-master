@@ -15764,7 +15764,15 @@
     "Each goes after what its entry already says. Nothing written there is replaced.": "Chaque note s’ajoute après ce que dit déjà sa fiche. Rien de ce qui y est écrit n’est remplacé.",
     "Keep the note on {name}": "Garder la note sur {name}",
     "Goes to its hidden truth": "Va dans sa vérité cachée",
-    "The note on {name}": "La note sur {name}"
+    "The note on {name}": "La note sur {name}",
+    "The moment hangs there, waiting on the party's next move.": "L'instant reste suspendu, en attendant le prochain mouvement du groupe.",
+    "Your action went through, and its dice and changes are on the table, but the GM gave no narration for it. Go on with your next move.": "Ton action a abouti, ses dés et ses changements sont sur la table, mais le MJ n'a rien raconté à ce sujet. Passe à ton action suivante.",
+    "The GM's dice and changes are on the table, but it gave no narration for them. Go on with your next move.": "Les dés et les changements du MJ sont sur la table, mais il n'a rien raconté à ce sujet. Passez à l'action suivante.",
+    "You can also play it from the cards in your hand.": "Tu peux aussi la jouer depuis les cartes de ta main.",
+    "The GM could not resolve that: {reason}": "Le MJ n'a pas pu résoudre cela : {reason}",
+    "The GM had no answer to that. Try again saying plainly what your character does, and to whom or what; for a spell, its name as it is on your sheet, the slot level and the target.": "Le MJ n'a pas de réponse à cela. Réessaie en disant clairement ce que fait ton personnage, et à qui ou à quoi ; pour un sort, son nom tel qu'il figure sur ta feuille, le niveau d'emplacement et la cible.",
+    "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} on myself.\"": "Le MJ n'a pas pu résoudre {spell}. Réessaie en précisant le sort, l'emplacement et la cible, par exemple « Je lance {spell} sur moi-même. »",
+    "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} using a level {level} slot on myself.\"": "Le MJ n'a pas pu résoudre {spell}. Réessaie en précisant le sort, l'emplacement et la cible, par exemple « Je lance {spell} avec un emplacement de niveau {level} sur moi-même. »"
   },
   "contexts": {
     "Surface": {

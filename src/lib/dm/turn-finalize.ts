@@ -179,7 +179,7 @@ export function finalize(context: TurnContext, turn: DmTurn, failed: string, spo
   let content = narrationParts.join("\n\n").trim();
   if (!content) {
     // A refused player action says why instead of the bare fallback line.
-    content = emptyTurnLine(turn.conversation, emptyTurnPlayer(context), tableRolls);
+    content = emptyTurnLine(turn.conversation, emptyTurnPlayer(context), tableRolls, tableT(context.campaign));
   }
   if (turn.rollIds.length && narrationParts.length > 1) {
     const lastPart = narrationParts[narrationParts.length - 1];

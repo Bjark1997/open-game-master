@@ -15764,7 +15764,15 @@
     "Each goes after what its entry already says. Nothing written there is replaced.": "Jede Notiz kommt hinter das, was in ihrem Eintrag schon steht. Nichts davon wird ersetzt.",
     "Keep the note on {name}": "Notiz zu {name} behalten",
     "Goes to its hidden truth": "Kommt zur verborgenen Wahrheit",
-    "The note on {name}": "Die Notiz zu {name}"
+    "The note on {name}": "Die Notiz zu {name}",
+    "The moment hangs there, waiting on the party's next move.": "Der Moment hängt in der Luft und wartet auf den nächsten Zug der Gruppe.",
+    "Your action went through, and its dice and changes are on the table, but the GM gave no narration for it. Go on with your next move.": "Deine Aktion wurde ausgeführt, ihre Würfel und Änderungen liegen auf dem Tisch, aber die SL hat nichts dazu erzählt. Mach mit deinem nächsten Zug weiter.",
+    "The GM's dice and changes are on the table, but it gave no narration for them. Go on with your next move.": "Die Würfel und Änderungen der SL liegen auf dem Tisch, aber sie hat nichts dazu erzählt. Macht mit dem nächsten Zug weiter.",
+    "You can also play it from the cards in your hand.": "Du kannst sie auch über die Karten in deiner Hand spielen.",
+    "The GM could not resolve that: {reason}": "Die SL konnte das nicht auflösen: {reason}",
+    "The GM had no answer to that. Try again saying plainly what your character does, and to whom or what; for a spell, its name as it is on your sheet, the slot level and the target.": "Die SL hatte keine Antwort darauf. Versuch es noch einmal und sag klar, was deine Figur tut und wem oder was; bei einem Zauber seinen Namen wie auf deinem Bogen, die Stufe des Zauberplatzes und das Ziel.",
+    "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} on myself.\"": "Die SL konnte {spell} nicht auflösen. Versuch es noch einmal mit Zauber, Zauberplatz und Ziel ausdrücklich genannt, zum Beispiel „Ich wirke {spell} auf mich selbst.“",
+    "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} using a level {level} slot on myself.\"": "Die SL konnte {spell} nicht auflösen. Versuch es noch einmal mit Zauber, Zauberplatz und Ziel ausdrücklich genannt, zum Beispiel „Ich wirke {spell} mit einem Zauberplatz der Stufe {level} auf mich selbst.“"
   },
   "contexts": {
     "Transcript": {

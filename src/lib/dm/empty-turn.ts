@@ -18,6 +18,12 @@ import { textKey } from "@/lib/language/text-logic";
 // that. Try again..." was read under three dice cards and a fight that had
 // just begun (issue 1108).
 
+// The player reads these in the table's language: each English sentence is
+// its own catalog key (docs/translation.md), so `t` (tableT, the campaign's
+// language) turns it, and a table with no catalog reads the English.
+export type Say = (key: string, vars?: Record<string, string | number>) => string;
+const english: Say = (key, vars) => (vars ? key.replace(/\{(\w+)\}/g, (whole, name: string) => String(vars[name] ?? whole)) : key);
+
 export const EMPTY_TURN_LINE = "The moment hangs there, waiting on the party's next move.";
 export const RESOLVED_TURN_LINE =
   "Your action went through, and its dice and changes are on the table, but the GM gave no narration for it. Go on with your next move.";
@@ -81,6 +87,8 @@ function namesPlayersCasting(name: string, rawArguments: unknown): boolean {
 const PURCHASE_TOOLS = new Set(["purchase", "buy_item"]);
 
 const CARDS_HINT = "You can also play it from the cards in your hand.";
+const TRY_AGAIN = "The GM had no answer to that. Try again saying plainly what your character does, and to whom or what; for a spell, its name as it is on your sheet, the slot level and the target.";
+const COULD_NOT = "The GM could not resolve that: {reason}";
 
 // The player's last message and what their sheet can cast, for reading a
 // loosely written spell. `levelOf` answers null for a name it cannot place.
@@ -95,22 +103,22 @@ export type EmptyTurnPlayer = {
 
 type ToolCallLike = { id?: string; name?: string; function?: { name?: string; arguments?: unknown } };
 
-export function emptyTurnLine(conversation: ChatMessage[], player?: EmptyTurnPlayer | null, rolled = false): string {
+export function emptyTurnLine(conversation: ChatMessage[], player?: EmptyTurnPlayer | null, rolled = false, t: Say = english): string {
   const outcome = lastActionOutcome(conversation);
   if (outcome?.refusal) {
-    return `The GM could not resolve that: ${outcome.refusal} ${CARDS_HINT}`;
+    return `${t(COULD_NOT, { reason: outcome.refusal })} ${t(CARDS_HINT)}`;
   }
   if (outcome?.resolved) {
-    return RESOLVED_TURN_LINE;
+    return t(RESOLVED_TURN_LINE);
   }
   // `rolled`: the turn put dice in front of the table.
   if (rolled || tableChanged(conversation)) {
-    return TABLE_CHANGED_LINE;
+    return t(TABLE_CHANGED_LINE);
   }
   if (player && player.text.trim()) {
-    return explainLooseAction(player);
+    return explainLooseAction(player, t);
   }
-  return EMPTY_TURN_LINE;
+  return t(EMPTY_TURN_LINE);
 }
 
 // Whether a call of the turn that the table sees went through: a result with
@@ -200,21 +208,24 @@ function lastActionOutcome(conversation: ChatMessage[]): { refusal?: string; res
 // spell the message names as the sheet writes it, whether it can be cast
 // now, and its slot level. No word list reads the message, so every table
 // language gets the same hint.
-function explainLooseAction(player: EmptyTurnPlayer): string {
+function explainLooseAction(player: EmptyTurnPlayer, t: Say): string {
   const lower = textKey(player.text);
   const named = [...player.spells]
     .sort((a, b) => b.length - a.length)
     .find((spell) => lower.includes(textKey(spell)));
   if (!named) {
-    return `The GM had no answer to that. Try again saying plainly what your character does, and to whom or what; for a spell, its name as it is on your sheet, the slot level and the target. ${CARDS_HINT}`;
+    return `${t(TRY_AGAIN)} ${t(CARDS_HINT)}`;
   }
   const waiting = player.notReady?.(named);
   if (waiting) {
-    return `The GM could not resolve that: ${waiting}`;
+    return t(COULD_NOT, { reason: waiting });
   }
   const level = player.levelOf(named);
-  const slot = level === 0 ? "" : ` using a level ${level ?? 1} slot`;
-  return `The GM could not resolve ${named}. Try again with the spell, slot and target spelled out, for example "I cast ${named}${slot} on myself." ${CARDS_HINT}`;
+  const example =
+    level === 0
+      ? t('The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example "I cast {spell} on myself."', { spell: named })
+      : t('The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example "I cast {spell} using a level {level} slot on myself."', { spell: named, level: level ?? 1 });
+  return `${example} ${t(CARDS_HINT)}`;
 }
 
 // Tool errors often go on to coach the model ("spend the slot with

@@ -23718,7 +23718,15 @@
     "Each goes after what its entry already says. Nothing written there is replaced.": "Каждая заметка добавляется после того, что уже есть в записи. Ничего из написанного не заменяется.",
     "Keep the note on {name}": "Сохранить заметку: {name}",
     "Goes to its hidden truth": "Попадёт в скрытую истину",
-    "The note on {name}": "Заметка: {name}"
+    "The note on {name}": "Заметка: {name}",
+    "The moment hangs there, waiting on the party's next move.": "Момент повисает в воздухе, ожидая следующего хода отряда.",
+    "Your action went through, and its dice and changes are on the table, but the GM gave no narration for it. Go on with your next move.": "Ваше действие выполнено, его броски и изменения лежат на столе, но Мастер ничего об этом не рассказал. Переходите к следующему ходу.",
+    "The GM's dice and changes are on the table, but it gave no narration for them. Go on with your next move.": "Броски и изменения Мастера лежат на столе, но он ничего о них не рассказал. Переходите к следующему ходу.",
+    "You can also play it from the cards in your hand.": "Вы также можете разыграть это картами из вашей руки.",
+    "The GM could not resolve that: {reason}": "Мастер не смог это разрешить: {reason}",
+    "The GM had no answer to that. Try again saying plainly what your character does, and to whom or what; for a spell, its name as it is on your sheet, the slot level and the target.": "У Мастера не нашлось ответа. Попробуйте ещё раз, чётко сказав, что делает ваш персонаж и с кем или с чем; для заклинания — его название, как на вашем листе, уровень ячейки и цель.",
+    "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} on myself.\"": "Мастер не смог разрешить {spell}. Попробуйте ещё раз, явно указав заклинание, ячейку и цель, например: «Я читаю {spell} на себя».",
+    "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} using a level {level} slot on myself.\"": "Мастер не смог разрешить {spell}. Попробуйте ещё раз, явно указав заклинание, ячейку и цель, например: «Я читаю {spell} с ячейкой {level}-го уровня на себя»."
   },
   "contexts": {
     "Home": {
