@@ -275,6 +275,21 @@ await test("The player's own words and a companion's 'sie' or 'er' tag stay", as
   assert.match(unwritten?.content ?? "", /Hier ist etwas/, `a companion's line was cut: ${unwritten?.content}`);
 });
 
+// Play run 39, gaps r48 left: no reader entry at all, a tag that carries a
+// gesture, and a combat line the GM answered with a call to a companion only.
+await test("With no speaker entry from the reader, the prose alone gives the cut", async () => {
+  const gesture = await turn(
+    "Habseligkeiten durchsuchen",
+    "Sera wühlt in ihren Habseligkeiten. „Schaut mal“, sagt sie und hält das Pergament hoch. Das Siegel ist gebrochen.",
+    [],
+  );
+  assert.doesNotMatch(gesture?.content ?? "", /Schaut mal|sagt sie/, `the line stayed: ${gesture?.content}`);
+  assert.match(gesture?.content ?? "", /hält das Pergament hoch\. Das Siegel ist gebrochen/);
+  const call = await turn("laufe zum Goblin, greife an, beende Zug", "„Wix, ich brauche Hilfe. Er ist immer noch zu weit weg.“", []);
+  assert.doesNotMatch(call?.content ?? "", /ich brauche Hilfe/);
+  assert.ok((call?.content ?? "").trim().length > 0, "the reply is empty");
+});
+
 await test("Words a player wrote plainly stay; one noun shared with a deed does not make a line theirs", async () => {
   const { unsaidPlayerLines } = await import("../src/lib/dm/pc-speech-logic.ts");
   const { stopWordsFor } = await import("../src/lib/language/language.ts");

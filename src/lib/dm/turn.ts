@@ -103,7 +103,7 @@ import {
 } from "@/lib/dm/narration-tidy-logic";
 import { liveStateFor, readReply, readTurnEndInWords, registeringNames, ruledFor, turnOverFor } from "@/lib/dm/claims";
 import type { SpokenLine } from "@/lib/dm/speech";
-import { pcLineCuts, secondPersonSpeech, unsaidPlayerLines, writtenInEnglish } from "@/lib/dm/pc-speech-logic";
+import { cutHeroLines, writtenInEnglish } from "@/lib/dm/pc-speech-logic";
 import type { ToolError, ToolResult } from "@/lib/dm/tool-errors";
 import { undoneLine } from "@/lib/dm/refused-calls-logic";
 import { clearWatchAnswered, markWatchAnswered } from "@/lib/dm/held-call";
@@ -182,7 +182,7 @@ import { SOCIAL_TOOL_NAMES, handleSetNpc } from "@/lib/dm/social-tools";
 import { handleNpcState, NPC_STATE_TOOL_NAMES } from "@/lib/dm/npc-state-tools";
 import { readStateGuard } from "@/lib/dm/npc-state-guard";
 import { stateGuardPrompt } from "@/lib/dm/npc-state-guard-logic";
-import { getNpcByName } from "@/lib/db/npcs";
+import { getNpcByName, listNpcs } from "@/lib/db/npcs";
 import { spellAuthorsFor } from "@/lib/dm/spell-authors";
 import { RELATIONSHIP_TOOL_NAMES } from "@/lib/dm/relationship-tools";
 import { PARTY_TOOL_NAMES } from "@/lib/dm/party-tools";
@@ -2704,39 +2704,36 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     const playerSeats = new Set(playerMessages.flatMap((line) => (line.characterId ? [line.characterId] : [])));
     // Words written in English at a table of another language share none
     // with the story told in that language: nothing is compared, nothing cut.
-    const unsaid = writtenInEnglish(playerWords, stopWordsFor(tableLanguage), stopWordsFor("english"))
-      ? []
-      : unsaidPlayerLines(
-          [...spoken, ...secondPersonSpeech(turn.narrationParts, spoken, sheets.filter((sheet) => !sheet.isCompanion && !aiPlaysSheet(campaign, sheet)), playerSeats)],
-          // A companion is never a player's to voice, commanded or not: in solo
-          // play the player commands it, and its answers were cut (r14 play).
-          new Set(sheets.filter((sheet) => !sheet.isCompanion && !aiPlaysSheet(campaign, sheet)).map((sheet) => sheet.id)),
-          playerWords,
-          stopWordsFor(tableLanguage),
-        );
+    // The story's people who are not the party: a "sie" next to one of
+    // them is theirs (pc-speech-logic.ts).
+    const npcNames = listNpcs(campaign.id).flatMap((npc) => [npc.name, npc.name.split(/\s+/)[0]]).filter(Boolean);
+    const heroSheets = sheets.filter((sheet) => !sheet.isCompanion && !aiPlaysSheet(campaign, sheet));
+    // A companion is never a player's to voice, commanded or not: in solo
+    // play the player commands it, and its answers were cut (r14 play).
     // Only where the prose itself makes the line theirs: the reader's
-    // speaker alone gave a companion's answers to the player's character.
-    // Each line is cut from its own span of the passage, and the passage is
-    // read again for the next.
+    // speaker alone gave a companion's answers to the player's character,
+    // and the prose alone finds the lines the reader named no one for.
     const cutLines: SpokenLine[] = [];
-    // The party's other characters: a "sie" or "er" tag next to one of their
-    // names is theirs, not this player character's.
-    const otherNames = (id: string) => sheets.filter((sheet) => sheet.id !== id).flatMap((sheet) => [sheet.name, sheet.name.split(/\s+/)[0]]).filter(Boolean);
+    // Words written in English at a table of another language share none
+    // with the story told in that language: nothing is compared, nothing cut.
+    const cutParts = writtenInEnglish(playerWords, stopWordsFor(tableLanguage), stopWordsFor("english"))
+      ? turn.narrationParts
+      : (() => {
+          const done = cutHeroLines(turn.narrationParts, {
+            spoken,
+            sheets: sheets.map((sheet) => ({ id: sheet.id, name: sheet.name })),
+            heroes: new Set(heroSheets.map((sheet) => sheet.id)),
+            seats: playerSeats,
+            npcs: npcNames,
+            playerWords,
+            stopWords: stopWordsFor(tableLanguage),
+          });
+          cutLines.push(...done.cut);
+          return done.parts;
+        })();
     const voiced = turn.narrationParts
-      .map((part) => {
-        let text = part;
-        for (const entry of unsaid) {
-          const name = entry.speaker.name.trim();
-          const found = pcLineCuts(text, entry.line, [name, name.split(/\s+/)[0], ...(entry.speaker.aliases ?? [])].filter(Boolean), otherNames(entry.speaker.id));
-          if (found) {
-            cutLines.push(entry);
-            text = `${text.slice(0, found.from)}${found.literal ?? withoutSentences(text.slice(found.from, found.to), found.pieces)}${text.slice(found.to)}`
-              .replace(/[ \t]{2,}/g, " ")
-              .replace(/[ \t]+\n/g, "\n")
-              .replace(/\n{3,}/g, "\n\n")
-              .trim();
-          }
-        }
+      .map((part, at) => {
+        const text = cutParts[at];
         // What the passage was read as moving covers what is left of it,
         // less a claim quoted from the cut line: read again at the turn's end
         // as a passage no read covered, each cut cost one more reader call.

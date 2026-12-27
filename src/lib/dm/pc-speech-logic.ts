@@ -30,6 +30,7 @@
 
 import { searchWords, textKey } from "../language/text-logic.ts";
 import { QUOTE, quotedText } from "./quote-logic.ts";
+import { withoutSentences } from "./claims-logic.ts";
 import type { SpokenLine } from "./speech.ts";
 
 const STEM = 5;
@@ -66,11 +67,13 @@ export function unsaidPlayerLines(
     const content = searchWords(entry.line, stopWords);
     if (content.length) {
       // Theirs when a line of the players says it: one shared word is enough
-      // where they declared speech; after a deed the line must repeat the
-      // majority of its content words, and be most of what they wrote.
+      // where they declared speech; after a deed the line must repeat every
+      // content word of it, and be most of what they wrote ("Fackel
+      // anzünden" does not make "Ich habe keine Fackel… ich kann eine Kerze
+      // anzünden" the player's: play run 39, case 14).
       return !lines.some(({ said, spoke }) => {
         const shared = content.filter((word) => said.has(word.slice(0, STEM))).length;
-        return spoke ? shared >= 1 : shared * 2 >= content.length && shared * 2 > said.size;
+        return spoke ? shared >= 1 : shared === content.length && shared * 2 > said.size;
       });
     }
     // Only short words and stop words ("Ja.", "No.", "Ok, go."): none is
@@ -118,15 +121,60 @@ const wordCount = (segment: string) => segment.match(/[\p{L}\p{N}]+/gu)?.length 
 const SECOND_PERSON = new Set(["du", "you"]);
 const THIRD_PERSON = new Set(["sie", "er", "she", "he"]);
 
-function namesSubject(segment: string, names: readonly string[], pronoun = false): boolean {
+// Words that open a noun phrase: a sentence or a tag that has one before any
+// name speaks of someone the story has not named ("Die Händlerin beugt sich
+// vor", "sagt die Wirtin"), whom a "sie" then means.
+const ARTICLES = new Set(["der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "einer", "the", "a", "an"]);
+const HERO_POSSESSIVE = new Set(["ihr", "ihre", "ihrem", "ihren", "ihrer", "ihres", "dein", "deine", "deinem", "deinen", "deiner"]);
+const bareWord = (word: string) => word.replace(/[^\p{L}\p{M}'’-]/gu, "");
+
+// The word of a tag or lead-in that makes the character the one speaking: a
+// name of theirs, "du", or (with `pronoun`) "sie"/"er"; null when none does.
+// A noun phrase before it ("sagt der Wirt zu Sera") makes it someone else's.
+function tagSubject(segment: string, names: readonly string[], pronoun = false, second = true, lead = false): string | null {
   const words = segment.replace(/[,:;—–-]/g, " ").trim().split(/\s+/).filter(Boolean).slice(0, 4);
-  if (words.some((word, at) => names.includes(word.replace(/[^\p{L}\p{M}'’-]/gu, "")) && !NOT_SUBJECT.has((words[at - 1] ?? "").toLowerCase()))) {
-    return true;
+  for (const [at, word] of words.entries()) {
+    const bare = bareWord(word);
+    const low = bare.toLowerCase();
+    if (at > 0 && ARTICLES.has(low)) {
+      return null;
+    }
+    if (at > 0 && NOT_SUBJECT.has(words[at - 1].toLowerCase())) {
+      continue;
+    }
+    if (names.includes(bare) || (second && SECOND_PERSON.has(low) && (at > 0 || lead)) || (pronoun && !lead && at > 0 && THIRD_PERSON.has(low))) {
+      return bare;
+    }
   }
-  return words.some((word, at) => {
-    const bare = word.replace(/[^\p{L}\p{M}'’-]/gu, "").toLowerCase();
-    return at > 0 && !NOT_SUBJECT.has(words[at - 1].toLowerCase()) && (SECOND_PERSON.has(bare) || (pronoun && THIRD_PERSON.has(bare)));
-  });
+  return null;
+}
+const namesSubject = (segment: string, names: readonly string[], pronoun = false, second = true) => tagSubject(segment, names, pronoun, second) !== null;
+
+// Who a "sie" or "er" after the quote points at: the subject of the nearest
+// earlier sentence of the paragraph that has one the prose can tell. "hero"
+// when it is the character, "other" when it is another of the party, an NPC,
+// or a noun phrase the story did not name ("Die Händlerin beugt sich vor"),
+// or a sentence that names both; null when no sentence says.
+function antecedent(text: string, start: number, names: readonly string[], others: readonly string[]): "hero" | "other" | null {
+  const upto = text.slice(0, start);
+  const sentences = upto.slice(upto.lastIndexOf("\n\n") + 1).split(/(?<=[.!?…]["“”»]?)\s+/).reverse();
+  for (const sentence of sentences) {
+    const words = sentence.replace(QUOTE, " ").replace(/[,:;—–-]/g, " ").trim().split(/\s+/).filter(Boolean);
+    const first = words.slice(0, 4);
+    const named = (list: readonly string[], among: readonly string[]) => among.some((word, at) => list.includes(bareWord(word)) && !NOT_SUBJECT.has((among[at - 1] ?? "").toLowerCase()));
+    const hero = named(names, first) || first.some((word) => SECOND_PERSON.has(bareWord(word).toLowerCase()));
+    const other = named(others, words);
+    if (other && (hero || named(others, first))) {
+      return "other";
+    }
+    if (hero) {
+      return "hero";
+    }
+    if (first.some((word) => ARTICLES.has(bareWord(word).toLowerCase())) && !words.some((word) => HERO_POSSESSIVE.has(bareWord(word).toLowerCase()))) {
+      return "other";
+    }
+  }
+  return null;
 }
 
 // Whether one of `others` (the party's other characters) is named in `text`:
@@ -212,36 +260,155 @@ export function secondPersonSpeech(
     .map((line) => ({ line, speaker: { kind: "pc" as const, id: hero.id, name: hero.name } }));
 }
 
-export function pcLineCuts(text: string, line: string, names: readonly string[], others: readonly string[] = []): PcCut | null {
+// How the cut reads the prose around a line. `confirmed`: the claims reader
+// named the character as its speaker, so a "sie" with no one else around is
+// theirs; unconfirmed (the prose alone), a "sie" is theirs only where the
+// nearest earlier subject of the paragraph is the character. `second`: "du"
+// is this character (one player hero can be meant). `npcs`: names of the
+// story's people who are not the party, whose "sie" this is not.
+export type PcCutHow = { confirmed?: boolean; second?: boolean; npcs?: readonly string[] };
+
+const SPLIT_TAG = /\s+(?:und|and|während|while)\s+/u;
+
+export function pcLineCuts(text: string, line: string, names: readonly string[], others: readonly string[] = [], how: PcCutHow = {}): PcCut | null {
   const placed = placeLine(text, line);
   if (!placed) {
     return null;
   }
-  const { start, end, quoted, sentenceStart, before, rest, after, previousSentence, previousStart, ends } = placed;
-  {
-    if (wordCount(after) > TAG_WORDS) {
+  const { confirmed = true, second = true, npcs = [] } = how;
+  const { start, end, quoted, sentenceStart, before, after, previousSentence, previousStart, ends } = placed;
+  const strangers = [...others, ...npcs];
+  const tagged = after.trim().length > 0;
+  // A pronoun tag names no one when another character of the party is named
+  // around the line, nor when the character itself is the one spoken to.
+  const near = antecedent(text, start, names, strangers);
+  const pronoun = near === "hero" || (confirmed && near === null && !namesOthers(`${previousSentence} ${before} ${after}`, strangers) && !namesOthers(after, names));
+  if (wordCount(before) > TAG_WORDS) {
+    // A long lead-in that opens on the character ("Sera greift nach ihrem
+    // Feuerzeug, „…?“"): the line goes with its tag, the lead-in stays as a
+    // sentence of its own.
+    const open = tagSubject(before.trim().split(/\s+/)[0], names, false, second, true);
+    if (!open || (tagged && !tagSubject(after, names, pronoun, second))) {
       return null;
     }
-    // A pronoun tag names no one when another character of the party is named
-    // around the line, nor when the character itself is the one spoken to.
-    const pronoun = !namesOthers(`${previousSentence} ${before} ${after}`, others) && !namesOthers(after, names);
-    if (wordCount(before) > TAG_WORDS) {
-      // A long lead-in that opens on the character ("Sera greift nach ihrem
-      // Feuerzeug, „…?“"): the line alone goes, the lead-in stays as a
-      // sentence of its own, with no tag of it left behind.
-      if (after.trim() || !names.includes(before.trim().split(/\s+/)[0].replace(/[^\p{L}\p{M}'’-]/gu, ""))) {
-        return null;
-      }
-      const lead = before.replace(/[\s,:;—–-]+$/u, "");
-      return { from: sentenceStart, to: end, pieces: [], literal: /[.!?…]$/.test(lead) ? lead : `${lead}.` };
-    }
-    if (after.trim()) {
-      return namesSubject(after, names, pronoun) ? { from: sentenceStart, to: end + after.length, pieces: [quoted, after.trim()] } : null;
-    }
-    if (before.trim()) {
-      return namesSubject(before, names) ? { from: sentenceStart, to: end, pieces: [quoted] } : null;
-    }
-    const previous = ends.length ? text.slice(previousStart, sentenceStart) : "";
-    return previous.trim() && names.includes(previous.trim().split(/\s+/)[0].replace(/[^\p{L}\p{M}'’-]/gu, "")) ? { from: start, to: end, pieces: [quoted] } : null;
+    const lead = before.replace(/[\s,:;—–-]+$/u, "");
+    return { from: sentenceStart, to: end + after.length, pieces: [], literal: /[.!?…]$/.test(lead) ? lead : `${lead}.` };
   }
+  if (tagged) {
+    const who = tagSubject(after, names, pronoun, second);
+    if (!who) {
+      return null;
+    }
+    if (wordCount(after) <= TAG_WORDS) {
+      return { from: sentenceStart, to: end + after.length, pieces: [quoted, after.trim()] };
+    }
+    // A tag that tells more than who spoke ("„Schaut mal“, sagt sie und hält
+    // das Pergament hoch."): the speech is invented, the gesture is the
+    // story. The sentence keeps what the character does, as its own.
+    const split = SPLIT_TAG.exec(after);
+    const tail = split ? after.slice(split.index + split[0].length).trim() : "";
+    const subject = `${who[0].toUpperCase()}${who.slice(1)}`;
+    const own = /^\p{Lu}/u.test(tail) || tail.split(/[^\p{L}\p{M}'’-]+/u).some((word) => word.toLowerCase() === who.toLowerCase());
+    const told = own ? `${tail[0]?.toUpperCase() ?? ""}${tail.slice(1)}` : `${subject} ${tail}`;
+    const lead = before.replace(/[\s,:;—–-]+$/u, "");
+    if (!tail || !tagSubject(after.slice(0, split?.index ?? 0), names, pronoun, second)) {
+      return { from: sentenceStart, to: end + after.length, pieces: [quoted, after.trim()] };
+    }
+    const sentence = /[.!?…]$/.test(told) ? told : `${told}.`;
+    return { from: sentenceStart, to: end + after.length, pieces: [], literal: lead ? `${/[.!?…]$/.test(lead) ? lead : `${lead}.`} ${sentence}` : sentence };
+  }
+  if (before.trim()) {
+    return tagSubject(before, names, false, second, true) ? { from: sentenceStart, to: end, pieces: [quoted] } : null;
+  }
+  const previous = ends.length ? text.slice(previousStart, sentenceStart) : "";
+  if (previous.trim() && names.includes(bareWord(previous.trim().split(/\s+/)[0]))) {
+    return { from: start, to: end, pieces: [quoted] };
+  }
+  // No tag and no one before it, a line that opens on the name of one of the
+  // party ("„Ogra, ich brauche Hilfe.“"): the character calls to them, and no
+  // one named stands before it to be the speaker.
+  const address = bareWord(quoted.split(/[\s,!?]/)[0]);
+  if (!previous.trim() && others.includes(address) && near !== "other") {
+    return { from: start, to: end, pieces: [quoted] };
+  }
+  return null;
+}
+
+type Hero = { id: string; name: string; aliases?: readonly string[] };
+
+const namesOf = (hero: Hero) => [hero.name.trim(), hero.name.trim().split(/\s+/)[0], ...(hero.aliases ?? [])].filter(Boolean);
+
+// The lines of `parts` that the prose gives to a player's hero whatever the
+// reader said (play run 39: it named no speaker for 4 of the 22 turns): by
+// the hero's name, "du", a "sie" the story's own subject points at, or a
+// call to a companion that no one else's name stands before. A line the
+// reader gave to anyone stays theirs.
+export function heroSpeech(
+  parts: readonly string[],
+  spoken: readonly SpokenLine[],
+  sheets: readonly { id: string; name: string }[],
+  heroIds: ReadonlySet<string>,
+  seats: ReadonlySet<string>,
+  npcs: readonly string[],
+): SpokenLine[] {
+  const heroes = sheets.filter((sheet) => heroIds.has(sheet.id));
+  const one = heroes.length === 1 ? heroes : heroes.filter((hero) => seats.has(hero.id));
+  const found: SpokenLine[] = [];
+  for (const hero of heroes) {
+    const others = sheets.filter((sheet) => sheet.id !== hero.id).flatMap((sheet) => namesOf(sheet));
+    for (const part of parts) {
+      for (const match of part.matchAll(QUOTE)) {
+        const quoted = quotedText(match).replace(/\s+/g, " ");
+        if (spoken.some((entry) => entry.line === quoted) || found.some((entry) => entry.line === quoted)) {
+          continue;
+        }
+        const alone = one.length === 1 && one[0].id === hero.id;
+        if (pcLineCuts(part, quoted, namesOf(hero), others, { confirmed: false, second: alone, npcs })) {
+          found.push({ line: quoted, speaker: { kind: "pc", id: hero.id, name: hero.name } });
+        }
+      }
+    }
+  }
+  return found;
+}
+
+// Every line `parts` gives a player's hero that no player wrote this turn,
+// cut with its tag; the parts, as many as went in (one may be left empty),
+// and the lines cut. The reader's speaker lines and the prose's own are
+// weighed alike (unsaidPlayerLines); a companion the GM plays is never cut.
+export function cutHeroLines(
+  parts: readonly string[],
+  context: {
+    spoken: readonly SpokenLine[];
+    sheets: readonly { id: string; name: string }[];
+    heroes: ReadonlySet<string>;
+    seats: ReadonlySet<string>;
+    npcs: readonly string[];
+    playerWords: readonly string[];
+    stopWords: ReadonlySet<string>;
+  },
+): { parts: string[]; cut: SpokenLine[] } {
+  const { spoken, sheets, heroes, seats, npcs, playerWords, stopWords } = context;
+  const derived = heroSpeech(parts, spoken, sheets, heroes, seats, npcs);
+  const unsaid = unsaidPlayerLines([...spoken, ...derived], heroes, playerWords, stopWords);
+  const cut: SpokenLine[] = [];
+  const left = parts.map((part) => {
+    let text = part;
+    for (const entry of unsaid) {
+      const hero = { id: entry.speaker.id, name: entry.speaker.name.trim(), aliases: entry.speaker.aliases };
+      const others = sheets.filter((sheet) => sheet.id !== hero.id).flatMap((sheet) => namesOf(sheet));
+      const alone = heroes.size === 1 || (seats.size === 1 && seats.has(hero.id));
+      const found = pcLineCuts(text, entry.line, namesOf(hero), others, { confirmed: spoken.includes(entry), second: alone, npcs });
+      if (found) {
+        cut.push(entry);
+        text = `${text.slice(0, found.from)}${found.literal ?? withoutSentences(text.slice(found.from, found.to), found.pieces)}${text.slice(found.to)}`
+          .replace(/[ \t]{2,}/g, " ")
+          .replace(/[ \t]+\n/g, "\n")
+          .replace(/\n{3,}/g, "\n\n")
+          .trim();
+      }
+    }
+    return text;
+  });
+  return { parts: left, cut };
 }
