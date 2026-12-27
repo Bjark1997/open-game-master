@@ -310,6 +310,13 @@ await check("issue 942: a passage from four replies back is sent back once, not 
   assert.ok(asked(result.requests[1], /repeats one of your earlier narrations/), "the second call says why");
 });
 
+await check("play run 39 K6#11: a reply that repeats an earlier passage again after the send-back is not posted word for word", async () => {
+  const result = await run("Repeat twice", ["loot", "loot"]);
+  assert.equal(result.calls, 2, "sent back once, no loop");
+  assert.equal(result.dm.filter((m) => m.content === LOOT).length, 1, "the repeat was posted a second time");
+  assert.ok(result.newest.trim().length > 0 && result.newest !== LOOT, `the player is still answered: ${result.newest}`);
+});
+
 await check("issue 942: the tools-closed narration that copies an earlier passage is asked once more, told so", async () => {
   const result = await run("Rescue copies", ["empty", "empty", "loot", "narrate"]);
   assert.equal(result.newest, NARRATION, `got: ${result.newest}`);

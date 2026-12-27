@@ -792,7 +792,7 @@ await test("In a fight, a blow on one of the party that no enemy call rolled is 
 await test("A blow written beside another call is ruled by the guard against the attack the turn then rolled.", async () => {
   const enemy = await karaUp();
   const target = normalizeCreatureName(kit.enemy(enemy.id).displayName, "english");
-  const rewrite = "Kara's blade whistles past the goblin, and the creature snarls as it circles back toward her with its club raised, looking for an opening.";
+  const rewrite = "Kara's blade slices the air beside the goblin, and the creature hisses as it backs toward the wall with its club lifted, waiting for her next move.";
   world.clearDice();
   world.dice(2, 10, 10);
   model.script([

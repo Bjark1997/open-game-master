@@ -35,8 +35,10 @@ import { oocAnswer } from "@/lib/dm/ooc-question";
 import { setDmStatus } from "@/lib/dm/status";
 import { movedParty } from "@/lib/dm/engine-boundary";
 import {
-  withoutEarlierPassages,
   withoutRepeatedParagraphs,
+  freshPartOfRepeat,
+  repeatsEarlierNarration,
+  withoutEarlierPassages,
   withoutPlayerEchoes,
   tableNarrationParts,
 } from "@/lib/dm/narration-tidy-logic";
@@ -152,7 +154,7 @@ export function finalize(context: TurnContext, turn: DmTurn, failed: string, spo
   // A paragraph pasted from one of the GM's newest passages is not told
   // again (issues 1104 and 1109).
   // Nor is a player's own line of this beat, copied out as a paragraph.
-  const narrationParts = withoutRepeatedParagraphs(withoutEarlierPassages(
+  let narrationParts = withoutRepeatedParagraphs(withoutEarlierPassages(
     withoutPlayerEchoes(
       tableNarrationParts(
         turn.narrationParts,
@@ -164,6 +166,16 @@ export function finalize(context: TurnContext, turn: DmTurn, failed: string, spo
     ),
     recentGmNarrations(campaignId),
   ), recentGmMessages(campaignId));
+  // Both cuts above leave a reply that is nothing but old paragraphs as it
+  // is, for the send-back to ask anew (turn.ts repeatNudged, once). A reply
+  // that still is one after that is never posted word for word (play run 39,
+  // K6#11: the previous turn's paragraph, shown again): its fresh paragraphs
+  // stand, else the player reads what the turn's tools did (emptyTurnLine).
+  const told = recentGmNarrations(campaignId);
+  if (narrationParts.length && repeatsEarlierNarration(narrationParts.join("\n\n"), told)) {
+    const fresh = freshPartOfRepeat(narrationParts.join("\n\n"), told);
+    narrationParts = fresh ? [fresh] : [];
+  }
   let content = narrationParts.join("\n\n").trim();
   if (!content) {
     // A refused player action says why instead of the bare fallback line.
