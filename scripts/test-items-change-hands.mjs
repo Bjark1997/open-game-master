@@ -550,6 +550,27 @@ await test("A reply held back for a thing it moved stands when the narrator then
   assert.equal(notes().length, 1, "the letter nobody granted is a note for the GM");
 });
 
+await test("Play run 39 K4#11: a sale the turn's purchase refused is never shown as done, however the narrator answers the send-back.", async () => {
+  fresh();
+  const sold = "Der Händler nickt, löst das Hanfseil vom Haken und reicht es dir über den Tisch.";
+  const paid = "Jason übergibt ihm die Münzen, und der Händler lässt sie lächelnd in seine Schürze gleiten.";
+  const told = `Der Stand riecht nach Teer und nassem Holz. ${sold} ${paid} Draußen ruft ein Fährmann nach den letzten Gästen, und der Nebel zieht tiefer in die Gassen hinein.`;
+  const gains = { kind: "item", who: jason.id, change: "gains", item: "Seil", quote: sold };
+  const pays = { kind: "item", who: jason.id, change: "gives", item: "1 gp", quote: paid };
+  model.script([
+    reply({ calls: [call("purchase", { characterId: jason.id, action: "buy", item: "Seil" })] }),
+    reply({ text: told }),
+    reply({ text: told }),
+  ]);
+  model.items([[gains, pays], [gains, pays], [gains, pays]]);
+  const message = await model.turn(world, "Ich kaufe das Seil.", jason.id, jason.userId);
+  const shown = message?.content ?? "";
+  assert.ok(asked().some((text) => /no tool moved this turn/.test(text)), "the narrator was sent back once");
+  assert.doesNotMatch(shown, /übergibt ihm die Münzen|löst das Hanfseil/, `the refused sale was shown as done: ${shown}`);
+  assert.ok(shown.trim().length > 20, `the player still gets an answer: ${shown}`);
+  assert.equal(pack("Seil"), 0);
+});
+
 await test("A thing the world takes in prose alone is the narrator's to record: the engine never takes what no player gave.", async () => {
   fresh();
   const stolen = `A small hand darts from the crowd and your waterskin is gone before you can turn.${LONG}`;

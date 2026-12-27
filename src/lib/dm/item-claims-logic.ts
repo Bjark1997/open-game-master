@@ -242,6 +242,35 @@ export function heldBack(claims: readonly ItemClaim[], held: readonly Pick<ItemC
   });
 }
 
+// The claims still open at the turn's end whose hero had a call of this turn
+// refused that was never made good: a purchase the shop could not fill, a
+// grant or a coin move the rules turned down. What the story then tells that
+// hero gaining, giving or paying did not happen, and no later call of the
+// same tool for them carried it out (play run 39, K4#11: the rope was refused
+// three ways and the last narration still handed it over for coin). The
+// sentences are cut from what the table reads (turn.ts), from the claims the
+// turn already read, with no call.
+const MOVING_TOOLS = new Set(["purchase", "grant_item", "remove_item", "modify_gold", "handle_item"]);
+
+export function refusedClaims(
+  claims: readonly ItemClaim[],
+  calls: readonly { name: string; args: Record<string, unknown>; result: Record<string, unknown> | null }[],
+  sheets: readonly { id: string; name: string }[],
+): ItemClaim[] {
+  const idOf = (ref: unknown) => sheets.find((sheet) => sheet.id === ref || (typeof ref === "string" && textKey(sheet.name) === textKey(ref)))?.id;
+  const stood = new Map<string, { done: string[]; refused: string[] }>();
+  for (const call of calls) {
+    const who = MOVING_TOOLS.has(call.name) && call.result ? idOf(call.args.characterId) : undefined;
+    if (who) {
+      const entry = stood.get(who) ?? { done: [], refused: [] };
+      (typeof call.result?.error === "string" ? entry.refused : entry.done).push(call.name);
+      stood.set(who, entry);
+    }
+  }
+  const refusedWho = [...stood].filter(([, entry]) => entry.refused.some((tool) => !entry.done.includes(tool))).map(([who]) => who);
+  return claims.filter((claim) => refusedWho.includes(claim.character));
+}
+
 // A hand-off sent in the same reply as the roll that decides it (issue 1165).
 // A player offered an NPC a steel block; the narrator sent relationship_beat
 // gift, whose Persuasion roll failed, and remove_item beside it. The calls of

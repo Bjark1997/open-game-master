@@ -91,7 +91,7 @@ import {
   unendedFightPrompt,
   unfledFoePrompt,
 } from "@/lib/dm/engine-boundary";
-import { withoutAsides, withoutSentences, type PartRead } from "@/lib/dm/claims-logic";
+import { cutKeepingEnough, withoutAsides, withoutSentences, type PartRead } from "@/lib/dm/claims-logic";
 import {
   createOrphanCloserFilter,
   arcBookkeepingPrompt,
@@ -138,7 +138,7 @@ import { noteUnrecordedDeeds } from "@/lib/dm/deed-claims";
 import { recordDeclaredDeeds, settleStoryMoves } from "@/lib/dm/story-moves-settle";
 import { itemsReadable, openItems, readItemMoves, settleItemClaims, standingClaims } from "@/lib/dm/item-claims";
 import { heldChangesOf } from "@/lib/dm/held-changes";
-import { coinBesidePurchases, handOffsBesideRolls, heldBack, rollingBeat, unrecordedItemsPrompt } from "@/lib/dm/item-claims-logic";
+import { coinBesidePurchases, handOffsBesideRolls, heldBack, refusedClaims, rollingBeat, unrecordedItemsPrompt } from "@/lib/dm/item-claims-logic";
 import { callsAfterRoll, heldForRoll, waitsForRoll } from "@/lib/dm/roll-order-logic";
 import { claimsByPassage, claimsLeft, type ItemClaim } from "@/lib/dm/item-read-logic";
 import { exchangeWords } from "@/lib/dm/story-moves";
@@ -2788,6 +2788,18 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       unasked: !itemNudged,
       told: turn.narrationParts.join("\n\n"),
     });
+    // A move the story tells for a hero whose call of this turn was refused
+    // and never made good did not happen, however the narrator answered the
+    // send-back: its sentences are cut, as much as leaves enough of the
+    // answer, else the turn is answered from what its tools did
+    // (emptyTurnLine in finalize). No call is spent.
+    const refusedQuotes = refusedClaims(transfers.unresolved, turnCalls(turn.conversation, []), sheets).map((claim) => claim.quote);
+    const refusedCut = refusedQuotes.length ? cutKeepingEnough(turn.narrationParts, refusedQuotes) : null;
+    if (refusedCut) {
+      turn.narrationParts = refusedCut.how === "whole" ? [] : refusedCut.parts;
+      spoken = spoken.filter((line) => withoutSentences(line.line, refusedQuotes) === line.line);
+      console.warn(`[dm-turn] turn ${turn.id}: cut the story's telling of a change this turn refused (${refusedCut.how === "whole" ? "nothing of the answer was left, the tools' own line stands in" : refusedCut.how})`);
+    }
     if (campaign.gameSettings.inventoryApprovals) {
       // If the offer was never made, the player had no chance to accept.
       // Keep neither a success sentence nor its spoken copy on the table.
