@@ -186,7 +186,12 @@ for (const [name, tool] of universe.byName) {
       known.add(key);
       const { read, answers } = await seenRead(name, tool, field, schema);
       if (read) {
-        assert.ok(!(key in READ_ELSEWHERE), `${key} is read here now: take it out of READ_ELSEWHERE`);
+        // A tagged waypoint is read by the turn loop after the call; a call that
+        // forwards it to another handler (purchase to buy_item at a shop whose
+        // shelf a word of the item points at, shop-tools.ts tradeCall) is a
+        // read here too, but only where the content pack gives that shelf
+        // lines. Either is right, so a tagged field may be read or not.
+        assert.ok(!(key in READ_ELSEWHERE) || READ_ELSEWHERE[key] === TAGGED, `${key} is read here now: take it out of READ_ELSEWHERE`);
       } else if (!(key in READ_ELSEWHERE)) {
         unread.push(`${key} is offered to the model and nothing here read it. Name it in the handler's schema, or take it out of the definition.\n      ${answers.join("\n      ")}`);
       }
