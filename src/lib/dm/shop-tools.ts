@@ -66,6 +66,8 @@ import { argumentsRefusal, noneNamed, type ToolError, type ToolResult } from "@/
 import { alreadyInPack, notCarried } from "@/lib/dm/item-logic";
 import { isTableGearName } from "@/lib/db/homebrew";
 import { containsPhrase, textKey } from "@/lib/language/text-logic";
+import type { Locale } from "@/lib/i18n/translate";
+import { menuLocaleOf } from "@/lib/story-language-logic";
 import { lineNamed } from "@/lib/srd/item-row";
 import type { EngineCall, ToolArgs } from "@/lib/dm/tool-merge-logic";
 
@@ -428,6 +430,27 @@ function counterRefusal(campaign: Campaign, sheet: CharacterSheet, shop: Shop, v
   return away ? { error: `${away} and cannot ${verb}. ${nothing}`, refused: "rules" } : null;
 }
 
+// The menu language whose name catalog names this table's items, or null
+// (a table in Spanish, Italian, ... has none: its misses list the shelf).
+function nameLocale(campaign: Campaign): Locale | null {
+  return menuLocaleOf(campaign.gameSettings.tableLanguage);
+}
+
+// A name asked for at a shop with a shelf is sent back with a retry once; the
+// same name asked again is the model's answer, not a mistake to send back.
+const answeredMisses = new Set<string>();
+function missAnswered(campaignId: string, shopId: string, item: string): boolean {
+  const key = `${campaignId}|${shopId}|${textKey(item)}`;
+  if (answeredMisses.has(key)) {
+    return true;
+  }
+  if (answeredMisses.size > 500) {
+    answeredMisses.clear();
+  }
+  answeredMisses.add(key);
+  return false;
+}
+
 export function handleBuyItem(campaign: Campaign, rawArguments: string, at: TradeAt = {}): ToolResult {
   const args = parse(buySchema, rawArguments);
   if (!args) {
@@ -449,20 +472,26 @@ export function handleBuyItem(campaign: Campaign, rawArguments: string, at: Trad
   // What the buyer's standing with the keeper's faction does here: a price
   // change, and goods only a rank is sold (src/lib/dm/faction-standing.ts).
   const perks = shopPerks(campaign.id, shop, sheet.id);
-  const line = findStockLine(shelfWithRanks(shop, perks), args.item);
+  const locale = nameLocale(campaign);
+  const line = findStockLine(shelfWithRanks(shop, perks), args.item, locale);
   if (!line) {
     // A shop with a list that lacks the goods does not sell them: the GM says
     // so in the story and offers the shelf. The price route (issue 1317) is
     // only for a seller who is no shop (no list), or it invites a made-up
     // price on a real shop's refusal (play test run 39).
-    const near = stockLinesNear(shop.stock, args.item);
+    const near = stockLinesNear(shop.stock, args.item, locale);
     const nearly = near.length ? ` A name on the shelf that could be meant: ${near.map((entry) => entry.itemName).join(", ")}; send the purchase again with that exact name (item) if it is the one.` : "";
     const listed = shop.stock.length > 0;
+    // A miss at a shop with a shelf is sent back once whatever the table's
+    // language: the shelf lists English rows and the asked name may be the
+    // player's word for one ("corde", "cuerda"), which no word list of ours
+    // covers in sixteen languages; the model that heard the word maps it.
+    const again = listed && !missAnswered(campaign.id, shop.id, args.item);
     const next = at.atCounter || listed
-      ? `${near.length ? " If it is not that," : ""} ${near.length ? "tell" : "Tell"} the player in the story that ${shop.name} does not sell it and offer something from the shelf; do not retry with a price or without the shop. Nothing was bought.`
+      ? `${near.length ? " If it is not that," : again ? " If the player means one of these (the shelf is in English; match by meaning, in any language), send the purchase again with that exact name (item). If none is meant," : ""} ${near.length || again ? "tell" : "Tell"} the player in the story that ${shop.name} does not sell it and offer something from the shelf; do not retry with a price or without the shop. Nothing was bought.`
       : " Goods a seller who is no shop here sells are bought with purchase, no shop named, and price for goods no list has. Nothing was bought.";
     const said = listed ? `${shop.name} does not stock "${args.item}", so it does not sell that and the request cannot be filled here.` : `${shop.name} does not stock "${args.item}".`;
-    return { error: `${said} On the shelf: ${shop.stock.map((entry) => entry.itemName).join(", ") || "nothing"}.${nearly}${next}`, refused: "rules", ...(near.length ? { retry: true } : {}) };
+    return { error: `${said} On the shelf: ${shop.stock.map((entry) => entry.itemName).join(", ") || "nothing"}.${nearly}${next}`, refused: "rules", ...(near.length || again ? { retry: true } : {}) };
   }
   if (line.qty < args.qty) {
     return { error: `${shop.name} has only ${line.qty} of ${line.itemName}.`, retry: true };
@@ -747,7 +776,8 @@ export function tradeCall(campaign: Campaign, args: ToolArgs): EngineCall {
   const srdName = typeof args.srdName === "string" ? args.srdName.trim() : "";
   const sheetRef = typeof args.characterId === "string" ? args.characterId : null;
   const shelfOf = (shop: Shop) => shelfWithRanks(shop, shopPerks(campaign.id, shop, sheetRef ? resolveSheet(campaign, sheetRef)?.id : null));
-  const shelved = (shop: Shop) => findStockLine(shelfOf(shop), item) ?? (srdName ? findStockLine(shelfOf(shop), srdName) : null);
+  const locale = nameLocale(campaign);
+  const shelved = (shop: Shop) => findStockLine(shelfOf(shop), item, locale) ?? (srdName ? findStockLine(shelfOf(shop), srdName, locale) : null);
   if (named) {
     // The shelf's own name, by the item or its English name, as below: an
     // item in the table's language was refused at a shop the call named.
@@ -769,8 +799,10 @@ export function tradeCall(campaign: Campaign, args: ToolArgs): EngineCall {
     // No line of the name, but one a word of it points at, and no price
     // given for goods no list has: the shelf answers with what could be
     // meant, not the demand for a price that hides it ("Seil" at a shop
-    // that shelves "Rope, Hempen").
-    const nearby = args.price === undefined && args.priceCp === undefined ? here.find((shop) => stockLinesNear(shelfOf(shop), item).length) : undefined;
+    // that shelves "Rope, Hempen"). A shop with a shelf answers a name no
+    // word of ours reaches ("corde") the same way: the shelf listed with a
+    // retry, so the model maps the word itself in any table language.
+    const nearby = args.price === undefined && args.priceCp === undefined ? (here.find((shop) => stockLinesNear(shelfOf(shop), item, locale).length) ?? here.find((shop) => shelfOf(shop).length)) : undefined;
     return nearby ? atShop(nearby.name) : listPrice;
   }
   // A shop buys a potion or a scroll and no other magic item (handleSellItem).

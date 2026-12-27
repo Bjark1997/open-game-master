@@ -32,7 +32,7 @@ function test(name, fn) {
 
 const dm = createUser("dm", "x");
 const player = createUser("ida", "x");
-const campaign = createCampaign(dm.id, { title: "T", description: "", theme: "", maxPlayers: 4, startingLevel: 3, difficulty: "normal" });
+const campaign = createCampaign(dm.id, { title: "T", description: "", theme: "", maxPlayers: 4, startingLevel: 3, difficulty: "normal", gameSettings: { tableLanguage: "german" } });
 upsertCurrentLocation({ campaignId: campaign.id, name: "Oakhollow" });
 const hero = createSheet(campaign.id, player.id, 3, createSheetSchema.parse({
   name: "Ida", race: "human", class: "fighter",
@@ -100,7 +100,7 @@ test("a shop with a list that lacks the goods says it does not sell them, lists 
   assert.equal(result.refused, "rules");
   assert.match(result.error, /not sell/);
   assert.match(result.error, /Lantern, Bullseye, Torch/);
-  assert.match(result.error, /Tell the player/);
+  assert.match(result.error, /[Tt]ell the player/);
   assert.doesNotMatch(result.error, /no shop named/);
   assert.equal(getSheetById(hero.id).gold, gold);
 });
