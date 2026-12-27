@@ -27,6 +27,7 @@ import { getRoll, type StoredRoll } from "@/lib/db/rolls";
 import { awayRefusal, canCrossAway } from "@/lib/dm/fight-away-logic";
 import { sceneCallRefusal } from "@/lib/dm/party-split";
 import { holdChange } from "@/lib/dm/held-changes";
+import { treasurePaidTo } from "@/lib/dm/turn-marks";
 import { LOOK_GATED, boughtAlready, buyUnasked, closeUnasked, giftLookedOnly, lentGearHeld, lookedOnly, lootLookedOnly, moveUnstated, spendUnasked } from "@/lib/dm/player-word";
 import { isValidExpression } from "@/lib/dice";
 import { spellFactsFor, spellMechanicsFor } from "@/lib/content";
@@ -262,7 +263,7 @@ export function gateAiCall(name: string, rawArguments: string, ctx: GateContext)
     }
     // Coin a purse does not hold is not paid (coinShort below).
     case "modify_gold": {
-      const short = coinShort(ctx, args);
+      const short = coinShort(ctx, args) ?? coinPaidTwice(ctx, args);
       return short ? { result: short } : { args: rawArguments };
     }
     // A question about a thing or a feature uses neither up
@@ -406,6 +407,21 @@ function coinShort(ctx: GateContext, args: Record<string, unknown>): ToolError |
     error: `${sheet.name} has ${formatPrice(held)} and cannot pay ${formatPrice(-move.copper)}. Nothing changed. Tell it as coming up short: the price is not met. Only if the coin is taken from them, not paid (a theft, a seizure), send the ${formatPrice(held)} they have.`,
     refused: "rules",
   };
+}
+
+// Coin a treasure roll paid this hero this turn is not credited again by a
+// modify_gold for the same hero (play run 39, K3#26). A payment out of the
+// purse, and a hero the roll did not reach, pass.
+function coinPaidTwice(ctx: GateContext, args: Record<string, unknown>): ToolError | null {
+  const sheet = resolveSheetRef(String(args.characterId ?? ""), [...ctx.sheetsById.values()], ctx.sheetsById);
+  const move = coinMove(args.delta, args.coins);
+  if (!sheet || "problem" in move || move.copper <= 0) {
+    return null;
+  }
+  const paid = treasurePaidTo(ctx.campaign.id, ctx.turn.id, sheet.name);
+  return paid > 0
+    ? { error: `${sheet.name} was already paid ${paid} gp by the treasure roll this turn; do not credit again. Nothing changed. Tell the story with the coin the roll paid.`, refused: "rules" }
+    : null;
 }
 
 // A spell another tool rolls or applies, sent to use_spell_slot out of a

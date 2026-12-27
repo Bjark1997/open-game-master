@@ -66,3 +66,27 @@ export function turnLedger(campaignId: string, turnId: string, key: string): Rec
 export function writeTurnLedger(campaignId: string, turnId: string, key: string, result: Record<string, unknown>) {
   recordTurnChange(campaignId, turnId, "ledger", { key, result, line: "" });
 }
+
+// What the turn's treasure rolls paid this hero, in gold, or 0: read from the
+// same ledger, so a restart remembers it too. The gold a roll_treasure paid is
+// the server's; a modify_gold for the same hero in the same turn is the model
+// crediting the story's coin a second time (play run 39, K3#26: 7 gp each,
+// then +7 again, 28 gp).
+export function treasurePaidTo(campaignId: string, turnId: string, heroName: string): number {
+  const rows = getDatabase()
+    .prepare(
+      `SELECT payload_json FROM turn_changes WHERE campaign_id = ? AND turn_id = ? AND kind = 'ledger' AND reverted_at IS NULL
+         AND json_extract(payload_json, '$.key') >= 'roll_treasure:' AND json_extract(payload_json, '$.key') < 'roll_treasure;'`,
+    )
+    .all(campaignId, turnId) as Array<{ payload_json: string }>;
+  let paid = 0;
+  for (const row of rows) {
+    const result = parseJson<{ result?: { perCharacter?: Array<{ name?: string; gold?: number }> } } | null>(row.payload_json, null)?.result;
+    for (const entry of result?.perCharacter ?? []) {
+      if (entry.name === heroName && Number(entry.gold) > 0) {
+        paid += Number(entry.gold);
+      }
+    }
+  }
+  return paid;
+}
