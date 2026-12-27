@@ -1,6 +1,6 @@
 import { FIGHT_BEGUN_NOTE } from "@/lib/prompt-boundary";
 import { dialogueAnswer, dialogueFallback, partyDialogueAnswers, type DirectQuestion } from "@/lib/dm/direct-npc-question";
-import { readWords } from "@/lib/dm/player-word-read";
+import { keptWordReading, readWords } from "@/lib/dm/player-word-read";
 import { lineViolations } from "@/lib/dm/safety-lines-logic";
 import { tableT } from "@/lib/dm/lend-character";
 import { TABLE_LANGUAGE_NAMES } from "@/lib/schemas/game-settings-options";
@@ -2727,6 +2727,9 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
             npcs: npcNames,
             playerWords,
             stopWords: stopWordsFor(tableLanguage),
+            // The words as the reader kept them this turn (no read is made
+            // here), or none: the stems then decide, as before.
+            speaks: keptWordReading(campaign, playerWords.join("\n\n"))?.speaks,
           });
           cutLines.push(...done.cut);
           return done.parts;

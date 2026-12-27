@@ -54,11 +54,15 @@ export function unsaidPlayerLines(
   players: ReadonlySet<string>,
   playerWords: readonly string[],
   stopWords: ReadonlySet<string>,
+  // The player-word reader's reading of whether the players' words are the
+  // character's own speech (player-word-read.ts), in any language. It only
+  // adds speech to what the stems find: never cuts a line the stems kept.
+  speaks?: boolean,
 ): SpokenLine[] {
   const every = new Set(playerWords.flatMap(allWords));
   const lines = playerWords.map((text) => ({
     said: new Set(searchWords(text, stopWords).map((word) => word.slice(0, STEM))),
-    spoke: declaresSpeech(text),
+    spoke: speaks === true || declaresSpeech(text),
   }));
   return spoken.filter((entry) => {
     if (entry.speaker.kind !== "pc" || !players.has(entry.speaker.id)) {
@@ -404,11 +408,12 @@ export function cutHeroLines(
     npcs: readonly string[];
     playerWords: readonly string[];
     stopWords: ReadonlySet<string>;
+    speaks?: boolean;
   },
 ): { parts: string[]; cut: SpokenLine[] } {
-  const { spoken, sheets, heroes, seats, npcs, playerWords, stopWords } = context;
+  const { spoken, sheets, heroes, seats, npcs, playerWords, stopWords, speaks } = context;
   const derived = heroSpeech(parts, spoken, sheets, heroes, seats, npcs);
-  const unsaid = unsaidPlayerLines([...spoken, ...derived], heroes, playerWords, stopWords);
+  const unsaid = unsaidPlayerLines([...spoken, ...derived], heroes, playerWords, stopWords, speaks);
   const cut: SpokenLine[] = [];
   const left = parts.map((part) => {
     let text = part;

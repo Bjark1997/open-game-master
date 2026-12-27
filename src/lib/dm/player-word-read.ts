@@ -18,8 +18,10 @@ import type { WordReading } from "@/lib/dm/player-word-logic";
 // atacar" as an act or as a question, and the turn ended or the GM was told
 // the player only asked (issue 761). `ends` is its own answer because
 // gpt-oss-20b, asked for declines, read "Ich greife nicht mehr an, ich beende
-// meinen Zug" as no act.
-const SYSTEM = `You read what a tabletop RPG player wrote for their own character during a fight, in any language, and answer with exactly one JSON object and nothing else: {"acts":true|false,"holds":true|false,"declines":true|false,"ends":true|false,"looks":true|false,"attacks":true|false,"moves":true|false,"buys":true|false}.
+// meinen Zug" as no act. `speaks` is the player's line told as the character's
+// own words, so the cut of a line the story invented for them (pc-speech-logic.ts)
+// needs no speech-verb list per table language.
+const SYSTEM = `You read what a tabletop RPG player wrote for their own character during a fight, in any language, and answer with exactly one JSON object and nothing else: {"acts":true|false,"holds":true|false,"declines":true|false,"ends":true|false,"looks":true|false,"attacks":true|false,"moves":true|false,"buys":true|false,"speaks":true|false}.
 acts: the words ask for something their character does now: an attack, a spell, a move, an action (dodge, dash, hide, help, ready), using an item or a feature, or ending their turn. A question about the scene, a remark, talk with other characters, or only saying what their character will not do is not acting.
 holds: the words keep their character where they stand ("hold still", "I stay put", "I don't move", "I wait here", "I stand my ground"). Holding a door or casting Hold Person is not a hold.
 declines: the words say their character will not do an action ("I won't attack again", "no more spells").
@@ -27,7 +29,8 @@ ends: the words end their turn now ("I end my turn", "that's my turn", "I'm done
 looks: the words only look at, examine, ask about or listen to something, or check what the character already carries by looking in their own purse or pack or counting what they hold, and do nothing to it: no taking, using, giving, climbing, opening, counting out or moving ("I look at the hole", "She studies the door", "I count my gold"). Searching, picking up or opening is not looking.
 attacks: the words have their character attack a creature or a person, or run up to do so ("I charge the goblin", "I attack him", "I shoot the guard"). Only asking whether they may, or saying they will not, is not attacking.
 moves: the words say their character or the party goes, walks, travels, enters, leaves or arrives somewhere else, or ask to ("we head to the inn", "let's go in", "may we enter?"). A walk to a person, stall or spot counts even when it stays in the same scene and even when the same line also asks something ("Ich gehe zum Händler und frage, was eine Fackel kostet"): the going is the move. Looking, searching, asking or doing something where they stand is not moving.
-buys: the words say their character buys, pays for or takes a thing at a price ("I buy the rope", "I'll take it", "here are 5 silver for it"). Asking what it costs, asking for a better price, haggling, offering less, or looking at the goods is not buying.`;
+buys: the words say their character buys, pays for or takes a thing at a price ("I buy the rope", "I'll take it", "here are 5 silver for it"). Asking what it costs, asking for a better price, haggling, offering less, or looking at the goods is not buying.
+speaks: the words are, or tell, what their character says aloud: talk to someone, a question, a call, an answer, a greeting, a promise, a threat, a quoted line ("I ask the innkeeper for work", "Sera says: let's go", "I tell him we stay"). Only doing something, or thinking it, is not speaking. This is separate from acts: one line may both speak and act.`;
 
 const readings = new Map<string, WordReading>();
 // Reads under way: words asked about while their read is still out (turn.ts
@@ -49,7 +52,7 @@ export function parseWordReading(reply: string): WordReading | null {
   }
   try {
     const parsed = JSON.parse(found[0]) as Record<string, unknown>;
-    return typeof parsed.acts === "boolean" && typeof parsed.holds === "boolean" ? { acts: parsed.acts, holds: parsed.holds, declines: parsed.declines === true, ends: parsed.ends === true, looks: parsed.looks === true, attacks: parsed.attacks === true, ...(typeof parsed.moves === "boolean" ? { moves: parsed.moves } : {}), ...(typeof parsed.buys === "boolean" ? { buys: parsed.buys } : {}) }
+    return typeof parsed.acts === "boolean" && typeof parsed.holds === "boolean" ? { acts: parsed.acts, holds: parsed.holds, declines: parsed.declines === true, ends: parsed.ends === true, looks: parsed.looks === true, attacks: parsed.attacks === true, ...(typeof parsed.moves === "boolean" ? { moves: parsed.moves } : {}), ...(typeof parsed.buys === "boolean" ? { buys: parsed.buys } : {}), ...(typeof parsed.speaks === "boolean" ? { speaks: parsed.speaks } : {}) }
       : null;
   } catch {
     return null;
