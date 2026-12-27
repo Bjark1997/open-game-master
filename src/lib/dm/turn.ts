@@ -103,7 +103,7 @@ import {
 } from "@/lib/dm/narration-tidy-logic";
 import { liveStateFor, readReply, readTurnEndInWords, registeringNames, ruledFor, turnOverFor } from "@/lib/dm/claims";
 import type { SpokenLine } from "@/lib/dm/speech";
-import { pcLineCuts, unsaidPlayerLines, writtenInEnglish } from "@/lib/dm/pc-speech-logic";
+import { pcLineCuts, secondPersonSpeech, unsaidPlayerLines, writtenInEnglish } from "@/lib/dm/pc-speech-logic";
 import type { ToolError, ToolResult } from "@/lib/dm/tool-errors";
 import { undoneLine } from "@/lib/dm/refused-calls-logic";
 import { clearWatchAnswered, markWatchAnswered } from "@/lib/dm/held-call";
@@ -2699,15 +2699,15 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // turn is cut, read off the speakers the guard's reads already named
     // (play-test 2026-12-19, src/lib/dm/pc-speech-logic.ts).
     const began = Date.parse(turn.createdAt);
-    const playerWords = playerLinesSinceDm(campaign.id)
-      .filter((line) => Date.parse(line.createdAt) <= began)
-      .map((line) => line.content);
+    const playerMessages = playerLinesSinceDm(campaign.id).filter((line) => Date.parse(line.createdAt) <= began);
+    const playerWords = playerMessages.map((line) => line.content);
+    const playerSeats = new Set(playerMessages.flatMap((line) => (line.characterId ? [line.characterId] : [])));
     // Words written in English at a table of another language share none
     // with the story told in that language: nothing is compared, nothing cut.
     const unsaid = writtenInEnglish(playerWords, stopWordsFor(tableLanguage), stopWordsFor("english"))
       ? []
       : unsaidPlayerLines(
-          spoken,
+          [...spoken, ...secondPersonSpeech(turn.narrationParts, spoken, sheets.filter((sheet) => !sheet.isCompanion && !aiPlaysSheet(campaign, sheet)), playerSeats)],
           // A companion is never a player's to voice, commanded or not: in solo
           // play the player commands it, and its answers were cut (r14 play).
           new Set(sheets.filter((sheet) => !sheet.isCompanion && !aiPlaysSheet(campaign, sheet)).map((sheet) => sheet.id)),
@@ -2719,15 +2719,18 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // Each line is cut from its own span of the passage, and the passage is
     // read again for the next.
     const cutLines: SpokenLine[] = [];
+    // The party's other characters: a "sie" or "er" tag next to one of their
+    // names is theirs, not this player character's.
+    const otherNames = (id: string) => sheets.filter((sheet) => sheet.id !== id).flatMap((sheet) => [sheet.name, sheet.name.split(/\s+/)[0]]).filter(Boolean);
     const voiced = turn.narrationParts
       .map((part) => {
         let text = part;
         for (const entry of unsaid) {
           const name = entry.speaker.name.trim();
-          const found = pcLineCuts(text, entry.line, [name, name.split(/\s+/)[0], ...(entry.speaker.aliases ?? [])].filter(Boolean));
+          const found = pcLineCuts(text, entry.line, [name, name.split(/\s+/)[0], ...(entry.speaker.aliases ?? [])].filter(Boolean), otherNames(entry.speaker.id));
           if (found) {
             cutLines.push(entry);
-            text = `${text.slice(0, found.from)}${withoutSentences(text.slice(found.from, found.to), found.pieces)}${text.slice(found.to)}`
+            text = `${text.slice(0, found.from)}${found.literal ?? withoutSentences(text.slice(found.from, found.to), found.pieces)}${text.slice(found.to)}`
               .replace(/[ \t]{2,}/g, " ")
               .replace(/[ \t]+\n/g, "\n")
               .replace(/\n{3,}/g, "\n\n")
@@ -2745,7 +2748,10 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
         return text;
       })
       .filter(Boolean);
-    if (cutLines.length && voiced.length) {
+    // A reply that was only such a line cuts to nothing, and finalize then
+    // answers from what the turn's tools did (emptyTurnLine) rather than
+    // leave the invented line as the reply (play run 39).
+    if (cutLines.length) {
       turn.narrationParts = voiced;
       spoken = spoken.filter((entry) => !cutLines.includes(entry));
       console.warn(`[dm-turn] turn ${turn.id}: cut ${cutLines.length} line(s) the story gave a player's character that no player wrote`);

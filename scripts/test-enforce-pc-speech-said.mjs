@@ -208,6 +208,86 @@ await test("A cut line costs no second read of the passage", async () => {
   assert.equal(model.itemRequests.length - before - plain, plain, "the cut passage was read again");
 });
 
+// Play run 39 (2026-12-26): in 22 of 208 turns the story gave the hero a line
+// after a deed ("Ich zähle mein Gold.") and tagged it with the second person
+// or a pronoun: „Ich habe 14 Goldstücke“, sagst du zu Greta. The guard cut
+// only a tag that named the hero, and a line that shared one stem with a
+// deed's words ("Fackel anzünden" / "keine Fackeln") counted as the player's.
+await test("After a deed, a line tagged with 'du' or 'sie' that no player wrote is cut", async () => {
+  const gold = await turn(
+    "Ich zähle mein Gold.",
+    "Du öffnest den Beutel und lässt die Münzen durch die Finger gleiten. „Ich habe 14 Goldstücke“, sagst du zu Greta. Die Münzen klimpern leise.",
+    [{ kind: "speaker", ref: sera.id, quote: "Ich habe 14 Goldstücke" }],
+  );
+  assert.doesNotMatch(gold?.content ?? "", /14 Goldstücke|sagst du/, `the invented line stayed: ${gold?.content}`);
+  assert.match(gold?.content ?? "", /lässt die Münzen durch die Finger gleiten\. Die Münzen klimpern leise/);
+  const sie = await turn(
+    "Boden durchsuchen",
+    "Sera kniet sich hin. „Hier sind Spuren“, sagt sie zu Tamsin. Der Staub ist aufgewühlt.",
+    [{ kind: "speaker", ref: sera.id, quote: "Hier sind Spuren" }],
+  );
+  assert.doesNotMatch(sie?.content ?? "", /Hier sind Spuren|sagt sie/, `the line stayed: ${sie?.content}`);
+  assert.match(sie?.content ?? "", /Der Staub ist aufgewühlt/);
+  const flat = await turn(
+    "Goblin ansehen",
+    "Zwischen den Felsen regt sich etwas. „Da ist er!“ flüstert Sera. Der Goblin duckt sich.",
+    [{ kind: "speaker", ref: sera.id, quote: "Da ist er!" }],
+  );
+  assert.doesNotMatch(flat?.content ?? "", /Da ist er|flüstert Sera/, `the line stayed: ${flat?.content}`);
+  assert.match(flat?.content ?? "", /regt sich etwas\. Der Goblin duckt sich/);
+  const torch = await turn(
+    "Fackel anzünden",
+    "Du greifst in den Rucksack. „Ich habe keine Fackeln“, sagst du leise. Es bleibt dunkel.",
+    [{ kind: "speaker", ref: sera.id, quote: "Ich habe keine Fackeln" }],
+  );
+  assert.doesNotMatch(torch?.content ?? "", /keine Fackeln|sagst du/, `a line sharing the deed's one noun stayed: ${torch?.content}`);
+  assert.match(torch?.content ?? "", /Es bleibt dunkel/);
+});
+
+await test("A long lead-in that opens on the hero keeps its sentence and loses the line", async () => {
+  const message = await turn(
+    "Fackel",
+    "Sera greift nach ihrem Feuerzeug und tastet im Dunkeln nach dem Docht, „Ogra, hast du eine Fackel für mich?“ Der Wind pfeift durch den Gang.",
+    [{ kind: "speaker", ref: sera.id, quote: "Ogra, hast du eine Fackel für mich?" }],
+  );
+  assert.doesNotMatch(message?.content ?? "", /hast du eine Fackel/, `the line stayed: ${message?.content}`);
+  assert.match(message?.content ?? "", /Sera greift nach ihrem Feuerzeug und tastet im Dunkeln nach dem Docht\. Der Wind pfeift/);
+});
+
+await test("A reply that was only the invented line still answers the player", async () => {
+  const message = await turn("Ich zähle mein Gold.", "„Ich habe genug dabei“, sagst du.", [{ kind: "speaker", ref: sera.id, quote: "Ich habe genug dabei" }]);
+  assert.doesNotMatch(message?.content ?? "", /Ich habe genug dabei/);
+  assert.ok((message?.content ?? "").trim().length > 0, "the reply is empty");
+});
+
+await test("The player's own words and a companion's 'sie' or 'er' tag stay", async () => {
+  const said = await turn(
+    'Ich sage: "Wir müssen los."',
+    "Der Wirt hebt den Kopf. „Wir müssen los“, sagst du. Die Tür knarrt.",
+    [{ kind: "speaker", ref: sera.id, quote: "Wir müssen los" }],
+  );
+  assert.match(said?.content ?? "", /Wir müssen los/, `the player's own line was cut: ${said?.content}`);
+  const unwritten = await turn(
+    "Ich zähle mein Gold.",
+    "Wix späht in den Gang. „Hier ist etwas“, sagt er und deutet auf den Boden. Staub rieselt von der Decke.",
+    [{ kind: "speaker", ref: sera.id, quote: "Hier ist etwas" }],
+  );
+  assert.match(unwritten?.content ?? "", /Hier ist etwas/, `a companion's line was cut: ${unwritten?.content}`);
+});
+
+await test("Words a player wrote plainly stay; one noun shared with a deed does not make a line theirs", async () => {
+  const { unsaidPlayerLines } = await import("../src/lib/dm/pc-speech-logic.ts");
+  const { stopWordsFor } = await import("../src/lib/language/language.ts");
+  const german = stopWordsFor("german");
+  const line = (text) => [{ line: text, speaker: { kind: "pc", id: "c1", name: "Sera" } }];
+  const cut = (said, text) => unsaidPlayerLines(line(text), new Set(["c1"]), [said], german).length;
+  assert.equal(cut("Wir müssen los", "Wir müssen los"), 0);
+  assert.equal(cut("Fackel anzünden", "Ich habe keine Fackeln"), 1);
+  assert.equal(cut("Ich zähle mein Gold.", "Wir haben genug"), 1);
+  assert.equal(cut("Sera fragt den Wirt nach Arbeit.", "Habt Ihr Arbeit für eine Klerikerin?"), 0);
+  assert.equal(cut("Boden durchsuchen", "Ogra, ich brauche Hilfe. Er ist immer noch zu weit weg."), 1);
+});
+
 // The scripted model's server is closed, or the suite never exits when it is
 // run as the plain Node program it is.
 model.close();
