@@ -207,7 +207,7 @@ export type ChatRequestOptions = {
   // A streamed reply that is no narration (src/lib/dm/runaway-reply-logic.ts)
   // is cut and the same call asked once more without thinking. `restart`
   // runs in between: the caller takes back everything onDelta was given.
-  runaway?: { language: TableLanguage; restart: () => void };
+  runaway?: { language: TableLanguage; restart: () => void; toolNames?: readonly string[] };
   // The most this call's reply may run to: what the window leaves after the
   // prompt (src/lib/dm/request-fit.ts), or what the task needs. The backend's
   // own cap still applies when it is smaller. Unset keeps that cap alone.
@@ -946,7 +946,7 @@ class RunawayReplyError extends Error {
 // the thought carried on in the reply, and unwatched, so a table whose
 // narrator really has that much to say reads it.
 function afterRunaway(options: ChatRequestOptions, { sign }: RunawayReplyError): ChatRequestOptions {
-  console.warn(`[model] the reply ran away (${sign === "language" ? "not in the table's language" : "far past a narration's length"}); it is taken back and the call asked again without thinking`);
+  console.warn(`[model] the reply ran away (${sign === "language" ? "not in the table's language" : sign === "planning" ? "the thought carried on as planning" : "far past a narration's length"}); it is taken back and the call asked again without thinking`);
   options.runaway?.restart();
   return { ...options, thinking: false, reasoningBudgetChars: undefined, runaway: undefined };
 }
@@ -954,7 +954,7 @@ function afterRunaway(options: ChatRequestOptions, { sign }: RunawayReplyError):
 function guardStreamDelta(onDelta: StreamDeltaHandler | undefined, cancel: () => void, shown: StreamShown, runaway: ChatRequestOptions["runaway"]) {
   if (!onDelta) return undefined;
   const guard = createStreamRepetitionGuard();
-  const runawayGuard = runaway ? createRunawayGuard(runaway.language) : null;
+  const runawayGuard = runaway ? createRunawayGuard(runaway.language, runaway.toolNames) : null;
   let streamed = "";
   return (text: string) => {
     streamed += text;

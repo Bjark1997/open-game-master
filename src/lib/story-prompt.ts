@@ -22,6 +22,10 @@ const HIDDEN_CHANNEL_NAMES = "analysis|commentary|thought|thinking";
 const CONTROL_NAMES = "start|end|message|channel|return|constrain|call|im_start|im_end";
 const token = (names: string) => `<\\|?(?:${names})\\|?>`;
 
+// A reasoning tag wherever the text has one; group 1 is the slash of a
+// closer. The runaway guard reads the raw stream for it (runaway-reply-logic.ts).
+export const REASONING_TAG = `<(\\/?)(?:${TAG_NAMES})>`;
+
 const TAG_OPEN = `<(?:${TAG_NAMES})>`;
 const TAG_CLOSE = `<\\/(?:${TAG_NAMES})>`;
 const CHANNEL = token("channel");

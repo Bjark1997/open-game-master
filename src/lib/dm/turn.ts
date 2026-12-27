@@ -29,6 +29,7 @@ import {
 } from "@/lib/db/dm-turns";
 import { haltDmTurn } from "@/lib/dm/turn-halt";
 import { assertJobLive, DmJobStopped, jobAbandoned, runInTurnScope, setJobStage } from "@/lib/dm/job-control";
+import { toolNamesOf } from "@/lib/dm/runaway-reply-logic";
 import { liftedReplyCap, narratorIsOwn, noteTurnCall, turnCallOptions } from "@/lib/dm/turn-fit";
 import { MORE_TOOLS } from "@/lib/dm/tool-profiles";
 import { SMALL_MODEL_REASONING_CHARS } from "@/lib/dm/model-tuning-logic";
@@ -819,8 +820,8 @@ function resetDraftIfWithheld(campaignId: string, turn: DmTurn, shown: string, k
 // A streamed story call's watch for a reply that is no narration
 // (src/lib/dm/runaway-reply-logic.ts), on the host's own narrator: a paid one
 // would bill the second ask, and its replies have not been seen to do it.
-function runawayWatch(campaign: Campaign, restart: () => void): Pick<DmCallOptions, "runaway"> {
-  return narratorIsOwn(campaign.settings) ? { runaway: { language: campaign.gameSettings.tableLanguage, restart } } : {};
+function runawayWatch(campaign: Campaign, restart: () => void, tools?: readonly unknown[]): Pick<DmCallOptions, "runaway"> {
+  return narratorIsOwn(campaign.settings) ? { runaway: { language: campaign.gameSettings.tableLanguage, restart, toolNames: toolNamesOf(tools) } } : {};
 }
 
 async function runAdvance(context: TurnContext, turn: DmTurn) {
@@ -1180,7 +1181,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
         filter = createStreamingArtifactFilter();
         closers = createOrphanCloserFilter();
         settleDraft();
-      }),
+      }, tools),
       onDelta: (text) => {
         const visible = closers.push(filter.push(text));
         if (visible) {
@@ -2911,7 +2912,7 @@ async function narrateAfterToolLeak(context: TurnContext, turn: DmTurn, partRead
         closers = createOrphanCloserFilter();
         resetDraftIfWithheld(campaignId, turn, shown, shownFrom);
         shown = "";
-      }),
+      }, tools),
       onDelta: (text) => {
         const visible = closers.push(filter.push(text));
         if (visible) {

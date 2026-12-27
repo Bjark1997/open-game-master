@@ -24,7 +24,7 @@ const world = await openWorld({ gameSettings: { tableLanguage: "german", ttsEnab
 const { subscribe } = await import("../src/lib/events.ts");
 const { updateGameSettings } = await import("../src/lib/db/campaigns.ts");
 const { getDmTurn, getLatestDmTurnId } = await import("../src/lib/db/dm-turns.ts");
-const { createRunawayGuard, RUNAWAY_CHARS } = await import("../src/lib/dm/runaway-reply-logic.ts");
+const { createRunawayGuard, RUNAWAY_CHARS, toolNamesOf } = await import("../src/lib/dm/runaway-reply-logic.ts");
 const kara = world.addHero({ name: "Kara", class: "fighter", level: 3, abilities: { str: 16 }, proficiencies: TRAINED });
 const model = await fakeModel();
 await model.pointAt(world);
@@ -57,8 +57,9 @@ const ENGLISH = {
 };
 const TELLING = "Der Händler rollt das Seil zusammen und schiebt es dir über den Tresen. „Zehn Goldstücke, wie besprochen.“";
 
-function sign(language, text, piece = 12) {
-  const guard = createRunawayGuard(language);
+const TOOLS = ["purchase", "move_party", "request_roll", "pass_time", "rest"];
+function sign(language, text, piece = 12, toolNames = TOOLS) {
+  const guard = createRunawayGuard(language, toolNames);
   for (let at = 0; at < text.length; at += piece) {
     const found = guard.push(text.slice(at, at + piece));
     if (found) return { found, at: at + piece };
@@ -166,6 +167,60 @@ await test("A German narration of 500 tokens is told as it was written, in one c
   // The turn's own record: finalize drops look-alike paragraphs, which this
   // made-up prose has.
   assert.deepEqual(turn.narrationParts, [long]);
+});
+
+// Run 39: German planning text, the thought carried on in the reply, with the
+// closing tag inside it and the tool named in backticks.
+const PLAN = "Der Spieler möchte das Seil kaufen. Ich muss das Werkzeug `purchase` aufrufen, aber der Laden führt 'Rope, Hempen'. </think> Ich werde purchase aufrufen. * Ich werde purchase aufrufen. * Ich werde purchase aufrufen.";
+
+await test("Planning in the stream is told at once, in any language: a reasoning tag in the reply, or a tool named in backticks.", () => {
+  for (const language of ["german", "english", "french"]) {
+    assert.equal(sign(language, PLAN)?.found, "planning", language);
+    assert.equal(sign(language, `Der Händler nickt. </think>\n\n${TELLING}`)?.found, "planning", `${language}: a closer whose opener was swallowed`);
+    assert.equal(sign(language, `Der Händler wiegt das Seil. <antThinking> Wait, the fight ended. </antThinking> ${TELLING}`)?.found, "planning", `${language}: an opener inside the narration`);
+    assert.equal(sign(language, `Du kannst jetzt \`move_party\` nutzen.`)?.found, "planning", `${language}: one backticked tool`);
+    assert.equal(sign(language, `Der Händler nickt. <think>Okay, so the player buys.</think> ${TELLING}`)?.found, "planning", `${language}: a thought that opens after narration`);
+  }
+  assert.ok(sign("german", PLAN).at < 200, "cut within the first sentences");
+  // The tools are this call's: another call's name is no sign.
+  assert.equal(sign("german", "Ich rufe `purchase` auf.", 12, ["move_party"]), null);
+  assert.equal(sign("german", "Ich rufe `purchase` auf.", 12, []), null);
+});
+
+await test("A quoted tool name counts twice over, a bare one only where it is no German word, and one mention is narration.", () => {
+  assert.equal(sign("german", `Der Händler sagt „purchase“ und lacht.`), null);
+  assert.equal(sign("german", `Er sagt „purchase“ und später noch einmal „purchase“.`)?.found, "planning");
+  assert.equal(sign("german", `Ich rufe 'move_party' auf. Dann 'move_party' nochmal.`)?.found, "planning");
+  assert.equal(sign("german", `Ich nutze move_party. Danach wieder move_party.`)?.found, "planning");
+  assert.equal(sign("german", `Ich werde purchase aufrufen. Ich werde purchase aufrufen.`), null, "twice is not three");
+  assert.equal(sign("german", `Ich werde purchase aufrufen. Ich werde purchase aufrufen. Ich werde purchase aufrufen.`)?.found, "planning");
+  // An English table says "rest" and "purchase" in its stories.
+  assert.equal(sign("english", `The rest of the purchase is yours. The rest is silence. A purchase, the rest, a purchase.`), null);
+});
+
+await test("Normal German narration is never planning: quotes, guillemets, English item names, a tool's word in the story.", () => {
+  const items = "Rope, Hempen; Potion of Healing; Thieves' Tools; Burglar's Pack";
+  const tale = `${prose(900, GERMAN, 4)} „Das Seil kostet zehn Goldstücke“, sagt der Händler. »Rope, Hempen«, liest er vom Schild, 'Rope' steht darunter. Er zählt auf: ${items}. Die Reise endet nicht, ${prose(700, GERMAN, 8)} Er sagt „rest“ und dann noch „move“. Du kaufst das Seil, ein Kauf (purchase) ist es nicht, ${prose(900, GERMAN, 6)}`;
+  assert.equal(sign("german", tale), null);
+  assert.equal(sign("german", `Er schreibt <b>purchase</b> nicht auf. Die Ruhe tut gut, der Rest ist Schweigen: rest ruht. ${TELLING}`), null);
+});
+
+await test("toolNamesOf reads the names off a call's tool list, whatever shape it has.", () => {
+  assert.deepEqual(toolNamesOf([{ type: "function", function: { name: "purchase" } }, { name: "move_party" }, { function: {} }, null, "x"]), ["purchase", "move_party"]);
+  assert.deepEqual(toolNamesOf(undefined), []);
+});
+
+const NEW = "Im Hof wiehert ein Maultier, und der Händler wischt sich die Hände an der Schürze ab.";
+
+await test("A German planning reply is cut before its call, asked again without thinking, and none of it stays.", async () => {
+  const planning = reply({ text: `${PLAN} ${prose(40_000, GERMAN, 21)}`, piece: 12, finish: "length" });
+  const { dm, draft, requests, turn } = await play("Ich nicke dem Händler zu.", [planning, reply({ text: NEW })]);
+  assert.ok(planning.sent < 1_000, `the server wrote ${planning.sent} characters before it was cut`);
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests.map(thinks), [true, false]);
+  assert.equal(draft.trim(), NEW);
+  assert.equal(dm.content.trim(), NEW);
+  assert.ok(!/purchase|think>/.test(JSON.stringify(turn.narrationParts)));
 });
 
 await test("An English table is told a long reply whole, and only its length can cut one, once.", async () => {
