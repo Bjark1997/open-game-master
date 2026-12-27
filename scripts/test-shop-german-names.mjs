@@ -90,5 +90,26 @@ test("a peddler's goods with a price stay a free-price purchase", () => {
   assert.equal(call.name, "purchase");
 });
 
+test("a shop with a list that lacks the goods says it does not sell them, lists the shelf, and sends no price route", () => {
+  const silas = insertShop(campaign.id, {
+    name: "Silas' Handel", kind: "general", size: "village", markup: 1, locationName: "Oakhollow",
+    stock: [{ itemName: "Lantern, Bullseye", qty: 2, priceCp: 1000, note: "" }, { itemName: "Torch", qty: 5, priceCp: 1, note: "" }],
+  });
+  const gold = getSheetById(hero.id).gold;
+  const result = handleBuyItem(campaign, JSON.stringify({ characterId: hero.id, shop: silas.id, item: "Rope, Hempen", qty: 1 }));
+  assert.equal(result.refused, "rules");
+  assert.match(result.error, /not sell/);
+  assert.match(result.error, /Lantern, Bullseye, Torch/);
+  assert.match(result.error, /Tell the player/);
+  assert.doesNotMatch(result.error, /no shop named/);
+  assert.equal(getSheetById(hero.id).gold, gold);
+});
+
+test("a shop with no list still points to the purchase without a shop", () => {
+  const stall = insertShop(campaign.id, { name: "Leerer Stand", kind: "general", size: "village", markup: 1, locationName: "Oakhollow", stock: [] });
+  const result = handleBuyItem(campaign, JSON.stringify({ characterId: hero.id, shop: stall.id, item: "Seil", qty: 1 }));
+  assert.match(result.error, /no shop named/);
+});
+
 console.log(`shop-german-names: ${passed} tests passed`);
 removeTempDir(dir);

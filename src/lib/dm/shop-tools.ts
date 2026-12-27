@@ -451,13 +451,18 @@ export function handleBuyItem(campaign: Campaign, rawArguments: string, at: Trad
   const perks = shopPerks(campaign.id, shop, sheet.id);
   const line = findStockLine(shelfWithRanks(shop, perks), args.item);
   if (!line) {
-    // The GM's call is told where else the goods come from (issue 1317): a
-    // peddler's wares were sent at the one shop standing here, refused, and
-    // paid for with modify_gold alone. The Market's counter sells its shelf.
-    const elsewhere = at.atCounter ? "" : " Goods a seller who is no shop here sells are bought with purchase, no shop named, and price for goods no list has. Nothing was bought.";
+    // A shop with a list that lacks the goods does not sell them: the GM says
+    // so in the story and offers the shelf. The price route (issue 1317) is
+    // only for a seller who is no shop (no list), or it invites a made-up
+    // price on a real shop's refusal (play test run 39).
     const near = stockLinesNear(shop.stock, args.item);
     const nearly = near.length ? ` A name on the shelf that could be meant: ${near.map((entry) => entry.itemName).join(", ")}; send the purchase again with that exact name (item) if it is the one.` : "";
-    return { error: `${shop.name} does not stock "${args.item}". On the shelf: ${shop.stock.map((entry) => entry.itemName).join(", ") || "nothing"}.${nearly}${elsewhere}`, refused: "rules", ...(near.length ? { retry: true } : {}) };
+    const listed = shop.stock.length > 0;
+    const next = at.atCounter || listed
+      ? `${near.length ? " If it is not that," : ""} ${near.length ? "tell" : "Tell"} the player in the story that ${shop.name} does not sell it and offer something from the shelf; do not retry with a price or without the shop. Nothing was bought.`
+      : " Goods a seller who is no shop here sells are bought with purchase, no shop named, and price for goods no list has. Nothing was bought.";
+    const said = listed ? `${shop.name} does not stock "${args.item}", so it does not sell that and the request cannot be filled here.` : `${shop.name} does not stock "${args.item}".`;
+    return { error: `${said} On the shelf: ${shop.stock.map((entry) => entry.itemName).join(", ") || "nothing"}.${nearly}${next}`, refused: "rules", ...(near.length ? { retry: true } : {}) };
   }
   if (line.qty < args.qty) {
     return { error: `${shop.name} has only ${line.qty} of ${line.itemName}.`, retry: true };

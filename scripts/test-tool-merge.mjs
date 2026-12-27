@@ -115,12 +115,13 @@ await test("a shop here that does not stock the item leaves the trade at list pr
   assert.equal(lastLedger(marla)?.delta?.shop, undefined, "no shop sold it");
 });
 
-await test("a purchase naming a shop that does not stock it is refused, and told the seller who is no shop is a purchase with none named (issue 1317)", async () => {
+await test("a purchase naming a shop that does not stock it is refused, and told to say so in the story, not to retry with a price (issue 1317, run 39)", async () => {
   // The live run's call: a peddler's wraps sent at the one shop standing here.
   const before = purse(marla);
   const out = await ai.invoke("purchase", { characterId: marla.id, item: "Silverleaf wrap", qty: 2, action: "buy", shop: "Brann's Forge" });
   assert.equal(out.ok, false);
-  assert.match(out.error, /does not stock "Silverleaf wrap"[\s\S]*bought with purchase, no shop named, and price for goods no list has\. Nothing was bought\./);
+  assert.match(out.error, /does not stock "Silverleaf wrap"[\s\S]*Tell the player[\s\S]*Nothing was bought\./);
+  assert.doesNotMatch(out.error, /no shop named/);
   assert.equal(purse(marla), before);
   // As the answer says: no shop named, a price and what it is.
   ok(await ai.invoke("purchase", { characterId: marla.id, item: "Silverleaf wrap", qty: 2, action: "buy", price: 2.5, tags: ["consumable"] }));
