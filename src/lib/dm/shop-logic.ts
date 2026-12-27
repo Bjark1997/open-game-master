@@ -1,6 +1,7 @@
 import { COPPER_PER_GOLD, formatPrice, packCostCopper } from "@/lib/srd/currency";
 import { compareNames, textKey } from "@/lib/language/text-logic";
 import { lineNamed } from "@/lib/srd/item-row";
+import { stockLineByLocalName } from "@/lib/dm/shop-names";
 
 // Shops (docs/vtt-parity-implementation-plan.md 11.1): pure pricing and
 // stocking. Prices come from the content pack's cost strings, marked up by
@@ -213,7 +214,7 @@ export function offerPriceCp(listCp: number): number {
 // lunga" picked from the catalog. A miss is refused with the shelf listed.
 export function findStockLine(stock: StockLine[], name: string): StockLine | null {
   const rows = stock.map((line) => ({ name: line.itemName, srdName: line.srdName }));
-  return stock[lineNamed(rows, name)] ?? null;
+  return stock[lineNamed(rows, name)] ?? stockLineByLocalName(stock, name);
 }
 
 // Take qty of a line out of the stock, dropping it at zero; null when the

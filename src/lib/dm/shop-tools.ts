@@ -31,6 +31,7 @@ import { turncoatsAtTable } from "@/lib/dm/turncoat";
 import { keepsFullValue, listPriceCp, magicValueOf, soldToShops, tradeTotalCp } from "@/lib/dm/trade-value";
 import { cursedHold } from "@/lib/srd/cursed-items";
 import { capacityProblem } from "@/lib/dm/load-rules";
+import { stockLinesNear } from "@/lib/dm/shop-names";
 import {
   addStock,
   askingPriceCp,
@@ -454,7 +455,9 @@ export function handleBuyItem(campaign: Campaign, rawArguments: string, at: Trad
     // peddler's wares were sent at the one shop standing here, refused, and
     // paid for with modify_gold alone. The Market's counter sells its shelf.
     const elsewhere = at.atCounter ? "" : " Goods a seller who is no shop here sells are bought with purchase, no shop named, and price for goods no list has. Nothing was bought.";
-    return { error: `${shop.name} does not stock "${args.item}". On the shelf: ${shop.stock.map((entry) => entry.itemName).join(", ") || "nothing"}.${elsewhere}`, refused: "rules" };
+    const near = stockLinesNear(shop.stock, args.item);
+    const nearly = near.length ? ` A name on the shelf that could be meant: ${near.map((entry) => entry.itemName).join(", ")}; send the purchase again with that exact name (item) if it is the one.` : "";
+    return { error: `${shop.name} does not stock "${args.item}". On the shelf: ${shop.stock.map((entry) => entry.itemName).join(", ") || "nothing"}.${nearly}${elsewhere}`, refused: "rules", ...(near.length ? { retry: true } : {}) };
   }
   if (line.qty < args.qty) {
     return { error: `${shop.name} has only ${line.qty} of ${line.itemName}.`, retry: true };
@@ -758,7 +761,12 @@ export function tradeCall(campaign: Campaign, args: ToolArgs): EngineCall {
         return atShop(shop.name, line.itemName);
       }
     }
-    return listPrice;
+    // No line of the name, but one a word of it points at, and no price
+    // given for goods no list has: the shelf answers with what could be
+    // meant, not the demand for a price that hides it ("Seil" at a shop
+    // that shelves "Rope, Hempen").
+    const nearby = args.price === undefined && args.priceCp === undefined ? here.find((shop) => stockLinesNear(shelfOf(shop), item).length) : undefined;
+    return nearby ? atShop(nearby.name) : listPrice;
   }
   // A shop buys a potion or a scroll and no other magic item (handleSellItem).
   const sheet = typeof args.characterId === "string" ? resolveSheet(campaign, args.characterId) : null;
