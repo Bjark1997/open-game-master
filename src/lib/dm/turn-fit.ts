@@ -80,18 +80,78 @@ export function turnDropHeadroomTokens(windowTokens: number): number {
   return Math.min(4_000, Math.floor(windowTokens / 16));
 }
 
+// The time a turn's reply may take, set by the table's own limit: about a
+// minute, an exception up to two minutes, anything past that a bug. A story
+// call's cap shrinks with the time the turn has left, at the speed this
+// server was measured generating on the turn's earlier calls. Run 39: a
+// planning loop on the turn's second call ran to its 5,120-token cap, some
+// 90 seconds at 57 tokens a second, after 31 seconds spent on the first.
+export const TURN_BUDGET_MS = 90_000;
+// Kept back for what follows the reply: the claims and item readers.
+export const TURN_RESERVE_MS = 20_000;
+// A call never gets less than this, so a real tool call still fits.
+export const TIMED_CAP_FLOOR_TOKENS = 600;
+// The speed assumed when no call of the turn measured one.
+export const DEFAULT_TOKENS_PER_SECOND = 40;
+
+// Tokens a second the turn's own calls generated at: the newest call that
+// wrote enough to be read (a short reply is mostly the prompt's time).
+export function measuredTokensPerSecond(calls: readonly CallTrace[] | undefined): number {
+  for (const call of [...(calls ?? [])].reverse()) {
+    const tokens = call.outputTokensUsed ?? 0;
+    const seconds = ((call.durationMs ?? 0) - (call.firstTokenMs ?? 0)) / 1000;
+    if (tokens >= 100 && seconds >= 1) {
+      return Math.min(300, Math.max(5, tokens / seconds));
+    }
+  }
+  return DEFAULT_TOKENS_PER_SECOND;
+}
+
+// The cap a call may run to with the turn's time in mind, never over the
+// cap it would have had and never under the floor. The turn's first call has
+// no measurement and keeps its cap.
+export function timedReplyCap(
+  turn: Pick<DmTurn, "createdAt" | "contextTrace">,
+  cap: number | undefined,
+  bounds: { floor?: number; now?: number } = {},
+): number | undefined {
+  const calls = turn.contextTrace?.calls;
+  const started = Date.parse(turn.createdAt);
+  if (cap === undefined || !calls?.length || !Number.isFinite(started)) {
+    return cap;
+  }
+  const leftSeconds = (TURN_BUDGET_MS - TURN_RESERVE_MS - ((bounds.now ?? Date.now()) - started)) / 1000;
+  const timed = Math.floor(leftSeconds * measuredTokensPerSecond(calls));
+  return Math.min(cap, Math.max(bounds.floor ?? TIMED_CAP_FLOOR_TOKENS, timed));
+}
+
+// A call asked again after it ran into the story cap: a tool call too big
+// for 3,072 tokens, given the backend's room up to what the turn's time lets
+// it write, and never less than twice what it was just cut at.
+const LIFTED_REPLY_TOKENS = 8_192;
+const LIFTED_FLOOR_TOKENS = 4_096;
+
+export function liftedReplyCap(turn: Pick<DmTurn, "createdAt" | "contextTrace">): number {
+  return timedReplyCap(turn, LIFTED_REPLY_TOKENS, { floor: LIFTED_FLOOR_TOKENS }) ?? LIFTED_REPLY_TOKENS;
+}
+
 export function turnCallOptions(
   campaign: Campaign,
-  turn: Pick<DmTurn, "id" | "callIndex" | "contextTrace">,
+  turn: Pick<DmTurn, "id" | "callIndex" | "contextTrace" | "createdAt">,
   task: string,
   thinking = false,
 ): Pick<DmCallOptions, "fit" | "minOutputTokens" | "maxOutputTokens" | "meta"> {
   return {
     fit: { ...turnCallFit(turn), headroomTokens: turnDropHeadroomTokens(storyContextTokens(campaign.settings)) },
     minOutputTokens: turnMinOutputTokens(campaign),
-    ...storyReplyCap(campaign.settings, thinking),
+    ...timedStoryCap(campaign, turn, thinking),
     meta: { task, turnId: turn.id, callIndex: turn.callIndex },
   };
+}
+
+function timedStoryCap(campaign: Campaign, turn: Pick<DmTurn, "createdAt" | "contextTrace">, thinking: boolean): Pick<DmCallOptions, "maxOutputTokens"> {
+  const cap = storyReplyCap(campaign.settings, thinking).maxOutputTokens;
+  return cap === undefined ? {} : { maxOutputTokens: timedReplyCap(turn, cap) };
 }
 
 // The call as it was sized and as the backend reported it, on the turn's

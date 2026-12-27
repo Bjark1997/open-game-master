@@ -51,7 +51,10 @@ await test("The cap is in the requests a turn sends.", async () => {
   const { requests } = await send("I look around.", [reply({ text: "Rain drums on the slates, and a lamp swings over the empty yard." })]);
   assert.ok(requests.length >= 1);
   for (const request of requests) {
-    assert.equal(request.max_tokens, thinks(request) ? 5_120 : 3_072);
+    // The first call keeps the whole cap; a later one shrinks with the turn's
+    // time left (scripts/test-turn-time-cap.mjs), never under the floor.
+    const cap = thinks(request) ? 5_120 : 3_072;
+    assert.ok(request.max_tokens <= cap && request.max_tokens >= 600);
   }
 });
 
@@ -73,8 +76,8 @@ await test("A tool call cut by the cap is asked again once with the backend's ow
   const cut = reply({ text: "Der Wirt wischt den Tresen.", calls: [call("pass_time", { amount: 5, unit: "minutes", reason: "wartet" })], finish: "length" });
   const { dm, requests } = await send("I wait.", [cut, reply({ calls: [call("pass_time", { amount: 5, unit: "minutes", reason: "wartet" })], finish: "length" }), reply({ text: "Fünf Minuten vergehen im Schankraum." })]);
   assert.equal(requests[0].max_tokens, 5_120, "the first call is capped");
-  assert.ok(requests[1].max_tokens > 5_120, "the second asks with the backend's cap");
-  assert.ok(requests.slice(1).every((request) => request.max_tokens > 5_120), "and so does every later call");
+  assert.ok(requests[1].max_tokens >= 4_096 && requests[1].max_tokens <= 8_192, "the second asks with more room, bounded by the turn's time");
+  assert.ok(requests.slice(1).every((request) => request.max_tokens >= 4_096), "and so does every later call");
   assert.deepEqual(requests[1].messages, requests[0].messages, "asked as it was, nothing of the cut call added");
   assert.doesNotMatch(dm.content, /wischt den Tresen/, "the prose of the call that was taken back is not told");
 });

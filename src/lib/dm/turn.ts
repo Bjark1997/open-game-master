@@ -29,7 +29,7 @@ import {
 } from "@/lib/db/dm-turns";
 import { haltDmTurn } from "@/lib/dm/turn-halt";
 import { assertJobLive, DmJobStopped, jobAbandoned, runInTurnScope, setJobStage } from "@/lib/dm/job-control";
-import { narratorIsOwn, noteTurnCall, turnCallOptions } from "@/lib/dm/turn-fit";
+import { liftedReplyCap, narratorIsOwn, noteTurnCall, turnCallOptions } from "@/lib/dm/turn-fit";
 import { MORE_TOOLS } from "@/lib/dm/tool-profiles";
 import { SMALL_MODEL_REASONING_CHARS } from "@/lib/dm/model-tuning-logic";
 import { doneParts } from "@/lib/dm/action-parts-logic";
@@ -1164,7 +1164,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       // Fitted again to the window before it goes: the prompt has grown by
       // every call and result so far (src/lib/dm/turn-fit.ts).
       ...turnCallOptions(campaign, turn, "turn", thinking),
-      ...(capLifted ? { maxOutputTokens: undefined } : {}),
+      ...(capLifted ? { maxOutputTokens: liftedReplyCap(turn) } : {}),
       ...(slot !== undefined ? { slot } : {}),
       // Force pure narration on the last permitted call so a tool-happy
       // model cannot loop forever.
