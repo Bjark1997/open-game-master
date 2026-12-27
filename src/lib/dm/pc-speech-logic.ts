@@ -131,7 +131,7 @@ const bareWord = (word: string) => word.replace(/[^\p{L}\p{M}'’-]/gu, "");
 // The word of a tag or lead-in that makes the character the one speaking: a
 // name of theirs, "du", or (with `pronoun`) "sie"/"er"; null when none does.
 // A noun phrase before it ("sagt der Wirt zu Sera") makes it someone else's.
-function tagSubject(segment: string, names: readonly string[], pronoun = false, second = true, lead = false): string | null {
+function tagSubject(segment: string, names: readonly string[], pronoun = false, second = true, lead = false, strangers: readonly string[] = []): string | null {
   const words = segment.replace(/[,:;—–-]/g, " ").trim().split(/\s+/).filter(Boolean).slice(0, 4);
   for (const [at, word] of words.entries()) {
     const bare = bareWord(word);
@@ -142,11 +142,26 @@ function tagSubject(segment: string, names: readonly string[], pronoun = false, 
     if (at > 0 && NOT_SUBJECT.has(words[at - 1].toLowerCase())) {
       continue;
     }
+    // Another named character before the hero's name speaks, and the hero is
+    // the one told ('"The key is behind the bar," Mara tells Brakk.').
+    if (!names.includes(bare) && strangers.includes(bare)) {
+      return null;
+    }
     if (names.includes(bare) || (second && SECOND_PERSON.has(low) && (at > 0 || lead)) || (pronoun && !lead && at > 0 && THIRD_PERSON.has(low))) {
       return bare;
     }
   }
   return null;
+}
+// A tag that runs on from a line closing on a comma, as English writes it
+// ('"The key is behind the bar," Mara tells Brakk.'), opens on its speaker.
+// A capitalized word there that is not the character, a pronoun or an article
+// is someone the story has not told the roster of: the character is only the
+// one told, so the tag makes no line of theirs.
+function opensOnSomeoneElse(quoted: string, after: string, names: readonly string[]): boolean {
+  const first = bareWord(after.trim().split(/\s+/)[0] ?? "");
+  const low = first.toLowerCase();
+  return quoted.endsWith(",") && /^\p{Lu}/u.test(first) && !names.includes(first) && !SECOND_PERSON.has(low) && !THIRD_PERSON.has(low) && !ARTICLES.has(low) && !HERO_POSSESSIVE.has(low);
 }
 const namesSubject = (segment: string, names: readonly string[], pronoun = false, second = true) => tagSubject(segment, names, pronoun, second) !== null;
 
@@ -288,14 +303,17 @@ export function pcLineCuts(text: string, line: string, names: readonly string[],
     // Feuerzeug, „…?“"): the line goes with its tag, the lead-in stays as a
     // sentence of its own.
     const open = tagSubject(before.trim().split(/\s+/)[0], names, false, second, true);
-    if (!open || (tagged && !tagSubject(after, names, pronoun, second))) {
+    if (!open || (tagged && !tagSubject(after, names, pronoun, second, false, strangers))) {
       return null;
     }
     const lead = before.replace(/[\s,:;—–-]+$/u, "");
     return { from: sentenceStart, to: end + after.length, pieces: [], literal: /[.!?…]$/.test(lead) ? lead : `${lead}.` };
   }
   if (tagged) {
-    const who = tagSubject(after, names, pronoun, second);
+    if (opensOnSomeoneElse(quoted, after, names)) {
+      return null;
+    }
+    const who = tagSubject(after, names, pronoun, second, false, strangers);
     if (!who) {
       return null;
     }
@@ -311,14 +329,14 @@ export function pcLineCuts(text: string, line: string, names: readonly string[],
     const own = /^\p{Lu}/u.test(tail) || tail.split(/[^\p{L}\p{M}'’-]+/u).some((word) => word.toLowerCase() === who.toLowerCase());
     const told = own ? `${tail[0]?.toUpperCase() ?? ""}${tail.slice(1)}` : `${subject} ${tail}`;
     const lead = before.replace(/[\s,:;—–-]+$/u, "");
-    if (!tail || !tagSubject(after.slice(0, split?.index ?? 0), names, pronoun, second)) {
+    if (!tail || !tagSubject(after.slice(0, split?.index ?? 0), names, pronoun, second, false, strangers)) {
       return { from: sentenceStart, to: end + after.length, pieces: [quoted, after.trim()] };
     }
     const sentence = /[.!?…]$/.test(told) ? told : `${told}.`;
     return { from: sentenceStart, to: end + after.length, pieces: [], literal: lead ? `${/[.!?…]$/.test(lead) ? lead : `${lead}.`} ${sentence}` : sentence };
   }
   if (before.trim()) {
-    return tagSubject(before, names, false, second, true) ? { from: sentenceStart, to: end, pieces: [quoted] } : null;
+    return tagSubject(before, names, false, second, true, strangers) ? { from: sentenceStart, to: end, pieces: [quoted] } : null;
   }
   const previous = ends.length ? text.slice(previousStart, sentenceStart) : "";
   if (previous.trim() && names.includes(bareWord(previous.trim().split(/\s+/)[0]))) {
