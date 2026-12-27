@@ -488,7 +488,7 @@ export function handleBuyItem(campaign: Campaign, rawArguments: string, at: Trad
     // covers in sixteen languages; the model that heard the word maps it.
     const again = listed && !missAnswered(campaign.id, shop.id, args.item);
     const next = at.atCounter || listed
-      ? `${near.length ? " If it is not that," : again ? " If the player means one of these (the shelf is in English; match by meaning, in any language), send the purchase again with that exact name (item). If none is meant," : ""} ${near.length || again ? "tell" : "Tell"} the player in the story that ${shop.name} does not sell it and offer something from the shelf; do not retry with a price or without the shop. Nothing was bought.`
+      ? `${near.length ? " If it is not that," : again ? " If the player means one of these (the shelf is in English; match by meaning, in any language), send the purchase again with that exact name (item)." : ""} ${near.length ? "tell" : "Tell"} the player in the story that ${shop.name} does not sell it${again && !near.length ? ", if none of these is what they meant," : ""} and offer something from the shelf; do not retry with a price or without the shop. Nothing was bought.`
       : " Goods a seller who is no shop here sells are bought with purchase, no shop named, and price for goods no list has. Nothing was bought.";
     const said = listed ? `${shop.name} does not stock "${args.item}", so it does not sell that and the request cannot be filled here.` : `${shop.name} does not stock "${args.item}".`;
     return { error: `${said} On the shelf: ${shop.stock.map((entry) => entry.itemName).join(", ") || "nothing"}.${nearly}${next}`, refused: "rules", ...(near.length || again ? { retry: true } : {}) };

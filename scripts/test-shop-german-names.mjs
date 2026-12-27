@@ -100,7 +100,7 @@ test("a shop with a list that lacks the goods says it does not sell them, lists 
   assert.equal(result.refused, "rules");
   assert.match(result.error, /not sell/);
   assert.match(result.error, /Lantern, Bullseye, Torch/);
-  assert.match(result.error, /[Tt]ell the player/);
+  assert.match(result.error, /Tell the player/);
   assert.doesNotMatch(result.error, /no shop named/);
   assert.equal(getSheetById(hero.id).gold, gold);
 });

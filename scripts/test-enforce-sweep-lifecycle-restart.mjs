@@ -139,6 +139,7 @@ const REGISTRY = {
   "turn-context.ts:toolsSentByTurn": { kind: PLUMBING, what: "the tools a running turn was sent" },
   "turn-tools.ts:toolFieldsByName": { kind: PLUMBING, what: "a cache of each tool's parameter shapes for the argument door, built again from the tool catalogue when empty" },
   "feature-action-answering.ts:answering": { kind: PLUMBING, what: "one call's scratch: the workshop reaction use_reaction is answering, marked and cleared inside that call, so the cast guard lets only it through" },
+  "shop-tools.ts:answeredMisses": { kind: PLUMBING, what: "the shop misses already sent back once with the shelf listed; after a restart the same asked name is sent back once more, which costs one retry" },
   "turn-resolve.ts:refusedCalls": { kind: PLUMBING, what: "the calls one run of a turn answered with an error, so the same call sent again is not run again: after a restart the copy runs once more and is refused as before" },
 };
 
