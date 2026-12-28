@@ -802,7 +802,11 @@ export function tradeCall(campaign: Campaign, args: ToolArgs): EngineCall {
     // that shelves "Rope, Hempen"). A shop with a shelf answers a name no
     // word of ours reaches ("corde") the same way: the shelf listed with a
     // retry, so the model maps the word itself in any table language.
-    const nearby = args.price === undefined && args.priceCp === undefined ? (here.find((shop) => stockLinesNear(shelfOf(shop), item, locale).length) ?? here.find((shop) => shelfOf(shop).length)) : undefined;
+    // A thing the list prices ("Shortsword" at a smith that shelves swords
+    // it does not hold) is no unknown word: it changes hands at its list
+    // price outside the shop, as it always did.
+    const priced = listPriceCp({ name: item, ...(srdName ? { srdName } : {}) }) !== null;
+    const nearby = args.price === undefined && args.priceCp === undefined ? (here.find((shop) => stockLinesNear(shelfOf(shop), item, locale).length) ?? (priced ? undefined : here.find((shop) => shelfOf(shop).length))) : undefined;
     return nearby ? atShop(nearby.name) : listPrice;
   }
   // A shop buys a potion or a scroll and no other magic item (handleSellItem).
