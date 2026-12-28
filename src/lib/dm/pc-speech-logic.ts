@@ -89,6 +89,41 @@ export function unsaidPlayerLines(
   });
 }
 
+// A sentence of a kept line with this many content words or more, none of
+// them a word the players wrote, is the story's own promise or plan, not
+// theirs (play test r54: the player asked the innkeeper where the goblin was
+// last seen; the story added "Wir werden sehen, was wir tun können."). One
+// content word or none ("Danke.", a name) is a greeting or a vocative and
+// stays. A line is never cut whole this way: one sentence always stays.
+const INVENTED_WORDS = 2;
+
+// For each line of a player's hero the players' words keep, the sentences of
+// it that share no content word with anything they wrote this turn, when
+// another sentence of the line stays. Compared by the same stems as above, in
+// the table's language, with no word list of its own.
+export function inventedSentences(
+  kept: readonly SpokenLine[],
+  players: ReadonlySet<string>,
+  playerWords: readonly string[],
+  stopWords: ReadonlySet<string>,
+): { entry: SpokenLine; sentences: string[] }[] {
+  const said = new Set(playerWords.flatMap((text) => searchWords(text, stopWords).map((word) => word.slice(0, STEM))));
+  if (!said.size) {
+    return [];
+  }
+  return kept.flatMap((entry) => {
+    if (entry.speaker.kind !== "pc" || !players.has(entry.speaker.id)) {
+      return [];
+    }
+    const sentences = (entry.line.match(/[^.!?…\n]+[.!?…]*/g) ?? []).map((piece) => piece.trim()).filter((piece) => /[\p{L}\p{N}]/u.test(piece));
+    const invented = sentences.filter((sentence) => {
+      const content = searchWords(sentence, stopWords);
+      return content.length >= INVENTED_WORDS && !content.some((word) => said.has(word.slice(0, STEM)));
+    });
+    return invented.length && invented.length < sentences.length ? [{ entry, sentences: invented }] : [];
+  });
+}
+
 // Whether the players wrote in English at a table of another language: two
 // or more words only English's stop list holds, and more than twice those
 // only the table's does (a word the two languages share, as "will" is,
@@ -431,8 +466,29 @@ export function cutHeroLines(
   const derived = heroSpeech(parts, spoken, sheets, heroes, seats, npcs);
   const unsaid = unsaidPlayerLines([...spoken, ...derived], heroes, playerWords, stopWords, speaks);
   const cut: SpokenLine[] = [];
+  // The lines the players' words keep, less the sentences in them nobody
+  // wrote (inventedSentences).
+  const trimmed = inventedSentences(
+    [...spoken, ...derived].filter((entry) => !unsaid.includes(entry)),
+    heroes,
+    playerWords,
+    stopWords,
+  );
   const left = parts.map((part) => {
     let text = part;
+    for (const { entry, sentences } of trimmed) {
+      const hero = { id: entry.speaker.id, name: entry.speaker.name.trim(), aliases: entry.speaker.aliases };
+      const others = sheets.filter((sheet) => sheet.id !== hero.id).flatMap((sheet) => namesOf(sheet));
+      const alone = heroes.size === 1 || (seats.size === 1 && seats.has(hero.id));
+      const found = pcLineCuts(text, entry.line, namesOf(hero), others, { confirmed: spoken.includes(entry), second: alone, npcs });
+      const at = text.indexOf(entry.line);
+      if (found && at >= 0) {
+        const without = withoutSentences(entry.line, sentences).trim();
+        if (without && without !== entry.line) {
+          text = `${text.slice(0, at)}${without}${text.slice(at + entry.line.length)}`;
+        }
+      }
+    }
     for (const entry of unsaid) {
       const hero = { id: entry.speaker.id, name: entry.speaker.name.trim(), aliases: entry.speaker.aliases };
       const others = sheets.filter((sheet) => sheet.id !== hero.id).flatMap((sheet) => namesOf(sheet));
