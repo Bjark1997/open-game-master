@@ -163,26 +163,26 @@ export function RacialChoicesSection({
 
   return (
     <div className="space-y-3 rounded-lg border border-amber-900/40 bg-amber-950/10 p-3">
-      <p className="text-xs text-amber-200/90">{t("{race} choices", { race: race.name })}</p>
+      <p className="text-xs text-amber-200/90">{t("{race} choices", { race: contentName("species", race.name, locale) })}</p>
 
       {/* First: what it gives changes what the picks below may be. */}
       {race.variants && onVariantChange ? (
         <div data-builder-target="variant">
           <label className="block">
             <span className="mb-1 block text-stone-400">
-              {t("{label}: it changes what your {species} gets", { label: race.variants.label, species: race.name })}
+              {t("{label}: it changes what your {species} gets", { label: t(race.variants.label), species: contentName("species", race.name, locale) })}
             </span>
             <Select<string>
               value={variant}
               onChange={onVariantChange}
               className="w-full"
-              label={race.variants.label}
+              label={t(race.variants.label)}
               placeholder={t("Choose one...")}
               options={[
                 { value: "", label: t("Choose one...") },
                 ...race.variants.options.map((option) => ({
                   value: option.id,
-                  label: variantGivesAnything(option) ? `${option.name} (${variantShort(option)})` : option.name,
+                  label: variantGivesAnything(option) ? `${t(option.name)} (${variantShort(option)})` : t(option.name),
                 })),
               ]}
             />

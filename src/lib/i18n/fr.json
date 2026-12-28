@@ -15772,7 +15772,19 @@
     "The GM could not resolve that: {reason}": "Le MJ n'a pas pu résoudre cela : {reason}",
     "The GM had no answer to that. Try again saying plainly what your character does, and to whom or what; for a spell, its name as it is on your sheet, the slot level and the target.": "Le MJ n'a pas de réponse à cela. Réessaie en disant clairement ce que fait ton personnage, et à qui ou à quoi ; pour un sort, son nom tel qu'il figure sur ta feuille, le niveau d'emplacement et la cible.",
     "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} on myself.\"": "Le MJ n'a pas pu résoudre {spell}. Réessaie en précisant le sort, l'emplacement et la cible, par exemple « Je lance {spell} sur moi-même. »",
-    "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} using a level {level} slot on myself.\"": "Le MJ n'a pas pu résoudre {spell}. Réessaie en précisant le sort, l'emplacement et la cible, par exemple « Je lance {spell} avec un emplacement de niveau {level} sur moi-même. »"
+    "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} using a level {level} slot on myself.\"": "Le MJ n'a pas pu résoudre {spell}. Réessaie en précisant le sort, l'emplacement et la cible, par exemple « Je lance {spell} avec un emplacement de niveau {level} sur moi-même. »",
+    "{source}: +{bonus} damage": "{source} : +{bonus} aux dégâts",
+    "{source}: +{bonus} to hit": "{source} : +{bonus} au toucher",
+    "+{bonus} to hit": "+{bonus} au toucher",
+    "{source}: +{bonus} to hit and damage": "{source} : +{bonus} au toucher et aux dégâts",
+    "Not proficient": "Non maîtrisé",
+    "Two-Weapon Fighting: off-hand keeps its modifier": "Combat à deux armes : la main secondaire garde son modificateur",
+    "two-handed: {dice}": "à deux mains : {dice}",
+    "Martial Arts: {dice}": "Arts martiaux : {dice}",
+    "Martial Arts: {dice} with DEX": "Arts martiaux : {dice} avec DEX",
+    "Str": "For",
+    "Int": "Int",
+    "Cha": "Cha"
   },
   "contexts": {
     "Surface": {

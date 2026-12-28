@@ -18,7 +18,9 @@ assert.equal(contentName("species", "Gnome (Rock)", "de"), "Felsengnom");
 assert.equal(contentName("spells", "Detect Magic", "de"), "Magie entdecken");
 assert.equal(contentName("items", "Spellbook", "de"), "Zauberbuch");
 assert.equal(contentName("spells", { name: "Shield", source: "homebrew" }, "de"), "Shield");
-assert.equal(contentName("classes", "Artificer", "de"), "Artificer");
+assert.equal(contentName("classes", "Artificer", "de"), "Magieschmied");
+// A setting's class reads in German too.
+assert.equal(contentName("classes", "Witch Hunter", "de"), "Hexenjäger");
 assert.equal(contentName("classes", "Wizard", "en"), "Wizard");
 // A language with no names table reads the English row.
 assert.equal(contentName("classes", "Wizard", "es"), "Wizard");

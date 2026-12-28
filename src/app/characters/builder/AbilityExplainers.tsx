@@ -6,7 +6,8 @@ import { Ribbon } from "@/components/ui/Ribbon";
 import { cn } from "@/lib/cn";
 import { formatModifier } from "@/lib/srd";
 import { ui } from "@/lib/ui";
-import { useT, useTp } from "@/lib/locale";
+import { useLocale, useT, useTp } from "@/lib/locale";
+import { lowerNoun } from "@/lib/i18n/translate";
 import type { BuilderHp } from "./builderHp";
 
 const stagger = (index: number, ms: number) => ({ "--i": index, "--stagger": `${ms}ms` }) as CSSProperties;
@@ -155,8 +156,9 @@ export function HpExplainerDialog({
 }) {
   const t = useT();
   const tp = useTp();
+  const locale = useLocale();
   const { parts, method, kept, maxHp } = hp.hp;
-  const klass = hp.className.toLowerCase();
+  const klass = lowerNoun(hp.className, locale);
   const later = hp.level > 1;
   const signed = (value: number) => `${value >= 0 ? "+" : "-"} ${Math.abs(value)}`;
   const extra = parts.featureHp ? ` + ${parts.featureHp}` : "";

@@ -1926,11 +1926,6 @@
       "This flags the passage to the admins of this server. Generated narration is only as good as the model behind it, and this is how the operator finds out when it crosses a line.",
       "{…} is blocked. Their messages are hidden from you, and neither of you can message or friend the other."
     ],
-    "app/campaigns/[campaignId]/RollCard.tsx": [
-      "DC",
-      "failure",
-      "success"
-    ],
     "app/campaigns/[campaignId]/SequenceEditor.tsx": [
       ", with {…} more",
       "A step of their own",

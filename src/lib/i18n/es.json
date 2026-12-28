@@ -15772,7 +15772,19 @@
     "The GM could not resolve that: {reason}": "El GM no pudo resolver eso: {reason}",
     "The GM had no answer to that. Try again saying plainly what your character does, and to whom or what; for a spell, its name as it is on your sheet, the slot level and the target.": "El GM no tuvo respuesta a eso. Inténtalo de nuevo diciendo claramente qué hace tu personaje y a quién o qué; para un conjuro, su nombre como figura en tu hoja, el nivel del espacio y el objetivo.",
     "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} on myself.\"": "El GM no pudo resolver {spell}. Inténtalo de nuevo indicando el conjuro, el espacio y el objetivo, por ejemplo: «Lanzo {spell} sobre mí mismo».",
-    "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} using a level {level} slot on myself.\"": "El GM no pudo resolver {spell}. Inténtalo de nuevo indicando el conjuro, el espacio y el objetivo, por ejemplo: «Lanzo {spell} con un espacio de nivel {level} sobre mí mismo»."
+    "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} using a level {level} slot on myself.\"": "El GM no pudo resolver {spell}. Inténtalo de nuevo indicando el conjuro, el espacio y el objetivo, por ejemplo: «Lanzo {spell} con un espacio de nivel {level} sobre mí mismo».",
+    "{source}: +{bonus} damage": "{source}: +{bonus} al daño",
+    "{source}: +{bonus} to hit": "{source}: +{bonus} para impactar",
+    "+{bonus} to hit": "+{bonus} para impactar",
+    "{source}: +{bonus} to hit and damage": "{source}: +{bonus} para impactar y al daño",
+    "Not proficient": "Sin competencia",
+    "Two-Weapon Fighting: off-hand keeps its modifier": "Combate con dos armas: la mano torpe conserva su modificador",
+    "two-handed: {dice}": "a dos manos: {dice}",
+    "Martial Arts: {dice}": "Artes marciales: {dice}",
+    "Martial Arts: {dice} with DEX": "Artes marciales: {dice} con DES",
+    "Str": "Fue",
+    "Int": "Int",
+    "Cha": "Car"
   },
   "contexts": {
     "Surface": {
@@ -16454,7 +16466,8 @@
       "builder.math.saveOf": "salvación de {ability}"
     },
     "slashing": {
-      "workshop.bestiary.attack.typePlaceholder": "cortante"
+      "workshop.bestiary.attack.typePlaceholder": "cortante",
+      "damage.type": "cortante"
     },
     " and ": {
       "auth.legal.and": " y ",
@@ -18521,6 +18534,45 @@
     },
     "Take back": {
       "feat.takeBack": "Retirar"
+    },
+    "acid": {
+      "damage.type": "ácido"
+    },
+    "bludgeoning": {
+      "damage.type": "contundente"
+    },
+    "cold": {
+      "damage.type": "frío"
+    },
+    "fire": {
+      "damage.type": "fuego"
+    },
+    "force": {
+      "damage.type": "fuerza"
+    },
+    "lightning": {
+      "damage.type": "relámpago"
+    },
+    "necrotic": {
+      "damage.type": "necrótico"
+    },
+    "piercing": {
+      "damage.type": "perforante"
+    },
+    "poison": {
+      "damage.type": "veneno"
+    },
+    "psychic": {
+      "damage.type": "psíquico"
+    },
+    "radiant": {
+      "damage.type": "radiante"
+    },
+    "thunder": {
+      "damage.type": "trueno"
+    },
+    "untyped": {
+      "damage.type": "sin tipo"
     }
   },
   "plurals": {

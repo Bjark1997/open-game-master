@@ -15772,7 +15772,19 @@
     "The GM could not resolve that: {reason}": "GM 无法处理该操作：{reason}",
     "The GM had no answer to that. Try again saying plainly what your character does, and to whom or what; for a spell, its name as it is on your sheet, the slot level and the target.": "GM 对此没有回应。请再试一次，清楚说明你的角色做什么，对谁或对什么；如果是法术，请写出它在角色卡上的名称、法术位等级和目标。",
     "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} on myself.\"": "GM 无法处理 {spell}。请再试一次，把法术、法术位和目标写清楚，例如：“我对自己施放 {spell}。”",
-    "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} using a level {level} slot on myself.\"": "GM 无法处理 {spell}。请再试一次，把法术、法术位和目标写清楚，例如：“我用 {level} 环法术位对自己施放 {spell}。”"
+    "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} using a level {level} slot on myself.\"": "GM 无法处理 {spell}。请再试一次，把法术、法术位和目标写清楚，例如：“我用 {level} 环法术位对自己施放 {spell}。”",
+    "{source}: +{bonus} damage": "{source}：伤害+{bonus}",
+    "{source}: +{bonus} to hit": "{source}：命中+{bonus}",
+    "+{bonus} to hit": "命中+{bonus}",
+    "{source}: +{bonus} to hit and damage": "{source}：命中和伤害+{bonus}",
+    "Not proficient": "不熟练",
+    "Two-Weapon Fighting: off-hand keeps its modifier": "双武器战斗：副手保留其调整值",
+    "two-handed: {dice}": "双手持用：{dice}",
+    "Martial Arts: {dice}": "武艺：{dice}",
+    "Martial Arts: {dice} with DEX": "武艺：{dice}（使用敏捷）",
+    "Str": "力量",
+    "Int": "智力",
+    "Cha": "魅力"
   },
   "contexts": {
     "Surface": {
@@ -16487,7 +16499,8 @@
       "builder.math.saveOf": "{ability}豁免"
     },
     "slashing": {
-      "workshop.bestiary.attack.typePlaceholder": "挥砍"
+      "workshop.bestiary.attack.typePlaceholder": "挥砍",
+      "damage.type": "挥砍"
     },
     " and ": {
       "auth.legal.and": "和",
@@ -18521,6 +18534,45 @@
     },
     "Take back": {
       "feat.takeBack": "收回"
+    },
+    "acid": {
+      "damage.type": "强酸"
+    },
+    "bludgeoning": {
+      "damage.type": "钝击"
+    },
+    "cold": {
+      "damage.type": "寒冷"
+    },
+    "fire": {
+      "damage.type": "火焰"
+    },
+    "force": {
+      "damage.type": "力场"
+    },
+    "lightning": {
+      "damage.type": "闪电"
+    },
+    "necrotic": {
+      "damage.type": "黯蚀"
+    },
+    "piercing": {
+      "damage.type": "穿刺"
+    },
+    "poison": {
+      "damage.type": "毒素"
+    },
+    "psychic": {
+      "damage.type": "心灵"
+    },
+    "radiant": {
+      "damage.type": "光耀"
+    },
+    "thunder": {
+      "damage.type": "雷鸣"
+    },
+    "untyped": {
+      "damage.type": "无类型"
     }
   },
   "plurals": {

@@ -4,6 +4,7 @@ import { ui } from "@/lib/ui";
 import { useLocale, useT, useTp } from "@/lib/locale";
 import type { Locale } from "@/lib/messages-logic";
 import { contentName } from "@/lib/content/names";
+import { lowerNoun } from "@/lib/i18n/translate";
 import { scoresFromSlots } from "../abilityDice";
 import AbilityEditor, { STANDARD_ARRAY } from "../AbilityEditor";
 import { abilityPriority, keyAbilities, poolSlotsFor, standardFor } from "../classAbilities";
@@ -80,7 +81,7 @@ function PlaceForClass({ state, klass }: { state: BuilderState; klass: ClassOpti
       <span className="min-w-0 flex-1">
         {t("{article} {class} leans on {needs}{then}.", {
           article,
-          class: className.toLowerCase(),
+          class: lowerNoun(className, locale),
           needs,
           then: then ? t(", then {ability}", { ability: words(then) }) : "",
         })}
@@ -138,7 +139,7 @@ export function AbilitiesStep({
         asiCount={asiToPick}
         who={
           race && klass
-            ? `${contentName("species", race.name, locale)} ${contentName("classes", klass.name, locale)}`.toLowerCase()
+            ? lowerNoun(`${contentName("species", race.name, locale)} ${contentName("classes", klass.name, locale)}`, locale)
             : ""
         }
         hp={hpExplainerInput(derived, klass, locale)}
@@ -151,7 +152,7 @@ export function AbilitiesStep({
             <span className="grow">
               {t(asiOpen === 1 ? "One improvement is still to choose. Pick for me adds the points to {scores} main scores, never a feat." : "{count} improvements are still to choose. Pick for me adds the points to {scores} main scores, never a feat.", {
                 count: asiOpen,
-                scores: klass ? t("a {class}'s", { class: klass.name.toLowerCase() }) : t("the"),
+                scores: klass ? t("a {class}'s", { class: lowerNoun(contentName("classes", klass.name, locale), locale) }) : t("the"),
               })}
             </span>
             <PickForMe what={tp("the improvement", "the improvements", { count: asiOpen })} onPick={() => onPickForMe("asi")} />

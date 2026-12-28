@@ -15772,7 +15772,19 @@
     "The GM could not resolve that: {reason}": "Oyun Yöneticisi bunu çözemedi: {reason}",
     "The GM had no answer to that. Try again saying plainly what your character does, and to whom or what; for a spell, its name as it is on your sheet, the slot level and the target.": "Oyun Yöneticisinin buna bir yanıtı olmadı. Karakterinizin ne yaptığını ve kime ya da neye yaptığını açıkça söyleyerek tekrar deneyin; bir büyü için formunuzdaki adını, yuva seviyesini ve hedefi belirtin.",
     "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} on myself.\"": "Oyun Yöneticisi {spell} büyüsünü çözemedi. Büyüyü, yuvayı ve hedefi açıkça belirterek tekrar deneyin, örneğin: \"Kendime {spell} büyüsünü yapıyorum.\"",
-    "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} using a level {level} slot on myself.\"": "Oyun Yöneticisi {spell} büyüsünü çözemedi. Büyüyü, yuvayı ve hedefi açıkça belirterek tekrar deneyin, örneğin: \"Kendime {level}. seviye bir yuvayla {spell} büyüsünü yapıyorum.\""
+    "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} using a level {level} slot on myself.\"": "Oyun Yöneticisi {spell} büyüsünü çözemedi. Büyüyü, yuvayı ve hedefi açıkça belirterek tekrar deneyin, örneğin: \"Kendime {level}. seviye bir yuvayla {spell} büyüsünü yapıyorum.\"",
+    "{source}: +{bonus} damage": "{source}: hasar +{bonus}",
+    "{source}: +{bonus} to hit": "{source}: vuruşa +{bonus}",
+    "+{bonus} to hit": "vuruşa +{bonus}",
+    "{source}: +{bonus} to hit and damage": "{source}: vuruşa ve hasara +{bonus}",
+    "Not proficient": "Yetkin değil",
+    "Two-Weapon Fighting: off-hand keeps its modifier": "İki Silahla Dövüş: ikinci el değiştiricisini korur",
+    "two-handed: {dice}": "iki elli: {dice}",
+    "Martial Arts: {dice}": "Dövüş Sanatları: {dice}",
+    "Martial Arts: {dice} with DEX": "Dövüş Sanatları: {dice} (DEX ile)",
+    "Str": "GÜÇ",
+    "Int": "ZEK",
+    "Cha": "KAR"
   },
   "contexts": {
     "Surface": {
@@ -16513,7 +16525,8 @@
       "builder.math.saveOf": "{ability} kurtarış zarı"
     },
     "slashing": {
-      "workshop.bestiary.attack.typePlaceholder": "kesici"
+      "workshop.bestiary.attack.typePlaceholder": "kesici",
+      "damage.type": "kesici"
     },
     " and ": {
       "auth.legal.and": " ve ",
@@ -18521,6 +18534,45 @@
     },
     "Take back": {
       "feat.takeBack": "Geri al"
+    },
+    "acid": {
+      "damage.type": "asit"
+    },
+    "bludgeoning": {
+      "damage.type": "ezici"
+    },
+    "cold": {
+      "damage.type": "soğuk"
+    },
+    "fire": {
+      "damage.type": "ateş"
+    },
+    "force": {
+      "damage.type": "güç"
+    },
+    "lightning": {
+      "damage.type": "şimşek"
+    },
+    "necrotic": {
+      "damage.type": "nekrotik"
+    },
+    "piercing": {
+      "damage.type": "delici"
+    },
+    "poison": {
+      "damage.type": "zehir"
+    },
+    "psychic": {
+      "damage.type": "psişik"
+    },
+    "radiant": {
+      "damage.type": "ışıltılı"
+    },
+    "thunder": {
+      "damage.type": "gök gürültüsü"
+    },
+    "untyped": {
+      "damage.type": "türsüz"
     }
   },
   "plurals": {
