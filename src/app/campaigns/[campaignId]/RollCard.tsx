@@ -72,7 +72,7 @@ export function RollCard({ roll, characterName }: { roll: StoredRoll; characterN
   return (
     <CheckFrame
       crit={crit}
-      className="inline-flex max-w-full animate-fade-up items-center gap-3 py-2 pl-2 pr-4 text-sm"
+      className="inline-flex max-w-full animate-fade-up items-center gap-3 pb-4 pt-2 pl-2 pr-4 text-sm"
       style={
         {
           "--check-run": `${timing.run}ms`,
@@ -134,7 +134,7 @@ export function RollCard({ roll, characterName }: { roll: StoredRoll; characterN
         </span>
         {/* The mechanics line: what was rolled, each die, and what it made. */}
         <span className={cn("check-dim flex flex-wrap items-center gap-x-2 font-mono text-xs", beat !== "settled" && "check-log")}>
-          <span>{roll.expression}</span>
+          <span>{rollExpressionWords(roll.expression, t)}</span>
           <span className="opacity-80">
             {diceTerms
               .map((term) => term.dice.map((die) => (die.kept ? String(die.value) : `(${die.value})`)).join(" "))
@@ -155,5 +155,13 @@ export function RollCard({ roll, characterName }: { roll: StoredRoll; characterN
       </span>
       {shareDialog}
     </CheckFrame>
+  );
+}
+
+// "2d20kl1+2" is the dice engine's notation: a d20 kept lowest is a
+// disadvantage, kept highest an advantage. Show the word beside the dice.
+function rollExpressionWords(expression: string, t: ReturnType<typeof useT>): string {
+  return expression.replace(/\b(\d*d\d+)k([hl])1\b/g, (_, dice: string, side: string) =>
+    `${dice} (${side === "h" ? t("Advantage") : t("Disadvantage")})`,
   );
 }

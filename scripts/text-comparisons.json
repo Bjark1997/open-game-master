@@ -845,6 +845,7 @@
     "app/characters/builder/AbilityText.tsx#re-word": [["display",1,"the six ability codes a card prints (STR to CHA), each wrapped so a screen reader hears its name"]],
     "app/characters/builder/AbilityText.tsx#toLowerCase": [["key",1,"an ability code as its key, for its name"]],
     "app/characters/builder/AbilityEditor.tsx#toUpperCase": [["display",2,"ability abbreviation shown"]],
+    "app/campaigns/[campaignId]/RollCard.tsx#\\b": [["key",2,"the dice engine's own kh1/kl1 notation, shown as advantage or disadvantage"]],
     "app/characters/builder/buildMath.ts#re-word": [["english-source",6,"weaponNote: the sheet logic's own English rider notes, read back to translate them for the table"]],
     "app/characters/builder/buildMath.ts#str-eq": [["english-source",2,"weaponNote and builder notes: the sheet logic's own English wording"]],
     "app/characters/builder/buildMath.ts#toLowerCase": [["display",3,"class name in a sentence (hit point and slot working)"]],

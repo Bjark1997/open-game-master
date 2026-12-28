@@ -3,6 +3,7 @@
 import { Biohazard, DoorOpen, EyeOff, Flag, Flame, Landmark, Swords, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useT } from "@/lib/locale";
+import { translateCalendarDate } from "./MessageParts";
 import { byTheParty, factionHue, placeCauseWords, type PlaceCause, type PlaceHistoryEntry, type PlaceState, type PlaceStateKind } from "@/lib/world/place-state-logic";
 
 // What has happened to a place, as the place card, the region map's key and
@@ -99,7 +100,7 @@ export function PlaceHistory({ history }: { history: PlaceHistoryEntry[] }) {
         {[...history].reverse().map((entry) => (
           <li key={`${entry.at}:${entry.kind ?? "peace"}`}>
             <span className="text-stone-200">{entry.kind ? placeStateLabel(t, { kind: entry.kind, factionName: entry.factionName }) : t("At peace again")}</span>
-            {entry.when ? <span className="ml-1 text-stone-500">{entry.when}</span> : null}
+            {entry.when ? <span className="ml-1 text-stone-500">{translateCalendarDate(t, entry.when)}</span> : null}
             {entry.why ? <span className="block text-stone-500">{entry.why}</span> : null}
             {partyDoing(t, entry.cause) ? <span className="block text-stone-500">{partyDoing(t, entry.cause)}</span> : null}
           </li>
