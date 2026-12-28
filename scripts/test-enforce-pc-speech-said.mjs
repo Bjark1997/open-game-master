@@ -303,6 +303,23 @@ await test("Words a player wrote plainly stay; one noun shared with a deed does 
   assert.equal(cut("Boden durchsuchen", "Ogra, ich brauche Hilfe. Er ist immer noch zu weit weg."), 1);
 });
 
+await test("A tag that opens on a modifier is still the hero's; one that opens on a name is someone else's", async () => {
+  const { pcLineCuts } = await import("../src/lib/dm/pc-speech-logic.ts");
+  const cuts = (text, line, how = {}) => pcLineCuts(text, line, ["Sera"], ["Ogra"], { confirmed: false, npcs: ["Greta"], ...how }) !== null;
+  // Cut: the opener is a modifier, whatever the language.
+  assert.ok(cuts('Sera nickt. "Wir bleiben," Dann sagt sie.', "Wir bleiben,"), "Dann sagt sie");
+  assert.ok(cuts('"We stay," Quietly, Sera says.', "We stay,"), "Quietly, Sera says");
+  assert.ok(cuts('„Komm“, Leise sagt Sera.', "Komm"), "comma outside the quote (German)");
+  assert.ok(cuts('«Vamos», Entonces dice Sera.', "Vamos"), "comma outside the quote (Spanish)");
+  assert.ok(cuts('"We stay," says Sera.', "We stay,"), "plain tag");
+  // Stay: someone else speaks, the hero is told or absent.
+  assert.ok(!cuts('"The key hangs behind the bar," Mara tells Sera.', "The key hangs behind the bar,"), "unknown Mara tells Sera");
+  assert.ok(!cuts('"The key hangs behind the bar," Greta tells Sera.', "The key hangs behind the bar,"), "NPC Greta tells Sera");
+  assert.ok(!cuts('"Der Schlüssel hängt hinter der Theke," Ogra sagt zu Sera.', "Der Schlüssel hängt hinter der Theke,"), "companion Ogra sagt zu Sera");
+  assert.ok(!cuts('"Wir gehen," Dann sagt Greta.', "Wir gehen,"), "Dann sagt Greta");
+  assert.ok(!cuts('"Wir gehen," Greta sagt zu Sera.', "Wir gehen,"), "NPC Greta sagt zu Sera");
+});
+
 // The scripted model's server is closed, or the suite never exits when it is
 // run as the plain Node program it is.
 model.close();

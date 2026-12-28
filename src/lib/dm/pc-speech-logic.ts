@@ -161,11 +161,27 @@ function tagSubject(segment: string, names: readonly string[], pronoun = false, 
 // ('"The key is behind the bar," Mara tells Brakk.'), opens on its speaker.
 // A capitalized word there that is not the character, a pronoun or an article
 // is someone the story has not told the roster of: the character is only the
-// one told, so the tag makes no line of theirs.
-function opensOnSomeoneElse(quoted: string, after: string, names: readonly string[]): boolean {
-  const first = bareWord(after.trim().split(/\s+/)[0] ?? "");
+// one told, so the tag makes no line of theirs. The opener is a modifier, not
+// a person, by the tag's own shape: a comma straight after it ('Quietly, Sera
+// says'), or a pronoun of the character in the verb's place ('Dann sagt sie'),
+// so the tag reads on as the character's own. A named stranger opens it
+// whatever follows. No word list of adverbs: the shape is the same in every
+// language.
+function opensOnSomeoneElse(quoted: string, after: string, names: readonly string[], strangers: readonly string[] = []): boolean {
+  const tokens = after.trim().split(/\s+/);
+  const first = bareWord(tokens[0] ?? "");
   const low = first.toLowerCase();
-  return quoted.endsWith(",") && /^\p{Lu}/u.test(first) && !names.includes(first) && !SECOND_PERSON.has(low) && !THIRD_PERSON.has(low) && !ARTICLES.has(low) && !HERO_POSSESSIVE.has(low);
+  if (!quoted.endsWith(",") || !/^\p{Lu}/u.test(first) || names.includes(first) || SECOND_PERSON.has(low) || THIRD_PERSON.has(low) || ARTICLES.has(low) || HERO_POSSESSIVE.has(low)) {
+    return false;
+  }
+  if (strangers.includes(first)) {
+    return true;
+  }
+  const pointsAtHero = (word: string | undefined) => {
+    const bare = bareWord(word ?? "").toLowerCase();
+    return SECOND_PERSON.has(bare) || THIRD_PERSON.has(bare);
+  };
+  return !/[,;:—–]$/.test(tokens[0]) && !pointsAtHero(tokens[2]);
 }
 const namesSubject = (segment: string, names: readonly string[], pronoun = false, second = true) => tagSubject(segment, names, pronoun, second) !== null;
 
@@ -314,7 +330,7 @@ export function pcLineCuts(text: string, line: string, names: readonly string[],
     return { from: sentenceStart, to: end + after.length, pieces: [], literal: /[.!?…]$/.test(lead) ? lead : `${lead}.` };
   }
   if (tagged) {
-    if (opensOnSomeoneElse(quoted, after, names)) {
+    if (opensOnSomeoneElse(quoted, after, names, strangers)) {
       return null;
     }
     const who = tagSubject(after, names, pronoun, second, false, strangers);
