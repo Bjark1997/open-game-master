@@ -230,7 +230,13 @@ export function spendHitDiceInWords(
     }
     // A sentence that names someone else of the party is about their dice.
     const others = party.filter((other) => other.id !== id).map((other) => other.name.trim().split(/\s+/)[0]);
-    const dice = hitDiceInWords(wordsThisTurn(campaign.id, id, turn.createdAt), language, { others, asked });
+    // A player who wrote since the rest and named no number (an answer to
+    // something else, a step on) is not left at 5/12 into the next fight: the
+    // server spends what it spends for a character nobody chooses for, toward
+    // half HP (r56 #71). They may still spend on their sheet before that.
+    const opened = getClock(campaign.id).shortRest?.at;
+    const named = hitDiceInWords(wordsThisTurn(campaign.id, id, turn.createdAt), language, { others, asked });
+    const dice = named ?? (opened && opened < turn.createdAt ? defaultShortRestDice(sheet, computeSheetDerived(sheet).abilityMods.con) : 0);
     if (!dice) {
       continue;
     }
@@ -548,7 +554,7 @@ export function handleTakeRest(
     ...(waiting.length
       ? {
           choosing: waiting.map((sheet) => sheet.name),
-          choosingNote: `${waiting.map((sheet) => sheet.name).join(", ")} choose${waiting.length === 1 ? "s" : ""} how many hit dice to spend: on their own sheet, or tell you a number, and then you send take_rest kind short with spend for them, which spends them inside this rest with no more time passing. Never request_roll a hit die. Wait for the spend's result before narrating their healing.`,
+          choosingNote: `${waiting.map((sheet) => sheet.name).join(", ")} may spend hit dice on their own sheet, or name a number, and then you send take_rest kind short with spend for them, which spends them inside this rest with no more time passing. Do not ask in the story how many hit dice they spend: if they name none, the server spends toward half their hit points at their next line. Never request_roll a hit die. Narrate the breather without their healing until a spend result is in.`,
         }
       : {}),
     ...(leftToPlayers.length

@@ -166,12 +166,41 @@ await test("Inside the short rest just taken, the AI spends the hit dice the pla
 // aus?", the player answered "Einen Trefferwürfel.", and the GM narrated on
 // without take_rest: nothing was spent. The turn's end spends what the
 // player's words name, once, when the turn itself did not.
+// r56 #71: the GM asked "wie viele deiner Würfel möchtest du ausgeben?", the
+// player's next line was no answer, nothing healed, and the hero walked into
+// the next fight at 5/12. A line after the rest that names no number gets what
+// the server spends for a character nobody chooses for (toward half HP), once;
+// the line that took the rest itself does not.
+await test("A player's next line after a short rest that names no hit dice has the server spend toward half HP, in every table language, and not in the turn that took the rest", async () => {
+  const { createDmTurn } = await import("../src/lib/db/dm-turns.ts");
+  const { spendHitDiceInWords } = await import("../src/lib/dm/rest-tools.ts");
+  const { updateGameSettings } = await import("../src/lib/db/campaigns.ts");
+  const lines = { german: "Wir gehen weiter, Kael.", french: "On continue, Kael.", spanish: "Seguimos, Kael.", italian: "Andiamo avanti, Kael.", russian: "Идём дальше, Каэл.", english: "Let's move on, Kael." };
+  for (const [language, line] of Object.entries(lines)) {
+    updateGameSettings(world.campaignId, { tableLanguage: language });
+    world.patch(hero.id, { currentHp: 3, hitDice: { die: "d10", total: 4, spent: 0 } });
+    const sameTurn = createDmTurn(world.campaignId, [], "ai");
+    const rested = await world.invoke("take_rest", { kind: "short" });
+    assert.equal(rested.ok, true, rested.error);
+    world.say("player", line, sheet());
+    assert.deepEqual(spendHitDiceInWords(world.campaign(), sameTurn), [], `${language}: the turn that took the rest spends nothing`);
+    world.say("dm", "Die Stunde vergeht. Wie viele deiner Würfel möchtest du ausgeben?");
+    world.say("player", line, sheet());
+    world.dice(6, 6, 6, 6);
+    const spent = spendHitDiceInWords(world.campaign(), createDmTurn(world.campaignId, [], "ai"));
+    world.clearDice();
+    assert.equal(spent.length, 1, `${language}: ${JSON.stringify(spent)}`);
+    assert.ok(sheet().currentHp > 3, `${language}: nothing healed`);
+    assert.deepEqual(spendHitDiceInWords(world.campaign(), createDmTurn(world.campaignId, [], "ai")), [], `${language}: spent once`);
+  }
+});
+
 await test("Inside the short rest just taken, the hit dice the player named in words are spent at the turn's end when the GM spent none, and only once.", async () => {
   const { createDmTurn } = await import("../src/lib/db/dm-turns.ts");
   const { spendHitDiceInWords } = await import("../src/lib/dm/rest-tools.ts");
   const { updateGameSettings } = await import("../src/lib/db/campaigns.ts");
   updateGameSettings(world.campaignId, { tableLanguage: "german" });
-  world.patch(hero.id, { currentHp: 10, hitDice: { die: "d10", total: 4, spent: 0 } });
+  world.patch(hero.id, { currentHp: 11, hitDice: { die: "d10", total: 4, spent: 0 } });
   const rested = await world.invoke("take_rest", { kind: "short" });
   assert.equal(rested.ok, true, rested.error);
   world.say("dm", "Die Stunde vergeht. Wie viele Trefferwürfel gibt sie aus?");
@@ -182,7 +211,7 @@ await test("Inside the short rest just taken, the hit dice the player named in w
   world.clearDice();
   assert.deepEqual(spent.map((row) => [row.name, row.diceSpent]), [[sheet().name, 1]]);
   assert.equal(sheet().hitDice.spent, 1);
-  assert.equal(sheet().currentHp, 10 + 7 + 2);
+  assert.equal(sheet().currentHp, 11 + 7 + 2);
   assert.deepEqual(spendHitDiceInWords(world.campaign(), turn), [], "the same words spend nothing twice");
   assert.equal(sheet().hitDice.spent, 1);
   // Words that name no count spend nothing.
@@ -215,8 +244,8 @@ await test("At the turn's end, words that only tell of hit dice spend none: what
   const friend = world.addHero({ user: second, name: "Bram", class: "fighter", level: 4, maxHp: 40, abilities: { con: 14 } });
   const stay = subscribe(world.campaignId, () => {}, second.id);
   const fresh = async () => {
-    world.patch(hero.id, { currentHp: 10, hitDice: { die: "d10", total: 4, spent: 0 } });
-    world.patch(friend.id, { currentHp: 10, hitDice: { die: "d10", total: 4, spent: 0 } });
+    world.patch(hero.id, { currentHp: 20, hitDice: { die: "d10", total: 4, spent: 0 } });
+    world.patch(friend.id, { currentHp: 20, hitDice: { die: "d10", total: 4, spent: 0 } });
     const rested = await world.invoke("take_rest", { kind: "short" });
     assert.equal(rested.ok, true, rested.error);
     world.say("dm", "The hour passes in the quiet of the ruin.");

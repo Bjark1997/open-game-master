@@ -356,7 +356,7 @@ export function openShortRestWindow(campaignId: string, characterIds: string[]) 
   const current = getClock(campaignId);
   const { shortRest: _old, ...rest } = current;
   void _old;
-  setClock(campaignId, characterIds.length ? { ...rest, shortRest: { ids: characterIds, sung: [], fed: [] } } : rest);
+  setClock(campaignId, characterIds.length ? { ...rest, shortRest: { ids: characterIds, sung: [], fed: [], at: new Date().toISOString() } } : rest);
 }
 
 // Whether this character may still spend hit dice from the rest just taken.
