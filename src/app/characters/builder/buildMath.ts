@@ -12,6 +12,7 @@ import { builderSpeaks, type Locale } from "../../../lib/i18n/translate.ts";
 import { isWorkshopClassId } from "@/lib/homebrew/class-data";
 import type { Ability } from "@/lib/schemas/sheet";
 import { contentName } from "@/lib/content/names";
+import { damageTypeWord } from "@/lib/dm/damage-logic";
 import { pickedVariant, type SpeciesVariantGroup } from "@/lib/content/species-variants";
 import { SRD_SKILLS, findSkill, formatModifier, mathPartLabel, proficiencyBonus, skillLabel, type DerivedPart } from "@/lib/srd";
 import { ABILITY_NAMES } from "@/lib/srd/legality/types";
@@ -191,11 +192,11 @@ export function buildMathSections({ t, derived, scores, klass, atTable }: BuildM
       const working = [
         assigned === null ? null : t("assigned {value}", { value: assigned }),
         race ? t("race {bonus}", { bonus: formatModifier(race) }) : null,
-        ...gains.filter((gain) => gain.amount).map((gain) => `${gain.source} ${formatModifier(gain.amount)}`),
+        ...gains.filter((gain) => gain.amount).map((gain) => `${/^at level (\d+)$/.test(gain.source) ? t("at level {level}", { level: Number(/^at level (\d+)$/.exec(gain.source)?.[1]) }) : gain.source} ${formatModifier(gain.amount)}`),
       ].filter(Boolean);
       return {
         id: `ability-${ability}`,
-        label: ABILITY_NAMES[ability],
+        label: t(ABILITY_NAMES[ability]),
         value: `${shownAbilities[ability]} (${formatModifier(sheet.abilityMods[ability])})`,
         working: working.join(", "),
       };
@@ -315,12 +316,12 @@ export function buildMathSections({ t, derived, scores, klass, atTable }: BuildM
             value: t("{toHit} to hit, {damage} {type}", {
               toHit: formatModifier(row.weapon.toHit),
               damage: row.weapon.damage,
-              type: row.weapon.damageType,
+              type: damageTypeWord(row.weapon.damageType, locale),
             }),
             working: [
               t("to hit: {parts}", { parts: workingOf(t, row.weapon.toHitParts) }),
               t("damage adds {ability}", { ability: mathPartLabel(t, `${row.weapon.ability} modifier`) }),
-              ...row.weapon.notes,
+              ...row.weapon.notes.map((note) => weaponNote(t, note)),
             ].join("; "),
           },
         ]
@@ -330,6 +331,29 @@ export function buildMathSections({ t, derived, scores, klass, atTable }: BuildM
     sections.push({ id: "weapons", title: t("Weapons", { context: "builder.math.weapons" }), rows: weapons });
   }
   return sections;
+}
+
+// One rider note the attack engine wrote in English ("Dueling: +2 damage",
+// "Archery: +2 to hit"), in the reader's words. The note's shape is a whole
+// sentence with slots, so each language carries it once for every source.
+function weaponNote(t: Translator, note: string): string {
+  const exact = t(note);
+  if (exact !== note) return exact;
+  const rider = /^(.+?): \+(\d+) (damage|to hit and damage|to hit)$/.exec(note);
+  if (rider) {
+    const [, source = "", bonus = "", what = ""] = rider;
+    const named = t(source, { context: "builder.fightingStyle.name" });
+    if (what === "damage") return t("{source}: +{bonus} damage", { source: named, bonus });
+    if (what === "to hit") return t("{source}: +{bonus} to hit", { source: named, bonus });
+    return t("{source}: +{bonus} to hit and damage", { source: named, bonus });
+  }
+  const bare = /^\+(\d+) to hit$/.exec(note);
+  if (bare) return t("+{bonus} to hit", { bonus: bare[1] ?? "" });
+  const held = /^two-handed: (.+)$/.exec(note);
+  if (held) return t("two-handed: {dice}", { dice: held[1] ?? "" });
+  const arts = /^Martial Arts: (.+?)( with DEX)?$/.exec(note);
+  if (arts) return arts[2] ? t("Martial Arts: {dice} with DEX", { dice: arts[1] ?? "" }) : t("Martial Arts: {dice}", { dice: arts[1] ?? "" });
+  return note;
 }
 
 // What is already settled before the table can be worked out: before six
@@ -370,7 +394,8 @@ export function knownSoFarRows({
     typeof t === "function" ? t(key, vars) : english;
   // A rules name (an ability, a skill, the class) in Chinese words; the other
   // languages keep the English names these rows showed before Chinese came.
-  const named = (english: string) => (locale === "zh" ? say(english, {}, english) : english);
+  const readsNames = locale === "zh" || locale === "de";
+  const named = (english: string) => (readsNames ? say(english, {}, english) : english);
   const bonuses = ABILITIES.flatMap((ability) =>
     racialBonus[ability] ? [`${named(ABILITY_NAMES[ability])} ${formatModifier(racialBonus[ability] ?? 0)}`] : [],
   );
@@ -430,7 +455,7 @@ export function knownSoFarRows({
             id: "species-choice",
             label: race.variants.label,
             value: variant?.name ?? say("still to choose", {}, "still to choose"),
-            working: locale === "zh" ? contentName("species", race.name, locale) : race.name,
+            working: readsNames ? contentName("species", race.name, locale ?? "en") : race.name,
           },
         ]
       : []),
@@ -440,13 +465,13 @@ export function knownSoFarRows({
             id: "ancestry-bonuses",
             label: say("Ancestry bonuses", {}, "Ancestry bonuses"),
             value: bonuses.join(", ") || say("none", {}, "none"),
-            working: locale === "zh" ? contentName("species", race.name, locale) : race.name,
+            working: readsNames ? contentName("species", race.name, locale ?? "en") : race.name,
           },
           {
             id: "speed",
             label: say("Speed", {}, "Speed"),
             value: say("{speed} ft", { speed: race.speed }, `${race.speed} ft`),
-            working: locale === "zh" ? contentName("species", race.name, locale) : race.name,
+            working: readsNames ? contentName("species", race.name, locale ?? "en") : race.name,
           },
         ]
       : []),

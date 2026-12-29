@@ -29,7 +29,7 @@ export function FightSummaryCard({ summary, onDismiss, className }: { summary: E
   const t = useT();
   const { share, dialog: shareDialog } = useShare();
   const where = useShareCampaign();
-  const outcome = summary.outcome.replace(/_/g, " ");
+  const outcome = t(summary.outcome.replace(/_/g, " "));
   // The fight's length is game time, six seconds a round; the real minutes
   // it took read as time at the table, below (issue 668).
   const tableTime = fightTableTime(t, summary.seconds);

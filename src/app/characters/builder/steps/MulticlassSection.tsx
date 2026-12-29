@@ -10,6 +10,8 @@ import { SRD_SKILLS } from "@/lib/srd";
 import { subclassBlurb, subclassLevelFor, subclassNamesFor } from "@/lib/srd/features";
 import { MULTICLASS_CAP, describeGrant, multiclassGrantsFor } from "@/lib/srd/multiclass";
 import { textKey } from "@/lib/language/text-logic";
+import { classFeatureName, contentName, subclassName as subclassNameWords } from "@/lib/content/names";
+import { lowerNoun } from "@/lib/i18n/translate";
 import { useLocale, useT, useTp } from "@/lib/locale";
 import { skillLabel } from "@/lib/srd";
 import { hitDieChip } from "../lineage";
@@ -57,6 +59,7 @@ export function MulticlassSection({
   const [adding, setAdding] = useState(false);
   const [othersOpen, setOthersOpen] = useState(false);
   const t = useT();
+  const locale = useLocale();
   const listId = useId();
   const { extras, classList, primaryLevel, effectiveLevel } = derived;
   const nameOf = (id: string) => classes.find((entry) => entry.id === id)?.name ?? id;
@@ -93,7 +96,7 @@ export function MulticlassSection({
     <StepPanel
       anchor="multiclass"
       title={extras.length ? t("Your classes: {list}", { list: classSplitWords(classList, nameOf) }) : t("More than one class")}
-      help={t("Your levels can be split between classes (multiclassing). Your {class} takes level 1 and the levels the others leave it, and decides your saving throws and starting gear. Each class added brings some of its training and its own features at its own level. A class needs a score of 13 in its main ability, and so does the class you start in; the Abilities step checks your final scores.", { class: klass.name.toLowerCase() })}
+      help={t("Your levels can be split between classes (multiclassing). Your {class} takes level 1 and the levels the others leave it, and decides your saving throws and starting gear. Each class added brings some of its training and its own features at its own level. A class needs a score of 13 in its main ability, and so does the class you start in; the Abilities step checks your final scores.", { class: lowerNoun(contentName("classes", klass.name, locale), locale) })}
     >
       {!allowed && extras.length && !classList.every((entry) => (state.storedClassIds ?? []).includes(entry.id)) ? (
         <p className="mb-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
@@ -133,7 +136,7 @@ export function MulticlassSection({
           </button>
           <div id={listId} hidden={!adding} className="mt-2">
             <p className="mb-2 text-xs text-stone-500">
-              {t("It takes one level from your {class}; set the split once it is added.", { class: klass.name.toLowerCase() })}
+              {t("It takes one level from your {class}; set the split once it is added.", { class: lowerNoun(contentName("classes", klass.name, locale), locale) })}
               {derived.shownAbilities ? "" : t(" Your scores are not set yet, so each class says what it needs.")}
             </p>
             {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the arrow keys from the class buttons inside walk between them (useRovingGroup); the list itself takes no focus */}
@@ -192,7 +195,7 @@ export function MulticlassSection({
         </div>
       ) : allowed && extras.length < MULTICLASS_CAP - 1 && extras.length ? (
         <p className="mt-3 text-xs text-stone-500">
-          {t("Your {class} has one level left, so there is no level to give a {ordinal} class.", { class: klass.name.toLowerCase(), ordinal: ({ "second": t("second"), "third": t("third") } as Record<string, string>)[next] ?? String(next) })}
+          {t("Your {class} has one level left, so there is no level to give a {ordinal} class.", { class: lowerNoun(contentName("classes", klass.name, locale), locale), ordinal: ({ "second": t("second"), "third": t("third") } as Record<string, string>)[next] ?? String(next) })}
         </p>
       ) : null}
     </StepPanel>
@@ -220,7 +223,7 @@ function ExtraClassCard({
   const locale = useLocale();
   const row = entry.klass;
   const name = row.name;
-  const lower = name.toLowerCase();
+  const lower = lowerNoun(contentName("classes", name, locale), locale);
   // As many levels as it has plus all but one of the first class's.
   const most = entry.level + Math.max(0, derived.primaryLevel - 1);
   const grant = multiclassGrantsFor(row.id);
@@ -314,7 +317,7 @@ function ExtraClassCard({
       ) : null}
       {features.length ? (
         <p className="mt-3 text-xs text-stone-400">
-          {t("At {class} level {level}: {list}.", { class: lower, level: entry.level, list: features.map((feature) => feature.name).join(", ") })}
+          {t("At {class} level {level}: {list}.", { class: lower, level: entry.level, list: features.map((feature) => t(classFeatureName(row.id, feature.name, locale))).join(", ") })}
         </p>
       ) : null}
     </section>
@@ -327,6 +330,7 @@ function ExtraClassCard({
 // level it takes reaches the pick.
 export function ExtraSubclassField({ state, entry, index }: { state: BuilderState; entry: ExtraClassRow; index: number }) {
   const t = useT();
+  const locale = useLocale();
   const { archetypes } = useArchetypeOptions(entry.klass.id);
   const groups = useMemo<PickerGroup[]>(() => {
     const builtIn = subclassNamesFor(entry.klass.id);
@@ -340,8 +344,8 @@ export function ExtraSubclassField({ state, entry, index }: { state: BuilderStat
               label: t("Full features"),
               options: builtIn.map((subclassName) => ({
                 id: subclassName,
-                name: subclassName,
-                infoText: subclassBlurb(entry.klass.id, subclassName) || undefined,
+                name: subclassNameWords(entry.klass.id, subclassName, locale),
+                infoText: subclassBlurb(entry.klass.id, subclassName) ? t(subclassBlurb(entry.klass.id, subclassName) ?? "") : undefined,
               })),
             },
           ]
@@ -350,8 +354,8 @@ export function ExtraSubclassField({ state, entry, index }: { state: BuilderStat
         ? [{ label: t("More subclasses"), options: others.map((archetype) => ({ id: archetype.name, name: archetype.name, infoText: archetype.desc })) }]
         : []),
     ];
-  }, [entry.klass.id, archetypes, t]);
-  const blurb = entry.subclass ? subclassBlurb(entry.klass.id, entry.subclass) : "";
+  }, [entry.klass.id, archetypes, t, locale]);
+  const blurb = entry.subclass ? t(subclassBlurb(entry.klass.id, entry.subclass) ?? "") : "";
   return (
     <Field label={t("{class} subclass", { class: entry.klass.name })} className="mt-3">
       <OptionPicker

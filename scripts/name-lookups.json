@@ -44,6 +44,8 @@
     "lib/homebrew/class-data.ts#whole": [["identity",1,"a workshop class's pool feature against its features at that level, by textKey"]],
     "lib/srd/options.ts#keyed": [["identity",4,"a workshop pool's grant by its class id and its opener feature among the held features, both through textKey"]],
     "lib/srd/workshop-pools.ts#keyed": [["identity",1,"a grant keyed by its class id and the pool's own feature name through textKey"]],
+    "lib/i18n/translate.ts#normalizer": [["key",1,"lowerNoun: a translated noun lower-cased for a sentence, never to find a record"]],
+    "app/characters/builder/buildMath.ts#partial": [["key",6,"weaponNote: the sheet logic's own English rider notes, read to translate them"]],
     "lib/srd/workshop-pools.ts#normalizer": [["key",1,"an option id slugged from its name where a stored pool's option has none"]],
     "lib/srd/workshop-pools.ts#number": [["parse",2,"a grant's class levels and pick counts read from their stored keys"]],
     "lib/srd/workshop-pools.ts#partial": [["key",1,"a workshop pool by its homebrew entry id"]],

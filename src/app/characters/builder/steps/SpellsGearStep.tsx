@@ -11,7 +11,7 @@ import { GameTerm } from "@/components/ui/GameTerm";
 import { cn } from "@/lib/cn";
 import { useLocale, useT, useTp } from "@/lib/locale";
 import { contentName } from "@/lib/content/names";
-import { builderSpeaks } from "@/lib/i18n/translate";
+import { builderSpeaks, lowerNoun } from "@/lib/i18n/translate";
 import { OWNS_ESCAPE } from "@/lib/owned-escape";
 import { ui } from "@/lib/ui";
 import { spellLevelOf } from "@/lib/srd/spell-lists";
@@ -92,7 +92,7 @@ export function SpellsGearStep({
                 kit={derived.classKit}
                 choices={derived.kitChoices}
                 training={derived.kitTraining}
-                className={contentName("classes", klass.name, locale).toLowerCase()}
+                className={lowerNoun(contentName("classes", klass.name, locale), locale)}
                 armorClass={armorClassLine(t, derived.acInfo?.ac ?? derived.ac, derived.acInfo?.parts, locale)}
                 onOption={actions.chooseKitOption}
                 onPick={actions.pickKitSlot}
@@ -309,7 +309,7 @@ export function SpellsSection({
   // The picks off the class's list are the group's, read once the class's
   // list is in (until then every pick would look off it).
   const onClassList = (name: string) => poolByName.has(textKey(name));
-  const className = klass.name.toLowerCase();
+  const className = lowerNoun(contentName("classes", klass.name, locale), locale);
   const levelOfName = (name: string) => poolByName.get(textKey(name))?.level ?? spellLevelOf(name);
   const isArcanum = (level: number | null) => level !== null && arcanumLevels.includes(level);
   // The arcanum already chosen at a level, other than `name`.

@@ -376,7 +376,7 @@ export function usePickerGroups({
             name: subclassName(klass?.id ?? "", name, locale),
             // The pack's full write-up when it has the row, else the
             // bundled line, so no subclass is a bare name.
-            infoText: match?.desc || subclassBlurb(klass?.id ?? "", name) || undefined,
+            infoText: match?.desc || ((blurb) => (blurb ? t(blurb) : undefined))(subclassBlurb(klass?.id ?? "", name)),
             reference: match
               ? { kind: "archetypes", slug: match.id, name }
               : undefined,

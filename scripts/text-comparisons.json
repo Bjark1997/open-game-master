@@ -846,7 +846,9 @@
     "app/characters/builder/AbilityText.tsx#re-word": [["display",1,"the six ability codes a card prints (STR to CHA), each wrapped so a screen reader hears its name"]],
     "app/characters/builder/AbilityText.tsx#toLowerCase": [["key",1,"an ability code as its key, for its name"]],
     "app/characters/builder/AbilityEditor.tsx#toUpperCase": [["display",2,"ability abbreviation shown"]],
-    "app/characters/builder/AbilityExplainers.tsx#toLowerCase": [["display",1,"class name in a sentence"]],
+    "app/campaigns/[campaignId]/RollCard.tsx#\\b": [["key",2,"the dice engine's own kh1/kl1 notation, shown as advantage or disadvantage"]],
+    "app/characters/builder/buildMath.ts#re-word": [["english-source",6,"weaponNote: the sheet logic's own English rider notes, read back to translate them for the table"]],
+    "app/characters/builder/buildMath.ts#str-eq": [["english-source",2,"weaponNote and builder notes: the sheet logic's own English wording"]],
     "app/characters/builder/buildMath.ts#toLowerCase": [["display",3,"class name in a sentence (hit point and slot working)"]],
     "app/characters/builder/buildMath.ts#toUpperCase": [["display",2,"ability abbreviation shown (a casting class's DC and attack working)"]],
     "app/characters/builder/owed.ts#str-list": [["display",1,"the small counts spelled out in English (\"Three choices left on this step\"), as the builder always said them; another language takes its catalog's line with the figure"]],
@@ -907,7 +909,8 @@
     "app/characters/builder/reconcile.ts#toLowerCase": [["key",3,"skill id, the key a granted skill is looked up by"],["english-source",2,"reference: bundled SRD racial trait names compared with an SRD skill name"],["display",1,"a species choice's label in the set-aside notice"]],
     "app/characters/builder/roving.ts#str-case": [["key",6,"UI: ids, fixed choices, DOM and keyboard names, stored values"]],
     "app/characters/builder/roving.ts#str-eq": [["key",2,"UI: ids, fixed choices, DOM and keyboard names, stored values"]],
-    "app/characters/builder/steps/AbilitiesStep.tsx#toLowerCase": [["display",4,"race and class in a sentence"]],
+    "lib/i18n/translate.ts#toLowerCase": [["display",1,"lowerNoun: a translated noun in a sentence"]],
+    "app/characters/builder/steps/AbilitiesStep.tsx#toLowerCase": [["display",1,"race and class in a sentence"]],
     "app/characters/builder/steps/AncestryStep.tsx#toUpperCase": [["display",1,"a lineage id the table does not offer, written as a name"]],
     "app/characters/builder/steps/CallingStep.tsx#str-list": [
       [
@@ -916,12 +919,10 @@
         "UI: ids, fixed choices, DOM and keyboard names, stored values"
       ]
     ],
-    "app/characters/builder/steps/CallingStep.tsx#toLowerCase": [["key",3,"class role ids (playsLike); skill id"],["display",4,"class name in a sentence; a class name in a sentence; the first class's name in the subclass note and the features heading"]],
+    "app/characters/builder/steps/CallingStep.tsx#toLowerCase": [["key",3,"class role ids (playsLike); skill id"]],
     "app/characters/builder/steps/CallingStep.tsx#toUpperCase": [["display",1,"a genre id written as words, its first letter capitalised"]],
     "app/characters/builder/steps/ClassChoices.tsx#str-includes": [["key",1,"class id (a rogue among the classes held)"]],
-    "app/characters/builder/steps/MulticlassSection.tsx#toLowerCase": [["display",4,"class name in a sentence"]],
     "app/characters/builder/steps/SpellsGearStep.tsx#str-eq": [["key",2,"UI: ids, fixed choices, DOM and keyboard names, stored values"]],
-    "app/characters/builder/steps/SpellsGearStep.tsx#toLowerCase": [["key",2,"class name as a CSS or lookup key"]],
     "app/characters/builder/quickBuild.ts#str-list": [["key",11,"SRD ids: backgrounds, skills, spell lists and feats an answer leans to"],["english-source",2,"reference: SRD option names a quick build leans to (a red dragon, undead, the forest)"]],
     "app/characters/builder/quickBuild.ts#str-key": [["key",1,"option kind ids (engine vocabulary)"]],
     "app/characters/builder/fillFeatPicks.ts#str-eq": [["key",3,"a weapon row's category and kind, fixed choices of its type"]],
@@ -1992,7 +1993,7 @@
     "lib/dm/damage-logic.ts#[a-z]": [["english-source",4,"reference: damage types (values the schema lists) found as whole words"]],
     "lib/dm/damage-logic.ts#str-includes": [["english-source",2,"a block's resistance line (pack rows; the workshop writes it from its toggles)"]],
     "lib/dm/damage-logic.ts#str-list": [["key",3,"tool schema enums and field names, statuses, condition labels and ids (engine vocabulary)"]],
-    "lib/dm/damage-logic.ts#toLowerCase": [["key",4,"condition labels and French damage type word table lookup (engine vocabulary)"],["english-source",2,"reference: damage types (values the schema lists) and a block's resistance line"],["english-source",1,"a block's condition-immunity line (pack rows; the workshop writes it from its toggles)"],["display",2,"Canonical damage enum lookup and lower-case Russian words in the existing damage-expression reader; not authored names or general prose."]],
+    "lib/dm/damage-logic.ts#toLowerCase": [["key",4,"condition labels and French damage type word table lookup (engine vocabulary)"],["english-source",2,"reference: damage types (values the schema lists) and a block's resistance line"],["english-source",1,"a block's condition-immunity line (pack rows; the workshop writes it from its toggles)"],["display",1,"Canonical damage enum lookup and lower-case Russian words in the existing damage-expression reader; not authored names or general prose."]],
     "lib/dm/damage-logic.ts#re-word": [
       [
         "english-source",

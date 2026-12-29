@@ -473,7 +473,7 @@ const { trainingLanguageLabel, speciesTraitName } = await import("../src/lib/con
 const { skillLabel } = await import("../src/lib/srd/skill-labels.ts");
 const { genderLabel } = await import("../src/lib/gender.ts");
 
-test("only Chinese reads the builder's new names; the other languages keep theirs", () => {
+test("Chinese and German read the builder's new names; the other languages keep theirs", () => {
   const built = builder.build({ race: "high_elf", class: "bard", background: "entertainer", scores: UNSCORED });
   const known = (locale) =>
     rowsOf([
@@ -492,7 +492,7 @@ test("only Chinese reads the builder's new names; the other languages keep their
       },
     ]);
   const english = knownOf(built, "bard", "high_elf");
-  for (const locale of ["en", "fr", "es", "de"]) {
+  for (const locale of ["en", "fr", "es"]) {
     const rows = known(locale);
     for (const id of ["save-proficiencies", "ancestry-bonuses", "skill-proficiencies"]) {
       if (english.has(id)) assert.equal(rows.get(id).value, english.get(id).value, `${locale} ${id}`);
@@ -508,6 +508,12 @@ test("only Chinese reads the builder's new names; the other languages keep their
   assert.notEqual(known("zh").get("save-proficiencies").value, english.get("save-proficiencies").value);
   assert.notEqual(trainingLanguageLabel("Elvish", "zh"), "Elvish");
   assert.notEqual(skillLabel("stealth", "zh"), "Stealth");
+  // So does German, since its catalog and name tables carry the builder's lines.
+  assert.notEqual(known("de").get("save-proficiencies").value, english.get("save-proficiencies").value);
+  assert.equal(known("de").get("save-proficiencies").value, "Geschicklichkeit, Charisma");
+  assert.equal(trainingLanguageLabel("Elvish", "de"), "Elfisch");
+  assert.equal(genderLabel("Female", "de"), translate("de", "Female"));
+  assert.notEqual(skillLabel("stealth", "de"), "Stealth");
 });
 
 const { playLine, lineageCard } = await import("../src/app/characters/builder/cardFaces.ts");
@@ -515,16 +521,16 @@ const { builderSpeaks } = await import("../src/lib/i18n/translate.ts");
 const { classRoles } = await import("../src/lib/srd/class-roles.ts");
 const { SRD_CLASSES, SRD_RACES } = await import("../src/lib/srd/index.ts");
 
-test("the class and lineage cards speak French and Chinese, and keep English in Spanish and German", () => {
+test("the class and lineage cards speak French, German and Chinese, and keep English in Spanish", () => {
   const dwarf = SRD_RACES.find((race) => race.id === "hill_dwarf");
   const suits = (locale) => lineageCard({ slide: { ...dwarf, art: "/a.webp" }, locale }).tagline;
-  for (const locale of ["es", "de"]) {
+  for (const locale of ["es"]) {
     assert.equal(builderSpeaks(locale), false, locale);
     // Spanish has no class names, so its "Plays like" read "Se juega como Wizard / Fighter".
     for (const klass of SRD_CLASSES) assert.equal(playLine(classRoles(klass), klass.id, locale), playLine(classRoles(klass), klass.id, "en"), `${locale} ${klass.id}`);
     assert.equal(suits(locale), suits("en"), locale);
   }
-  for (const locale of ["fr", "zh"]) {
+  for (const locale of ["fr", "de", "zh"]) {
     assert.equal(builderSpeaks(locale), true, locale);
     assert.notEqual(suits(locale), suits("en"), locale);
   }

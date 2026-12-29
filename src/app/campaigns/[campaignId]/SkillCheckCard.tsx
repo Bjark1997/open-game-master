@@ -168,7 +168,7 @@ export function CheckDie({
       {verdict && showTotal ? (
         <span
           className={cn(
-            "absolute -bottom-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap font-display text-[10px] font-bold uppercase tracking-[0.04em]",
+            "absolute -bottom-3 left-1/2 -translate-x-1/2 whitespace-nowrap font-display text-[10px] font-bold uppercase tracking-[0.04em]",
             state === "landing" ? "check-verdict" : state === "landing-short" ? "motion-pop" : undefined,
           )}
           style={{

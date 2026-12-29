@@ -18,8 +18,16 @@ export function isLocale(raw: unknown): raw is Locale {
 // there the builder would mix the two languages in one line or list ("Se
 // juega como Wizard", a German label before an English sum); it keeps its
 // English until their catalogs carry these lines too.
+// A class, species or label name inside a sentence ("your fighter", "ein
+// Kämpfer"). English and most languages write such a noun in lower case;
+// German capitalises every noun, so lower-casing it would print "mensch
+// kämpfer".
+export function lowerNoun(text: string, locale: Locale): string {
+  return locale === "de" ? text : text.toLowerCase();
+}
+
 export function builderSpeaks(locale: Locale): boolean {
-  return locale === "fr" || locale === "zh" || locale === "tr" || locale === "ru";
+  return locale === "fr" || locale === "de" || locale === "zh" || locale === "tr" || locale === "ru";
 }
 
 // The personality picker, sheet and all three help sentences switch

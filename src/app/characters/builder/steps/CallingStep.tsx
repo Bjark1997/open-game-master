@@ -5,8 +5,8 @@ import { GameTerm } from "@/components/ui/GameTerm";
 import { textKey } from "@/lib/language/text-logic";
 import { InfoButton, InfoDialog } from "@/components/ui/InfoDialog";
 import { describeFeature, describeSkill } from "@/lib/help";
-import { classFeatureName, contentName } from "@/lib/content/names";
-import { builderSpeaks } from "@/lib/i18n/translate";
+import { classFeatureName, contentName, subclassName } from "@/lib/content/names";
+import { builderSpeaks, lowerNoun } from "@/lib/i18n/translate";
 import { useClassFeatureText } from "@/lib/classes/use-feature-text";
 import { firstSentence } from "@/lib/help/rules-text";
 import { CLASS_ROLES, classRoles, type ClassRole } from "@/lib/srd/class-roles";
@@ -264,7 +264,7 @@ export function CallingStep({
                   {" · "}
                   <GameTerm id={klass.spellAbility}>{t(abilityName(klass.spellAbility))}</GameTerm>{" "}
                   {t(" caster")}
-                  {klass.castingLabel ? t(" (spells flavored as {label})", { label: klass.castingLabel }) : ""}
+                  {klass.castingLabel ? t(" (spells flavored as {label})", { label: t(klass.castingLabel) }) : ""}
                 </>
               ) : null}
               <InfoButton
@@ -322,12 +322,12 @@ export function CallingStep({
               {subclass ? (
                 <>
                   <span className="grow">
-                    {firstSentence(chosenArchetype?.desc || subclassBlurb(klass?.id ?? "", subclass)) ??
+                    {firstSentence(chosenArchetype?.desc || t(subclassBlurb(klass?.id ?? "", subclass) ?? "")) ??
                       t("A specialization within your class.")}
                   </span>
                   <InfoButton
-                    label={subclass}
-                    text={chosenArchetype?.desc || subclassBlurb(klass?.id ?? "", subclass) || undefined}
+                    label={subclassName(klass?.id ?? "", subclass, locale)}
+                    text={chosenArchetype?.desc || t(subclassBlurb(klass?.id ?? "", subclass) ?? "") || undefined}
                     reference={
                       chosenArchetype ? { kind: "archetypes", slug: chosenArchetype.id } : undefined
                     }
@@ -365,9 +365,9 @@ export function CallingStep({
           <Field label={t("Subclass")} className="mt-3">
             <p className="rounded-lg border border-dashed border-stone-700/70 bg-stone-950/40 px-3 py-2 text-xs text-stone-400">
               {t("A {class} chooses a subclass at level {level}; there is nothing to pick at {at} {then}. The choice comes with that level-up, and subclasses made in the Workshop wait for that level too.", {
-                class: classDisplayNameFor(klass.id, locale).toLowerCase(),
+                class: lowerNoun(classDisplayNameFor(klass.id, locale), locale),
                 level: subclassLockedAt,
-                at: derived.multiclass ? t("{class} level", { class: classDisplayNameFor(klass.id, locale).toLowerCase() }) : t("level", { context: "builder.calling.levelWord" }),
+                at: derived.multiclass ? t("{class} level", { class: lowerNoun(classDisplayNameFor(klass.id, locale), locale) }) : t("level", { context: "builder.calling.levelWord" }),
                 then: primaryLevel,
               })}
             </p>
@@ -392,7 +392,7 @@ export function CallingStep({
         <StepPanel
           title={
             derived.multiclass
-              ? t("What your {class} gains by its level {level}", { class: klass?.name.toLowerCase() ?? "", level: primaryLevel })
+              ? t("What your {class} gains by its level {level}", { class: klass ? lowerNoun(contentName("classes", klass.name, locale), locale) : "", level: primaryLevel })
               : t("What you gain at level {level}", { level: effectiveLevel })
           }
           help={t("Tap any name to read what it does. Racial traits and background perks are added on top when the character is saved.")}
@@ -447,7 +447,7 @@ export function CallingStep({
               ) : suggested?.length && suggested.every((id) => state.chosenSkills.includes(id)) ? (
                 <span key={suggested.join()} className="reveal block text-amber-200/90">
                   {t("Suggested for a {class}: {list}. Tap any to change it. ", {
-                    class: classDisplayNameFor(klass.id, locale).toLowerCase(),
+                    class: lowerNoun(classDisplayNameFor(klass.id, locale), locale),
                     list: suggested.map((id) => skillLabel(id, locale)).join(", "),
                   })}
                 </span>

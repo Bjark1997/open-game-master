@@ -13,7 +13,7 @@
 import { textKey } from "@/lib/language/text-logic";
 import { srdRaceId } from "@/lib/srd/race-id";
 import { frTables, nameTables } from "@/lib/i18n/fr-tables";
-import { translateContext, translate, type Locale } from "../i18n/translate.ts";
+import { builderSpeaks, translateContext, translate, type Locale } from "../i18n/translate.ts";
 
 // The tables the maps carry, as the helper's callers name them.
 export type FrNamesTable =
@@ -209,7 +209,7 @@ function swappedKeysFor(table: FrNamesTable, row: NamedRow): string[] {
 // Chinese, Turkish and Russian read it through the catalog: French, Spanish and German showed
 // these English names here before Chinese came, and still do.
 export function trainingLanguageLabel(language: string, locale: Locale): string {
-  if (locale !== "zh" && locale !== "tr" && locale !== "ru") {
+  if (locale !== "de" && locale !== "zh" && locale !== "tr" && locale !== "ru") {
     return language;
   }
   const canonical = language.trim().replace(/(^|\s)([a-z])/g, (_, prefix: string, letter: string) => prefix + letter.toUpperCase());
@@ -313,7 +313,7 @@ export function speciesTraitName(raceId: string, traitLine: string, locale: Loca
   // English line they had (their catalogs carry a few of these keys for
   // other screens, which would translate a handful of traits and not the rest).
   if (locale !== "fr" || !traitLine) {
-    return (locale === "zh" || locale === "tr" || locale === "ru") && traitLine ? translate(locale, traitLine, { context: "builder.lineage.trait" }) : traitLine;
+    return (locale === "de" || locale === "zh" || locale === "tr" || locale === "ru") && traitLine ? translate(locale, traitLine, { context: "builder.lineage.trait" }) : traitLine;
   }
   const traits = (frNames().speciesTraits ?? {});
   const extraTraits = frTranslated().speciesTraits ?? {};
@@ -397,5 +397,11 @@ export function subclassName(classId: string, subclass: string, locale: Locale):
     return subclass;
   }
   const key = `${classId.trim().toLowerCase()}:${canonicalKey(subclass)}`;
-  return (locale === "fr" ? frNames().subclasses?.[key] : lookup(locale, "subclasses", key)) ?? subclass;
+  const hit = locale === "fr" ? frNames().subclasses?.[key] : lookup(locale, "subclasses", key);
+  if (hit) {
+    return hit;
+  }
+  // A subclass the official tables do not carry (a setting's, an authored
+  // one) reads through the catalog like its features do.
+  return builderSpeaks(locale) ? translate(locale, subclass) : subclass;
 }
