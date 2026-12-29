@@ -772,6 +772,12 @@ export function speechNoDeedRefusal(names: readonly string[]): string {
   return `${who}'s ${names.length > 1 ? "players" : "player"} only talked, asked or suggested, and the words declare nothing the character does, so nothing happened: nothing was rolled, moved, struck or taken. Answer in words: let a companion or the world react to what was said, from what the characters see and know, and do not narrate ${who} doing anything. Then ask what ${names.length > 1 ? "they do" : "the player does"}. If a player then says their character does it, that is the attempt.`;
 }
 
+// The refusal of an attack swung with a weapon the player did not name (r55
+// #162: the player wrote Longsword, the call swung a thrown handaxe).
+export function weaponNamedElsewhereRefusal(who: string, named: readonly string[], swung: string, carried: readonly string[]): string {
+  return `${who}'s player named ${named.join(" and ")} for this attack, not ${swung}, so nothing was rolled. Attack with ${named.join(" or ")} (weapon: ${JSON.stringify(named[0])}). Their weapons: ${carried.join(", ")}.`;
+}
+
 export function readPlayerWord(
   said: readonly WordLine[],
   options: {

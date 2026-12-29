@@ -28,7 +28,7 @@ import { awayRefusal, canCrossAway } from "@/lib/dm/fight-away-logic";
 import { sceneCallRefusal } from "@/lib/dm/party-split";
 import { holdChange } from "@/lib/dm/held-changes";
 import { treasurePaidTo } from "@/lib/dm/turn-marks";
-import { LOOK_GATED, boughtAlready, buyUnasked, closeUnasked, giftLookedOnly, lentGearHeld, lookedOnly, lootLookedOnly, moveUnstated, speechNoDeed, spendUnasked } from "@/lib/dm/player-word";
+import { LOOK_GATED, boughtAlready, buyUnasked, closeUnasked, giftLookedOnly, lentGearHeld, lookedOnly, lootLookedOnly, moveUnstated, speechNoDeed, spendUnasked, weaponNamedElsewhere } from "@/lib/dm/player-word";
 import { isValidExpression } from "@/lib/dice";
 import { spellFactsFor, spellMechanicsFor } from "@/lib/content";
 import { contentName } from "@/lib/content/names";
@@ -237,6 +237,12 @@ export function gateAiCall(name: string, rawArguments: string, ctx: GateContext)
     // Each of pc_attack's parts claims its own advantage.
     case "pc_attack":
       for (const part of splitParts(name, args, null)) {
+        // The weapon the player named is the one swung (player-word.ts).
+        const sheet = ctx.sheetsById.get(String(part.args.characterId ?? ""));
+        const wrong = sheet ? weaponNamedElsewhere(ctx.campaign.id, ctx.turn, sheet, part.args.weapon) : null;
+        if (wrong) {
+          return { result: wrong };
+        }
         const claimed = claimSource(part.args, rawArguments);
         if ("result" in claimed) {
           return claimed;

@@ -30,8 +30,11 @@ import type { CharacterSheet } from "@/lib/schemas/sheet";
 import type { ToolError } from "@/lib/dm/tool-errors";
 import type { Campaign } from "@/lib/db/campaigns";
 import { listEnemies } from "@/lib/db/encounters";
-import { englishAttacks, movedUnstatedRefusal, statesNoGoing, askedBuyRefusal, boughtAlreadyRefusal, askedCloseRefusal, lookedOnlyRefusal, lookedGiftRefusal, lookedLootRefusal, onlyLooks, onlyLooksNotAsks, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, speechNoDeedRefusal, unaskedRefusal, type PlayerWord } from "@/lib/dm/player-word-logic";
+import { englishAttacks, movedUnstatedRefusal, statesNoGoing, askedBuyRefusal, boughtAlreadyRefusal, askedCloseRefusal, lookedOnlyRefusal, lookedGiftRefusal, lookedLootRefusal, onlyLooks, onlyLooksNotAsks, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, speechNoDeedRefusal, unaskedRefusal, weaponNamedElsewhereRefusal, type PlayerWord } from "@/lib/dm/player-word-logic";
 import { keptWordReading, readWords } from "@/lib/dm/player-word-read";
+import { matchWeapon } from "@/lib/srd/weapons";
+import { contentName } from "@/lib/content/names";
+import { localeOfTableLanguage } from "@/lib/i18n/locale";
 import type { WordReading } from "@/lib/dm/player-word-logic";
 import { LEAD_NOTE_PREFIX } from "@/lib/campaign-types";
 import { englishEndsTurn } from "@/lib/dm/claims-logic";
@@ -689,6 +692,44 @@ export function speechNoDeed(campaignId: string, actor: Pick<DmTurn, "actor"> | 
     }
   }
   return { error: speechNoDeedRefusal(held.named.map((sheet) => sheet.name)), retry: true };
+}
+
+// The refusal of a pc_attack made with another weapon than the one the
+// character's player named, or null (r55 #162: "mit meinem Langschwert" got a
+// thrown handaxe). The weapons the sheet carries are known by their names in
+// the table's language and in English; the player's own lines since the GM
+// spoke name one when it stands at the start of a word of them. Allowed when
+// unsure: nothing is named, the call names no weapon, names none the sheet
+// carries, or names one the player also wrote. A Hand card, the lead's
+// direction and a character the AI plays are not held.
+export function weaponNamedElsewhere(campaignId: string, actor: Pick<DmTurn, "actor"> | null, sheet: CharacterSheet, weapon: unknown): ToolError | null {
+  if (actor?.actor !== "ai" || typeof weapon !== "string" || !weapon.trim()) {
+    return null;
+  }
+  const campaign = getCampaignById(campaignId);
+  const full = campaign ? getSheetById(sheet.id) : null;
+  if (!campaign || !full || leadDirected(campaignId) || aiPlaysSheet(campaign, full)) {
+    return null;
+  }
+  const lines = ownWordsSinceDm(campaignId, sheet.id);
+  if (!lines.length || lines.some((line) => line.intent?.card)) {
+    return null;
+  }
+  const said = ` ${textKey(lines.map((line) => line.content).join(" "))}`;
+  const locale = localeOfTableLanguage(campaign.gameSettings.tableLanguage);
+  const carried = full.equipment.filter((item) => matchWeapon(item) !== null);
+  const names = (item: CharacterSheet["equipment"][number]) => [...new Set([textKey(item.name), textKey(contentName("items", item.name, locale))])].filter((key) => key.length >= 4);
+  const mentioned = (item: CharacterSheet["equipment"][number]) => names(item).some((key) => said.includes(` ${key}`));
+  const named = carried.filter(mentioned);
+  if (!named.length) {
+    return null;
+  }
+  const asked = textKey(weapon);
+  const swung = carried.find((item) => names(item).some((key) => key === asked) || textKey(item.name) === asked);
+  if (!swung || named.includes(swung)) {
+    return null;
+  }
+  return { error: weaponNamedElsewhereRefusal(full.name, named.map((item) => item.name), swung.name, carried.map((item) => item.name)), retry: true };
 }
 
 // Reads the words of the character a call names at a table in another
