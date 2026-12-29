@@ -86,13 +86,14 @@ import {
   movedParty,
   unmovedArrival,
   unmovedArrivalPrompt,
+  talkedOnlyPrompt,
   passedTime,
   untoldTime,
   untoldTimePrompt,
   unendedFightPrompt,
   unfledFoePrompt,
 } from "@/lib/dm/engine-boundary";
-import { cutKeepingEnough, withoutAsides, withoutSentences, type PartRead } from "@/lib/dm/claims-logic";
+import { cutKeepingEnough, withoutAsides, withoutSentences, type NarrationClaim, type PartRead } from "@/lib/dm/claims-logic";
 import {
   createOrphanCloserFilter,
   arcBookkeepingPrompt,
@@ -114,7 +115,7 @@ import { resumeBackstop } from "@/lib/dm/backstop-resume";
 import { aiPlaysSheet } from "@/lib/dm/companion-command";
 import { personRunsTable } from "@/lib/dm/enemies-due";
 import { beatClosedUnasked } from "@/lib/dm/ai-gate";
-import { declaredAttackWords, playerOnlyTalked, moveHeldOff, moveUnstated, playerDeclaresDeedInWords, playerEndsTurnInWords, prepareWordFor, snapshotAsksOnly, withoutLookedGains, wordsSnapshot } from "@/lib/dm/player-word";
+import { declaredAttackWords, playerOnlyTalked, playerOnlyTalkedRead, talkedHeroes, moveHeldOff, moveUnstated, playerDeclaresDeedInWords, playerEndsTurnInWords, prepareWordFor, snapshotAsksOnly, withoutLookedGains, wordsSnapshot } from "@/lib/dm/player-word";
 import { declaredAttackPrompt, declaredTurnPrompt } from "@/lib/dm/turn-end-words-logic";
 import {
   narratorKeepsPromptStart,
@@ -891,6 +892,13 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
   // And for the party arriving somewhere in prose alone, while the map keeps
   // them where they were (issue 1315).
   let arrivalNudged = false;
+  // The one send-back for a deed the narration told for a hero whose player
+  // only talked, and the quotes of such deeds a retelling could not mend
+  // (cut at the end, as a refused change is).
+  let heroActNudged = false;
+  const heroActQuotes: string[] = [];
+  let talkedRead: Promise<boolean> | null = null;
+  const talkedOnce = () => (talkedRead ??= playerOnlyTalkedRead(campaignId, turn));
   // And for a rest or hours the prose tells passing while the clock stands:
   // a night slept with no take_rest gave back no slot and brought no dawn.
   let clockNudged = false;
@@ -1372,6 +1380,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
           attempts: !attemptNudged && turn.callIndex < MAX_MODEL_CALLS - 1,
           arrival: here,
           clock: clockOpen,
+          heroes: inEncounter ? [] : talkedHeroes(campaignId, turn, sheets),
         })
       : null;
     const claims = inEncounter ? read?.claims ?? [] : initiativeStartsFight(read?.claims ?? []);
@@ -1392,6 +1401,25 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // sent with none, so an order to call one that goes into it cannot be
     // obeyed and spends the call (audit 2026-12-06 A6).
     const toolsLeft = turn.callIndex < MAX_MODEL_CALLS - 1;
+    // A deed told for a hero whose player only talked (the claims reader's
+    // hero_acts, asked only of such a turn). The tool gate refuses the deed,
+    // and the narrator told it anyway (Lauf 5: the ring found, the torch
+    // thrown, a whole fight): sent back once to be told without it, and
+    // when no call or time is left to ask again, its sentences are cut.
+    for (const claim of claims) {
+      if (claim.kind === "hero_acts" && (await talkedOnce())) {
+        heroActQuotes.push(claim.quote);
+      }
+    }
+    const heroActed = async () => {
+      const claim =
+        !finalCall && toolsLeft && !heroActNudged && !inEncounter && read && keptProse() && rewriteFits(turn.createdAt)
+          ? claims.find((found): found is Extract<NarrationClaim, { kind: "hero_acts" }> => found.kind === "hero_acts")
+          : undefined;
+      // The reading of the players' lines decides, read here when the early
+      // read did not run (kept per text, so a turn reads it once).
+      return claim && (await talkedOnce()) ? claim : null;
+    };
     // The checks the players asked for by name that nothing this turn has
     // rolled (issue 1219), counting the calls this reply sends that have not
     // run yet (`sent`). A check's call the engine sent back as a mistake
@@ -2026,6 +2054,26 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
         saveDmTurn(turn);
         continue;
       }
+      // A deed told for a hero whose player only talked comes before any
+      // other correction: a fight the story has them start, a sneak, an
+      // arrival, all told without it in one retelling.
+      const heroDeed = await heroActed();
+      if (heroDeed) {
+        // One correction for every deed the players only talked: the others
+        // below say the same ("tell it again without it").
+        heroActNudged = attemptNudged = arrivalNudged = true;
+        holdBack();
+        turn.conversation.push({
+          role: "assistant",
+          ...carried,
+          content: visibleText || "",
+          tool_calls: echoedToolCalls,
+        });
+        answerRanAbove(fightOwnsFloor(campaignId), false);
+        turn.conversation.push({ role: "user", content: talkedOnlyPrompt(heroDeed.name, heroDeed.quote) });
+        saveDmTurn(turn);
+        continue;
+      }
       // A fight announced in prose alone does not exist: no enemies, no
       // initiative, no HP. Hold the announcement back and send the model to
       // start_encounter for real; the follow-up narrates from tool results.
@@ -2589,7 +2637,8 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // anyway: no model call is added. Each is sent only while the call it
     // rides still has tools to roll it with (checksUnrolled; the deed was
     // read for only then, readReply attempts).
-    const deedOwed = getActiveEncounter(campaignId) ? null : deedUnrolled();
+    const heroOwed = getActiveEncounter(campaignId) ? null : await heroActed();
+    const deedOwed = heroOwed || getActiveEncounter(campaignId) ? null : deedUnrolled();
     // This reply's calls are in the conversation by now, each with its answer.
     const asksOwed = deedOwed ? [] : checksUnrolled([]);
     // And an arrival the prose told beside calls that moved nobody (issue
@@ -2597,7 +2646,11 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     const arrivalOwed = deedOwed || asksOwed.length || getActiveEncounter(campaignId) ? null : arrivalUnmoved();
     // And a rest or hours told beside calls that passed no time.
     const timeOwed = deedOwed || asksOwed.length || arrivalOwed || getActiveEncounter(campaignId) ? null : timeUntold();
-    if (deedOwed || asksOwed.length) {
+    if (heroOwed) {
+      heroActNudged = attemptNudged = arrivalNudged = true;
+      withdraw();
+      turn.conversation.push({ role: "user", content: talkedOnlyPrompt(heroOwed.name, heroOwed.quote) });
+    } else if (deedOwed || asksOwed.length) {
       if (deedOwed) {
         attemptNudged = true;
       } else {
@@ -2805,7 +2858,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // change a call of this turn refused: they are cut as well (play run 86:
     // a search of a body had its refused grant and coin told as found).
     const takenOut = readClaims.filter((claim) => !itemClaims.includes(claim) || !heldBack([claim], heldChangesOf(turn)).length);
-    const refusedQuotes = [...new Set(refusedClaims([...transfers.unresolved, ...takenOut], turnCalls(turn.conversation, []), sheets).map((claim) => claim.quote))];
+    const refusedQuotes = [...new Set([...refusedClaims([...transfers.unresolved, ...takenOut], turnCalls(turn.conversation, []), sheets).map((claim) => claim.quote), ...heroActQuotes])];
     const refusedCut = refusedQuotes.length ? cutKeepingEnough(turn.narrationParts, refusedQuotes) : null;
     if (refusedCut) {
       turn.narrationParts = refusedCut.how === "whole" ? [] : refusedCut.parts;

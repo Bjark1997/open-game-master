@@ -386,6 +386,8 @@ export async function readClaims(
     location?: string;
     // The party character the narration's "you" means (readMissedDeeds).
     you?: string;
+    // The characters players play, for hero_acts (readReply heroActs).
+    heroes?: readonly string[];
   },
 ): Promise<NarrationClaim[]> {
   if (!input.kinds.length || !input.text.trim()) {
@@ -440,7 +442,9 @@ export async function readClaims(
     attempts: kinds.includes("settled"),
     arrivals: kinds.includes("arrived"),
     clock: kinds.includes("rested"),
+    heroActs: kinds.includes("hero_acts"),
   };
+  const heroIds = new Set(input.heroes ?? []);
   const refs = {
     creatures: [...targets].map(([ref, display]) => ({ ref, display })),
     party: [...party].map(([ref, name]) => ({ ref, name })),
@@ -448,13 +452,14 @@ export async function readClaims(
     spent,
     people: bonds ? [...bonds.people].map(([ref, name]) => ({ ref, name })) : [],
     location: input.location,
+    heroes: [...party].filter(([ref]) => heroIds.has(ref)).map(([ref, name]) => ({ ref, name })),
     ...(input.you && party.has(input.you) ? { you: { ref: input.you, name: party.get(input.you) as string } } : {}),
   };
   const heading = input.heading ?? "Narration";
   const words = bonds?.words ?? "";
   const reading = messagesForReader(campaign.settings, {
     own: [
-      { role: "system", content: readerSystem(SKILL_IDS, extras.speakers, extras.alongside, extras.bonds, extras.attempts, extras.arrivals, extras.clock) },
+      { role: "system", content: readerSystem(SKILL_IDS, extras.speakers, extras.alongside, extras.bonds, extras.attempts, extras.arrivals, extras.clock, extras.heroActs) },
       { role: "user", content: renderReaderInput(kinds, refs, input.text, heading, words, input.ritual) },
     ],
     heading,
@@ -515,6 +520,7 @@ export async function readClaims(
     speakers: named,
     ...(bonds ? { companions: bonds.companions, people: bonds.people, words: input.words ?? [] } : {}),
     ...(input.location ? { location: input.location } : {}),
+    ...(kinds.includes("hero_acts") ? { heroes: heroIds } : {}),
   });
   if (process.env.DM_DEBUG) {
     console.log(`[dm-debug] claims ${input.label}: asked ${kinds.join(",")}; ${JSON.stringify(claims)}`);
@@ -572,6 +578,9 @@ export async function readReply(
     ritual?: RitualReadingHint;
     arrival?: string;
     clock?: boolean;
+    // The characters players play, when this turn's players only talked and
+    // a deed the narration tells for them can be asked (turn.ts).
+    heroes?: readonly string[];
   },
 ): Promise<PartRead & { outcomes: ResolvedOutcomes }> {
   const outcomes = guardOutcomes(turn.conversation, liveStateFor(campaign.id), campaign.gameSettings.tableLanguage);
@@ -588,6 +597,7 @@ export async function readReply(
     attempts: !state.inEncounter && Boolean(state.attempts),
     arrival: !state.inEncounter && Boolean(state.arrival),
     clock: !state.inEncounter && Boolean(state.clock),
+    heroActs: !state.inEncounter && Boolean(state.heroes?.length),
   });
   let unread = false;
   const claims = await readClaims(campaign, {
@@ -599,6 +609,7 @@ export async function readReply(
     registering: state.registering,
     ritual: state.ritual,
     location: state.arrival,
+    heroes: state.heroes,
     onUnread: () => {
       unread = true;
     },

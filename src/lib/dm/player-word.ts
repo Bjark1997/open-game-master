@@ -645,24 +645,70 @@ function declaresNoDeed(reading: WordReading): boolean {
 // declared to tell it again without the deed, instead of sending it to roll
 // or move for it.
 export function playerOnlyTalked(campaignId: string, actor: Pick<DmTurn, "actor"> | null): boolean {
+  return talkedState(campaignId, actor).state === "talked";
+}
+
+// The same question with a third answer: "unknown" is a table whose lines a
+// player wrote and the one reading is not kept yet (the early read runs as the
+// reply streams, but a turn may not have started it); `text` is what to read.
+function talkedState(campaignId: string, actor: Pick<DmTurn, "actor"> | null): { state: "talked" | "deed" | "unknown" | "none"; campaign?: Campaign; text?: string } {
   const campaign = getCampaignById(campaignId);
   if (!campaign || actor?.actor !== "ai") {
-    return false;
+    return { state: "none" };
   }
   const encounter = getActiveEncounter(campaignId);
   if (leadDirected(campaignId) || (encounter && encounter.kind !== "scene")) {
-    return false;
+    return { state: "none" };
   }
   const lines = wordsSinceDm(campaignId);
   if (!lines.length || lines.some((line) => line.intent?.card)) {
-    return false;
+    return { state: "none" };
   }
   const played = lines.some((line) => {
     const full = line.characterId ? getSheetById(line.characterId) : null;
     return full && !aiPlaysSheet(campaign, full);
   });
-  const reading = played ? keptWordReading(campaign, lines.map((line) => line.content).join("\n\n")) : null;
-  return Boolean(reading && declaresNoDeed(reading));
+  if (!played) {
+    return { state: "none" };
+  }
+  const text = lines.map((line) => line.content).join("\n\n");
+  const reading = keptWordReading(campaign, text);
+  if (reading) {
+    return { state: declaresNoDeed(reading) ? "talked" : "deed", campaign, text };
+  }
+  // English plain-types its deeds in the first person and its own gates read
+  // them outright: only speech (the Say box, a quoted line) is read.
+  const english = (campaign.gameSettings.tableLanguage ?? "english") === "english";
+  if (english && !onlySpoke(lines.map((line) => ({ content: line.content, card: null })), true)) {
+    return { state: "none" };
+  }
+  return { state: "unknown", campaign, text };
+}
+
+// Whether the players only talked, reading their lines now when no reading is
+// kept: the one shared, kept read every gate uses (a turn pays for it once),
+// asked here only after the narration told a deed for a hero.
+export async function playerOnlyTalkedRead(campaignId: string, actor: Pick<DmTurn, "actor"> | null): Promise<boolean> {
+  const found = talkedState(campaignId, actor);
+  if (found.state === "unknown" && found.campaign && found.text) {
+    await readWords(found.campaign, found.text).catch(() => null);
+  }
+  return playerOnlyTalked(campaignId, actor);
+}
+
+// The characters players play, when this turn's players only talked (above):
+// the ones a narration that tells them doing something is held to. Empty
+// otherwise, which asks the claims reader nothing more.
+export function talkedHeroes(campaignId: string, actor: Pick<DmTurn, "actor"> | null, sheets: readonly CharacterSheet[]): string[] {
+  const campaign = getCampaignById(campaignId);
+  const found = talkedState(campaignId, actor);
+  if (!campaign || (found.state !== "talked" && found.state !== "unknown")) {
+    return [];
+  }
+  return sheets.filter((sheet) => {
+    const full = getSheetById(sheet.id);
+    return full && !aiPlaysSheet(campaign, full);
+  }).map((sheet) => sheet.id);
 }
 
 // The refusal of a call that has a player's character do something, when the

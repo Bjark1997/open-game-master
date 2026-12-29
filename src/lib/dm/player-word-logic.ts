@@ -769,7 +769,7 @@ export function spokenDeedRefusal(names: readonly string[]): string {
 // pull a ring from a guard's pocket.
 export function speechNoDeedRefusal(names: readonly string[]): string {
   const who = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : (names[0] ?? "The character");
-  return `${who}'s ${names.length > 1 ? "players" : "player"} only talked, asked or suggested, and the words declare nothing the character does, so nothing happened: nothing was rolled, moved, struck or taken. Answer in words: let a companion or the world react to what was said, from what the characters see and know, and do not narrate ${who} doing anything. Then ask what ${names.length > 1 ? "they do" : "the player does"}. If a player then says their character does it, that is the attempt.`;
+  return `${who}'s ${names.length > 1 ? "players" : "player"} only talked, asked or suggested, and the words declare nothing the character does, so nothing happened: nothing was rolled, moved, struck or taken. Answer in words: let a companion or the world react to what was said, from what the characters see and know, and do not narrate ${who} doing, finding, taking, entering, hiding, throwing or striking anything, or being moved by a companion, and do not give ${who} lines or thoughts: the player only proposed. Narrate only the companions' answers and what is in view. Then end by asking what ${names.length > 1 ? "they do" : "the player does"}. If a player then says their character does it, that is the attempt.`;
 }
 
 // The refusal of an attack swung with a weapon the player did not name (r55
