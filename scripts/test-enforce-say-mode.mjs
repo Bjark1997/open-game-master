@@ -47,7 +47,8 @@ const count = () => listRecentRolls(world.campaignId, 80).length;
 const errorOf = (out) => out.error ?? out.result?.error ?? "";
 
 await test("A question said with no question mark rolls no climb for the one who asked", async () => {
-  scene("habt ihr ne idee wie wir da hoch kommen ich hab nen seil aber ...", { reading: NO_DEED });
+  // The reader says it only asks: a check that reads the world answers a question.
+  scene("habt ihr ne idee wie wir da hoch kommen ich hab nen seil aber ...", { reading: { ...NO_DEED, asks: true } });
   const before = count();
   assert.match(errorOf(await roll("athletics")), /only spoke in character.*nothing was rolled/);
   assert.match(errorOf(await ai.invoke("group_check", { characterIds: [hero.id], skill: "athletics", dc: 15 })), /only spoke in character/);
@@ -83,19 +84,23 @@ await test("A social attempt said aloud gets its check, with no read", async () 
     const out = await roll(skill);
     assert.equal(out.ok, true, `${skill}: ${out.error}`);
   }
-  assert.equal(model.wordRequests.length, 0, "a check that is no deed was read for");
+  // Insight is read for nothing; a Persuasion roll for a player's hero is
+  // read once, for a question put to someone (player-word.ts swayUnasked).
+  assert.ok(model.wordRequests.length <= 1, "a check that is no deed was read for more than once");
 });
 
 await test("A deed typed as done, or the lead's direction, is a choice made: rolled with no read", async () => {
-  scene("Ich klettere am gesicherten Seil hinauf.", { said: false });
-  model.words([NO_DEED]);
+  // Typed as done: the one read the turn takes finds the deed (the read that
+  // goes out beside the reply is the same one, kept by text).
+  scene("Ich klettere am gesicherten Seil hinauf.", { said: false, reading: DEED });
   world.dice(15);
   assert.equal((await roll("athletics")).ok, true);
+  assert.ok(model.wordRequests.length <= 1);
   scene("Sollen wir hoch?", { direction: "Arin klettert am gesicherten Seil hinauf." });
   model.words([NO_DEED]);
   world.dice(15);
   assert.equal((await roll("athletics")).ok, true);
-  assert.equal(model.wordRequests.length, 0);
+  assert.equal(model.wordRequests.length, 0, "the lead's direction is a choice made: nothing is read");
 });
 
 const second = world.addHero({ name: "Borin", abilities: { str: 14 } });
@@ -110,6 +115,7 @@ await test("Two players who only spoke roll no deed, and one player's deed is th
   // Issue 1189's rule stands: "We climb" from one of them is everyone's choice.
   scene("und wie kommen wir da jetzt hoch", { reading: NO_DEED });
   post(second, "Wir klettern am gesicherten Seil hinauf.");
+  model.words([DEED]);
   ai.fresh();
   world.dice(15, 15);
   const group = await ai.invoke("group_check", { characterIds: [hero.id, second.id], skill: "athletics", dc: 15 });

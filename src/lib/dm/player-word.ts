@@ -18,7 +18,7 @@ import { getCampaignById } from "@/lib/db/campaigns";
 import { getActiveEncounter } from "@/lib/db/encounters";
 import { listRecentMessages } from "@/lib/db/messages";
 import { getParty } from "@/lib/db/party";
-import { getSheetById } from "@/lib/db/sheets";
+import { getSheetById, listSheets } from "@/lib/db/sheets";
 import { canAct } from "@/lib/dm/can-act";
 import { aiPlaysSheet, borrowerNow } from "@/lib/dm/companion-command";
 import { gearLeaving, lentGearRefusal } from "@/lib/lent-character-logic";
@@ -30,7 +30,7 @@ import type { CharacterSheet } from "@/lib/schemas/sheet";
 import type { ToolError } from "@/lib/dm/tool-errors";
 import type { Campaign } from "@/lib/db/campaigns";
 import { listEnemies } from "@/lib/db/encounters";
-import { englishAttacks, movedUnstatedRefusal, statesNoGoing, askedBuyRefusal, boughtAlreadyRefusal, askedCloseRefusal, lookedOnlyRefusal, lookedGiftRefusal, lookedLootRefusal, onlyLooks, onlyLooksNotAsks, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, unaskedRefusal, type PlayerWord } from "@/lib/dm/player-word-logic";
+import { englishAttacks, movedUnstatedRefusal, statesNoGoing, askedBuyRefusal, boughtAlreadyRefusal, askedCloseRefusal, lookedOnlyRefusal, lookedGiftRefusal, lookedLootRefusal, onlyLooks, onlyLooksNotAsks, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, speechNoDeedRefusal, unaskedRefusal, type PlayerWord } from "@/lib/dm/player-word-logic";
 import { keptWordReading, readWords } from "@/lib/dm/player-word-read";
 import { LEAD_NOTE_PREFIX } from "@/lib/campaign-types";
 import { englishEndsTurn } from "@/lib/dm/claims-logic";
@@ -176,7 +176,12 @@ export function swayUnasked(campaignId: string, actor: Pick<DmTurn, "actor"> | n
   }
   const lines = ownWordsSinceDm(campaignId, sheet.id).map((line) => ({ content: line.content, card: line.intent?.card ?? null }));
   const english = (campaign.gameSettings.tableLanguage ?? "english") === "english";
-  return onlyAsked(lines, english, skill) ? { error: askedSwayRefusal(full.name), retry: true } : null;
+  // Or the reader's kept reading says they only asked someone something, in
+  // any language (r54: a question put to the companion rolled Persuasion
+  // against him for the player); an unknown reading changes nothing.
+  const reading = lines.length && !lines.some((line) => line.card) ? keptWordReading(campaign, wordsSinceDm(campaignId).map((line) => line.content).join("\n\n")) : null;
+  const onlyAsking = reading?.asks === true && reading.acts === false && !reading.attacks && !reading.moves && !reading.buys;
+  return onlyAsked(lines, english, skill) || onlyAsking ? { error: askedSwayRefusal(full.name), retry: true } : null;
 }
 
 // A question spends nothing (audit of 2026-12-06, B5): out of a fight, the
@@ -530,6 +535,111 @@ function spokenOnly(campaign: Campaign, skill?: string): string | null {
   return !onlyAsked(said, english, skill) && onlySpoke(said, english, skill) ? lines.map((line) => line.content).join("\n\n") : null;
 }
 
+// The calls that have a party character do something (speechNoDeed). Their
+// own gates hold what is particular to each; this is the one rule they share:
+// the character's player only talked. The tool list never changes (llama.cpp
+// prefix cache), so this is a refusal at call time.
+const DEED_FIELD: Record<string, string> = { damage_object: "characterId", pc_attack: "characterId", move_token: "characterId", lift: "characterId", mount_up: "characterId", party_stash: "characterId", request_roll: "characterId" };
+const SWAY = new Set(["persuasion", "deception", "intimidation"]);
+// The checks whose attempt is the words said (speechNoDeed leaves them to the sway gate).
+const SPOKEN_SKILLS = new Set([...SWAY, "insight"]);
+
+// The party characters a call makes do something, or [] for a call that is no
+// deed of theirs: a roll to sway (swayUnasked's), a saving throw, an object a
+// trap breaks with no character named.
+function deedCallSheets(name: string, args: Record<string, unknown>, sheets: readonly CharacterSheet[], sway = false): CharacterSheet[] {
+  const byId = new Map(sheets.map((sheet) => [sheet.id, sheet]));
+  const find = (ref: unknown) => (typeof ref === "string" && ref ? resolveSheetRef(ref, [...sheets], byId) : null);
+  if (sway) {
+    // Only to be read for: the roll to sway is swayUnasked's to refuse.
+    const skill = typeof args.skill === "string" ? textKey(args.skill) : "";
+    const one = name === "social_check" || (name === "request_roll" && SWAY.has(skill)) ? find(args.characterId) : null;
+    if (one) {
+      return [one];
+    }
+  }
+  const check = name === "group_check" || name === "request_roll";
+  if (check) {
+    const skill = typeof args.skill === "string" ? textKey(args.skill) : "";
+    if (SPOKEN_SKILLS.has(skill) || (name === "request_roll" && args.kind !== "skill_check" && args.kind !== "ability_check")) {
+      return [];
+    }
+  }
+  if (name === "party_stash" && args.do !== "stow") {
+    return [];
+  }
+  if (name === "group_check") {
+    const named = Array.isArray(args.characterIds) && args.characterIds.length ? args.characterIds.map(find) : sheets;
+    return named.filter((sheet): sheet is CharacterSheet => Boolean(sheet));
+  }
+  const field = DEED_FIELD[name];
+  const one = field ? find(name === "move_token" ? (args.characterId ?? args.token) : args[field]) : null;
+  return one ? [one] : [];
+}
+
+// The deed-calling characters of a call whose players wrote since the GM last
+// spoke, with those lines, or null when this gate has nothing to say: the AI's
+// turn out of a fight (in one characterCallUnasked holds the turn), no Hand
+// card, no lead's direction, a character the AI plays is never held to words.
+function governedByWords(campaign: Campaign, actor: Pick<DmTurn, "actor"> | null, name: string, args: Record<string, unknown>, sheets: readonly CharacterSheet[], sway = false): { named: CharacterSheet[]; lines: ReturnType<typeof wordsSinceDm> } | null {
+  if (actor?.actor !== "ai") {
+    return null;
+  }
+  const encounter = getActiveEncounter(campaign.id);
+  if (leadDirected(campaign.id) || (encounter && encounter.kind !== "scene")) {
+    return null;
+  }
+  const called = deedCallSheets(name, args, sheets, sway);
+  if (!called.length) {
+    return null;
+  }
+  const lines = wordsSinceDm(campaign.id);
+  if (!lines.length || lines.some((line) => line.intent?.card)) {
+    return null;
+  }
+  const named = called.filter((sheet) => {
+    const full = getSheetById(sheet.id);
+    return full && !aiPlaysSheet(campaign, full) && lines.some((line) => line.characterId === sheet.id);
+  });
+  return named.length ? { named, lines } : null;
+}
+
+// The refusal of a call that has a player's character do something, when the
+// one reading of this turn's lines (kept by prepareWordFor, the same single
+// read every other gate uses) found no deed in them: speech, a suggestion
+// ("ich würde sagen ... nur wie"), a question, a plan. A look around, a walk,
+// a blow, a purchase or an end of turn the words declare is a deed, and no
+// reading at all lets the call through: never blocked on uncertainty.
+// Companions the AI plays and everyone in a fight are not held here; neither
+// are the engine's own calls (ai-gate.ts).
+export function speechNoDeed(campaignId: string, actor: Pick<DmTurn, "actor"> | null, name: string, args: Record<string, unknown>, sheets: readonly CharacterSheet[]): ToolError | null {
+  const campaign = getCampaignById(campaignId);
+  const held = campaign ? governedByWords(campaign, actor, name, args, sheets) : null;
+  if (!campaign || !held) {
+    return null;
+  }
+  const reading = keptWordReading(campaign, held.lines.map((line) => line.content).join("\n\n"));
+  if (!reading || reading.acts !== false || reading.looks || reading.attacks || reading.moves || reading.buys || reading.ends) {
+    return null;
+  }
+  if (name === "request_roll" || name === "group_check") {
+    const skill = typeof args.skill === "string" ? args.skill : undefined;
+    const kind = name === "group_check" ? (skill ? "skill_check" : "ability_check") : typeof args.kind === "string" ? args.kind : undefined;
+    const deed = deedCheck({ kind, skill, ability: typeof args.ability === "string" ? args.ability : undefined });
+    // A deed's check after lines said aloud has its own refusal (deedUnasked).
+    if (deed && spokenOnly(campaign, skill)) {
+      return null;
+    }
+    // A check that reads the world (Perception, Investigation, Survival...) is
+    // how the GM answers a plain question; a suggestion or a statement is not
+    // one, and nothing is found for a character who did not look.
+    if (!deed && reading.asks === true) {
+      return null;
+    }
+  }
+  return { error: speechNoDeedRefusal(held.named.map((sheet) => sheet.name)), retry: true };
+}
+
 // Reads the words of the character a call names at a table in another
 // language, once, before the synchronous gates run (playerWord finds the
 // reading kept). English needs no reading. Only the AI's calls are gated.
@@ -558,6 +668,27 @@ export async function prepareWordFor(campaign: Campaign, actor: Pick<DmTurn, "ac
     const spoken = deedCheck({ kind, skill, ability: typeof check.ability === "string" ? check.ability : undefined }) ? spokenOnly(campaign, skill) : null;
     if (spoken) {
       await readWords(campaign, spoken);
+    }
+  }
+  // A call that has a player's character do something: the table's lines are
+  // read once (the same text every gate reads, so one read a turn and the
+  // reading already out as the reply was written is the one used) in every
+  // language, English too, for speechNoDeed.
+  if (name && (name in DEED_FIELD || name === "group_check" || name === "social_check")) {
+    let args: Record<string, unknown> = {};
+    try {
+      args = JSON.parse(rawArguments || "{}") as Record<string, unknown>;
+    } catch {
+      // The handler says what is wrong with the arguments.
+    }
+    // A roll to sway someone is read for too, for swayUnasked's `asks`.
+    const held = args && typeof args === "object" ? governedByWords(campaign, actor, name, args, listSheets(campaign.id), true) : null;
+    // English plain-types its deeds in the first person (its own gates read
+    // them outright): its lines are read only when they are speech, the Say
+    // box's or a quoted line, which is where a suggestion is told.
+    const english = (campaign.gameSettings.tableLanguage ?? "english") === "english";
+    if (held && (!english || onlySpoke(held.lines.map((line) => ({ content: line.content, card: null })), true))) {
+      await readWords(campaign, held.lines.map((line) => line.content).join("\n\n"));
     }
   }
   if ((campaign.gameSettings.tableLanguage ?? "english") === "english") {

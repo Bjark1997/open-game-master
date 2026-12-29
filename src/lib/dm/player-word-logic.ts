@@ -45,7 +45,7 @@ export type WordLine = {
 // `declines`: they turn an action down, and `ends`: they end the turn, read
 // as englishDeclines and englishEndsTurn read English (absent from a reply
 // that left them out: then neither is said).
-export type WordReading = { acts: boolean; holds: boolean; declines?: boolean; ends?: boolean; looks?: boolean; attacks?: boolean; moves?: boolean; buys?: boolean; speaks?: boolean };
+export type WordReading = { acts: boolean; holds: boolean; declines?: boolean; ends?: boolean; looks?: boolean; attacks?: boolean; moves?: boolean; buys?: boolean; speaks?: boolean; asks?: boolean };
 
 export type PlayerWord = {
   // Any own line since the DM last spoke.
@@ -759,6 +759,17 @@ export function onlySpoke(lines: readonly Pick<WordLine, "content" | "card">[], 
 export function spokenDeedRefusal(names: readonly string[]): string {
   const who = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : (names[0] ?? "The character");
   return `${who}'s ${names.length > 1 ? "players" : "player"} only spoke in character, and the words say nothing their character does, so nothing was rolled. A check answers something a character tries. Answer what was said, in the voices of those spoken to and from what the characters see and know, then stop and let the players choose what to try. Do not narrate an attempt, a move or a check for them. If a player then says their character does it, that attempt is the roll.`;
+}
+
+// The refusal of a call that has a player's character do something while the
+// player only talked, asked or suggested (player-word.ts speechNoDeed). Owner
+// rule 2026-12-29: the GM never acts for the player's character. r54: "ich
+// würde sagen aufbrechen ist eine gute idee, nur wie" had the hero swing at
+// the gate, and "...ob die wachen einen schlüssel haben, oder?" had the hero
+// pull a ring from a guard's pocket.
+export function speechNoDeedRefusal(names: readonly string[]): string {
+  const who = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : (names[0] ?? "The character");
+  return `${who}'s ${names.length > 1 ? "players" : "player"} only talked, asked or suggested, and the words declare nothing the character does, so nothing happened: nothing was rolled, moved, struck or taken. Answer in words: let a companion or the world react to what was said, from what the characters see and know, and do not narrate ${who} doing anything. Then ask what ${names.length > 1 ? "they do" : "the player does"}. If a player then says their character does it, that is the attempt.`;
 }
 
 export function readPlayerWord(

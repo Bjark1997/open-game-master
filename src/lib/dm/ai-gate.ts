@@ -28,7 +28,7 @@ import { awayRefusal, canCrossAway } from "@/lib/dm/fight-away-logic";
 import { sceneCallRefusal } from "@/lib/dm/party-split";
 import { holdChange } from "@/lib/dm/held-changes";
 import { treasurePaidTo } from "@/lib/dm/turn-marks";
-import { LOOK_GATED, boughtAlready, buyUnasked, closeUnasked, giftLookedOnly, lentGearHeld, lookedOnly, lootLookedOnly, moveUnstated, spendUnasked } from "@/lib/dm/player-word";
+import { LOOK_GATED, boughtAlready, buyUnasked, closeUnasked, giftLookedOnly, lentGearHeld, lookedOnly, lootLookedOnly, moveUnstated, speechNoDeed, spendUnasked } from "@/lib/dm/player-word";
 import { isValidExpression } from "@/lib/dice";
 import { spellFactsFor, spellMechanicsFor } from "@/lib/content";
 import { contentName } from "@/lib/content/names";
@@ -154,6 +154,15 @@ export function gateAiCall(name: string, rawArguments: string, ctx: GateContext)
     if (gift) {
       holdChange(ctx.turn, name, args);
       return { result: gift };
+    }
+  }
+  // A call that has a player's character do something answers a deed the
+  // player declared, never words that only talk, ask or suggest
+  // (player-word.ts speechNoDeed).
+  if (!ctx.engine) {
+    const mute = speechNoDeed(ctx.campaign.id, ctx.turn, name, args, [...ctx.sheetsById.values()]);
+    if (mute) {
+      return { result: mute };
     }
   }
   if (ctx.engine) {
