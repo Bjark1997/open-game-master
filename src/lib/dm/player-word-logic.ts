@@ -519,6 +519,41 @@ export function onlyAsked(lines: readonly Pick<WordLine, "content" | "card">[], 
   return lines.length > 0 && lines.every((line) => !line.card && onlyAsksOrListens(line.content, english) && !asksForCheck(line.content, skill));
 }
 
+// The words that make a clause a proposal in the table's languages: first
+// person plural put forward ("lass uns", "let's", "podríamos", "давай"),
+// a conditional or a maybe. A proposal asks the others; it does not do.
+const PROPOSAL_MARKER = new RegExp(
+  [
+    String.raw`(?<!\p{L})(?:lass|laß|lasst|laßt)\s+uns(?!\p{L})`,
+    String.raw`(?<!\p{L})(?:wir\s+(?:könnten|sollten|würden)|wollen\s+wir|sollen\s+wir|vielleicht)(?!\p{L})`,
+    String.raw`(?<!\p{L})(?:let['’]?s|let\s+us|we\s+(?:could|should|might)|how\s+about|what\s+if|why\s+don['’]t\s+we|shall\s+we|maybe|perhaps)(?!\p{L})`,
+    String.raw`(?<!\p{L})(?:on\s+(?:pourrait|devrait)|nous\s+(?:pourrions|devrions)|et\s+si|peut-être|cherchons|essayons)(?!\p{L})`,
+    String.raw`(?<!\p{L})(?:podr[ií]amos|deber[ií]amos|tendr[ií]amos\s+que|y\s+si|quiz[aá]s?|tal\s+vez|busquemos|intentemos)(?!\p{L})`,
+    String.raw`(?<!\p{L})(?:potremmo|dovremmo|e\s+se|forse|magari|cerchiamo|proviamo)(?!\p{L})`,
+    String.raw`(?<!\p{L})(?:давай(?:те)?|мы\s+могли\s+бы|нам\s+(?:стоит|следует|надо)|может\s+быть|а\s+если|наверное|попробуем|поищем)(?!\p{L})`,
+  ].join("|"),
+  "iu",
+);
+
+// Whether every sentence the players wrote since the GM spoke is a proposal
+// (or a one- or two-word yes before one): "Lass uns den Hinterausgang suchen,
+// falls es einen gibt." It declares no deed whatever verb it names, so what
+// the reading says of its verb ("suchen" is a search) does not make it one.
+// A line with a sentence that has no marker, a Hand card or no line is not
+// this.
+export function onlyProposes(lines: readonly Pick<WordLine, "content" | "card">[]): boolean {
+  return (
+    lines.length > 0 &&
+    lines.every((line) => {
+      if (line.card) {
+        return false;
+      }
+      const sentences = line.content.split(/[.!?…\n]+/).map((part) => part.trim()).filter(Boolean);
+      return sentences.length > 0 && sentences.some((part) => PROPOSAL_MARKER.test(part)) && sentences.every((part) => PROPOSAL_MARKER.test(part) || part.split(/\s+/).length <= 2);
+    })
+  );
+}
+
 // Whether the players' lines since the GM spoke only ask, listen or greet,
 // and one of them says they are not going yet: "May we go in? We are not
 // going in just yet." (issue 1320, where the report asked for leave to be

@@ -30,7 +30,7 @@ import type { CharacterSheet } from "@/lib/schemas/sheet";
 import type { ToolError } from "@/lib/dm/tool-errors";
 import type { Campaign } from "@/lib/db/campaigns";
 import { listEnemies } from "@/lib/db/encounters";
-import { englishAttacks, movedUnstatedRefusal, statesNoGoing, askedBuyRefusal, boughtAlreadyRefusal, askedCloseRefusal, lookedOnlyRefusal, lookedGiftRefusal, lookedLootRefusal, onlyLooks, onlyLooksNotAsks, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, speechNoDeedRefusal, unaskedRefusal, weaponNamedElsewhereRefusal, type PlayerWord } from "@/lib/dm/player-word-logic";
+import { englishAttacks, movedUnstatedRefusal, statesNoGoing, askedBuyRefusal, boughtAlreadyRefusal, askedCloseRefusal, lookedOnlyRefusal, lookedGiftRefusal, lookedLootRefusal, onlyLooks, onlyLooksNotAsks, onlyProposes, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, speechNoDeedRefusal, unaskedRefusal, weaponNamedElsewhereRefusal, type PlayerWord } from "@/lib/dm/player-word-logic";
 import { keptWordReading, readWords } from "@/lib/dm/player-word-read";
 import { matchWeapon } from "@/lib/srd/weapons";
 import { contentName } from "@/lib/content/names";
@@ -267,7 +267,7 @@ export function closeUnasked(campaignId: string, actor: Pick<DmTurn, "actor"> | 
   // to someone's proposal, speech (r55: a look and a torch lit closed the
   // chapter and paid 30 XP). No reading kept: never held on uncertainty.
   const noDeed = Boolean(reading) && reading?.acts === false && !reading.attacks && !reading.moves && !reading.buys && !reading.ends;
-  return onlyAsked(said, english) || onlyLooks(said, english, reading?.looks === true) || noDeed ? { error: askedCloseRefusal(), retry: true } : null;
+  return onlyAsked(said, english) || onlyLooks(said, english, reading?.looks === true) || onlyProposes(said) || noDeed ? { error: askedCloseRefusal(), retry: true } : null;
 }
 
 // The players' words a turn answers, taken when the turn begins (the GM's
@@ -303,6 +303,9 @@ export function wordsSnapshot(campaignId: string, actor: Pick<DmTurn, "actor"> |
 export async function snapshotAsksOnly(campaign: Campaign, snapshot: WordsSnapshot | null): Promise<boolean> {
   if (!snapshot) {
     return false;
+  }
+  if (onlyProposes(snapshot.said)) {
+    return true;
   }
   if (snapshot.english) {
     return onlyAsked(snapshot.said, true) || onlyLooks(snapshot.said, true, false);

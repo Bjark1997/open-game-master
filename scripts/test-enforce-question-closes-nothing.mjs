@@ -142,4 +142,34 @@ await test("In every table language, an agreement or a suggestion the reader fin
   }
 });
 
+await test("In every table language, a proposal closes no beat and pays no XP even when the reader calls it a deed or no reading came", async () => {
+  const PROPOSALS = {
+    english: "Let's look for the back exit, if there is one.",
+    german: "Lass uns den Hinterausgang suchen, falls es einen gibt.",
+    french: "Cherchons la sortie de derrière, s'il y en a une. On pourrait aussi attendre.",
+    spanish: "Podríamos buscar la salida trasera, si hay una.",
+    italian: "Potremmo cercare l'uscita sul retro, se ce n'è una.",
+    russian: "Давай поищем чёрный ход, если он есть.",
+  };
+  const model = await fakeModel();
+  for (const [language, line] of Object.entries(PROPOSALS)) {
+    for (const reading of [{ acts: true, holds: false, looks: false, attacks: false, moves: true, buys: false, ends: false }, null]) {
+      const { world, ai, brom, kara, refusal, beatStatus, xp } = await table(language);
+      model.pointAt(world);
+      world.say("dm", "Kael sagt: Hier kommen wir nicht weiter.");
+      world.say("player", line, brom);
+      ai.fresh();
+      model.words(reading ? [reading] : []);
+      const before = xp(brom) + xp(kara);
+      const closed = await ai.invoke("complete_beat", { beat: 1 });
+      assert.match(refusal(closed) ?? "", /only asked or looked/, `${language} ${JSON.stringify(reading)}: ${JSON.stringify(closed)}`);
+      assert.notEqual(beatStatus(), "done", language);
+      const paid = await ai.invoke("award_xp", { characterId: brom.id, amount: 30, reason: "chapter" });
+      assert.match(refusal(paid) ?? "", /only asked or looked/, `${language}: ${JSON.stringify(paid)}`);
+      assert.equal(xp(brom) + xp(kara), before, `${language}: XP paid for a proposal`);
+      world.close();
+    }
+  }
+});
+
 await finish();
