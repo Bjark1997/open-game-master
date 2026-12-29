@@ -741,7 +741,7 @@ await test("A declared move and blow told with no call is sent back once when th
   try {
     model.words([{ acts: true, holds: false, ends: false, attacks: true, moves: true }]);
     world.dice(15, 4);
-    const before = corrections().length;
+    const before = 0; // model.script() clears the requests: only this turn's are listed
     await playerTurn("Avery läuft zum Goblin und greift ihn mit dem Langschwert an.", [
       reply({ text: "Avery duckt sich hinter sein Schild und sieht zum Goblin hinüber." }),
       reply({ calls: [call("pc_attack", { characterId: avery.id, targetEnemyId: goblin.id, weapon: "Longsword" })] }),
