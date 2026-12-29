@@ -629,7 +629,7 @@ await test("the combat minimum opens a fight and plays its next turn with the at
   // the one read below is one of those, still running. The test is about the
   // tools a fight's turn is offered, so he stands through it.
   patchSheet(listSheets(campaign.id)[0].id, { maxHp: 300, currentHp: 300 });
-  script = [{ call: "start_encounter", args: { enemies: [{ monster: "bandit" }, { monster: "bandit" }] } }, { content: "Steel rings as two bandits close in." }];
+  script = [{ call: "start_encounter", args: { enemies: [{ monster: "bandit" }, { monster: "bandit" }], ambush: "enemies" } }, { content: "Steel rings as two bandits close in." }];
   requests.length = 0;
   let turn = await playTurn(campaign.id);
   assert.equal(turn.status, "done", `the opening finished (${turn.status}): ${turn.error ?? ""}`);

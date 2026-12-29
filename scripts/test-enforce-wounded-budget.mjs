@@ -38,7 +38,12 @@ await test("two goblins against a rested level 1 pair are allowed; against the s
   assert.equal(world.encounter(), null);
   world.patch(bjark.id, { currentHp: sheetOf(bjark).maxHp });
   world.patch(kael.id, { currentHp: sheetOf(kael).maxHp });
-  const ok = await ai.invoke("start_encounter", goblins);
+  // Rested, two goblins are no wound's matter any more but still deadly for two
+  // level 1 characters, which the GM does not start on its own (r59 item C):
+  // one goblin is a fight it may.
+  const deadly = await ai.invoke("start_encounter", goblins);
+  assert.match(errorOf(deadly), /deadly for this party.*negotiation or an ambush/s);
+  const ok = await ai.invoke("start_encounter", { enemies: [{ monster: "goblin", count: 1 }], summary: "Sumpf" });
   assert.equal(ok.ok, true, errorOf(ok));
 });
 

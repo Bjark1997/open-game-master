@@ -64,7 +64,7 @@ import { fitStandIns, fittedLine, hostilesNotIn, unknownMonsterRefusal } from "@
 import { noFightRefusal } from "@/lib/dm/cast-foes-scene";
 import { notInFightLine } from "@/lib/dm/cast-foes-logic";
 import { repeatedWave } from "@/lib/dm/repeated-wave";
-import { fightingParty, keepThePeople, MAX_COMBATANTS, rosterBudget } from "@/lib/dm/party-budget";
+import { fightingParty, gmMayNotStart, keepThePeople, MAX_COMBATANTS, rosterBudget } from "@/lib/dm/party-budget";
 import { suggestEnemies } from "@/lib/bestiary";
 import { paintFightingCast } from "@/lib/dm/fight-portraits";
 import { arrivalSounds, carriedIndexes, enemyRequestSchema, enterHidden, fieldedStats, groupInitiatives, ledIndexes, pairLine, resolveEnemyRequests, UNSEEN_SPAWN_NOTE } from "@/lib/dm/encounter-spawn";
@@ -130,7 +130,7 @@ import { brokenTurn } from "@/lib/dm/morale-turn";
 import { settleFinding } from "@/lib/dm/enemy-found";
 import { sightedLine } from "@/lib/dm/enemy-found-logic";
 import { playStandInSpecial } from "@/lib/dm/enemy-special";
-import { characterCallUnasked, playerEndsTurnInWords, sentMeanwhile } from "@/lib/dm/player-word";
+import { characterCallUnasked, playerEndsTurnInWords, playersDeclareAttack, sentMeanwhile } from "@/lib/dm/player-word";
 import {
   applyExtraEncounterCall,
   EXTRA_ENCOUNTER_TOOL_NAMES,
@@ -453,6 +453,25 @@ function handleStartEncounter(
   if (tooDeadly) {
     return {
       error: `Too deadly for this party: adjusted XP ${stagedXp} vs an allowed ceiling of ${ceiling} (difficulty ${campaign.difficulty}${hpLeft < 1 ? `, the party has ${Math.round(hpLeft * 100)}% of its hit points left` : ""}). Use fewer or weaker enemies${hpLeft < 1 ? ", or let the party rest first" : ""}.${keepThePeople(campaign, partyLevels, standingRoster)} Good picks for this world: ${suggestionLines(campaign, sheets)}.`,
+      retry: true,
+    };
+  }
+
+  // The GM never starts a fight that is deadly for this party on its own (r57:
+  // "deadly for this party" and a warning, and both fresh campaigns ended in
+  // defeat). What lets it through: the players' own lines declare the attack,
+  // the foes spring it on them, the story prepared it, a companion turns on
+  // the party, the table chose the deadly difficulty, a person starts it.
+  if (
+    actor === "ai" &&
+    !prepared &&
+    args.ambush !== "enemies" &&
+    !resolved.some((entry) => entry.sheetFoe) &&
+    gmMayNotStart(campaign.difficulty, evaluation.verdict) &&
+    !playersDeclareAttack(campaign.id)
+  ) {
+    return {
+      error: `This fight is ${evaluation.verdict} for this party (adjusted XP ${stagedXp}, thresholds ${evaluation.thresholds.deadly} deadly) and the players did not choose it, so it was not started. Choose an easier encounter (fewer or weaker enemies), or let the players meet these foes as a negotiation or an ambush they can avoid; a fight the foes spring on the party is started with ambush "enemies". Good picks for this world: ${suggestionLines(campaign, sheets)}.`,
       retry: true,
     };
   }

@@ -102,3 +102,14 @@ export function rosterBudget(campaign: Pick<Campaign, "difficulty" | "gameSettin
   const stagedXp = staged.length === resolved.length ? evaluation.adjustedXp : evaluateEncounter(partyLevels, ...crs(staged)).adjustedXp;
   return { evaluation, ceiling, stagedXp, tooMany: resolved.filter((entry) => !entry.led).length > MAX_COMBATANTS, tooDeadly: stagedXp > ceiling };
 }
+
+// Whether the GM may not start a fight of this verdict on its own: "deadly for
+// this party" with a warning the engine then ignored ended both fresh level 1
+// campaigns of r57 in a party defeat. Refused unless the table chose the deadly
+// difficulty; what lets it through anyway is the caller's (the players' own
+// declared attack, foes springing it, a prepared fight, a person at the console).
+const DEADLY_VERDICTS: ReadonlySet<string> = new Set(["deadly", "beyond_deadly"]);
+const DEADLY_TABLES: ReadonlySet<string> = new Set(["deadly"]);
+export function gmMayNotStart(difficulty: string, verdict: string): boolean {
+  return !DEADLY_TABLES.has(difficulty) && DEADLY_VERDICTS.has(verdict);
+}

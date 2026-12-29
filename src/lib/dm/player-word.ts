@@ -696,6 +696,25 @@ export async function playerOnlyTalkedRead(campaignId: string, actor: Pick<DmTur
   return playerOnlyTalked(campaignId, actor);
 }
 
+// Whether a player's own line since the GM spoke declares an attack: English
+// by its own reading, any other language by the one kept reading's attacks
+// flag (prepareWordFor reads it before start_encounter). Unknown is false:
+// a deadly fight is never started on an unread line.
+export function playersDeclareAttack(campaignId: string): boolean {
+  const campaign = getCampaignById(campaignId);
+  if (!campaign) {
+    return false;
+  }
+  const lines = wordsSinceDm(campaignId).filter((line) => !line.intent?.card && line.characterId);
+  if (!lines.length) {
+    return false;
+  }
+  const text = lines.map((line) => line.content).join("\n\n");
+  return (campaign.gameSettings.tableLanguage ?? "english") === "english"
+    ? englishAttacks(text) || keptWordReading(campaign, text)?.attacks === true
+    : keptWordReading(campaign, text)?.attacks === true;
+}
+
 // The characters players play, when this turn's players only talked (above):
 // the ones a narration that tells them doing something is held to. Empty
 // otherwise, which asks the claims reader nothing more.
