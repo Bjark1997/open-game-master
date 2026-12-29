@@ -266,6 +266,7 @@ export function gateAiCall(name: string, rawArguments: string, ctx: GateContext)
     // Loot answers a find, never a look or a count of one's own purse; a party
     // moves when a player says it goes (player-word.ts).
     case "roll_treasure":
+    case "travel":
     case "move_party": {
       const held = name === "roll_treasure" ? lootLookedOnly(ctx.campaign.id, ctx.turn) : moveUnstated(ctx.campaign.id, ctx.turn);
       return held ? { result: held } : { args: rawArguments };

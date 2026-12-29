@@ -32,6 +32,7 @@ import type { Campaign } from "@/lib/db/campaigns";
 import { listEnemies } from "@/lib/db/encounters";
 import { englishAttacks, movedUnstatedRefusal, statesNoGoing, askedBuyRefusal, boughtAlreadyRefusal, askedCloseRefusal, lookedOnlyRefusal, lookedGiftRefusal, lookedLootRefusal, onlyLooks, onlyLooksNotAsks, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, speechNoDeedRefusal, unaskedRefusal, type PlayerWord } from "@/lib/dm/player-word-logic";
 import { keptWordReading, readWords } from "@/lib/dm/player-word-read";
+import type { WordReading } from "@/lib/dm/player-word-logic";
 import { LEAD_NOTE_PREFIX } from "@/lib/campaign-types";
 import { englishEndsTurn } from "@/lib/dm/claims-logic";
 import { declaresDeedInWords, declaresWalkInWords, turnEndInWords } from "@/lib/dm/turn-end-words-logic";
@@ -435,6 +436,14 @@ export function moveUnstated(campaignId: string, actor: Pick<DmTurn, "actor"> | 
   if (!lines.length || lines.some((line) => line.intent?.card)) {
     return null;
   }
+  // The one reading says the players only talked, asked, suggested or agreed
+  // to someone's proposal (r55: "ich würde vorschlagen wir gehen direkt zum
+  // turm" moved the party twice because a verb of going and a place stood in
+  // it): that decides, in every language, before any stem or other read.
+  const talked = keptWordReading(campaign, lines.map((line) => line.content).join("\n\n"));
+  if (talked?.moves === false && declaresNoDeed(talked)) {
+    return { error: movedUnstatedRefusal(), retry: true };
+  }
   // The turn's parting read, an independent reading of the same lines, found
   // someone walking somewhere ("Ich gehe zum Händler und frage ..."): that
   // states going whatever the word reading made of it. Kept by readParting
@@ -539,7 +548,7 @@ function spokenOnly(campaign: Campaign, skill?: string): string | null {
 // own gates hold what is particular to each; this is the one rule they share:
 // the character's player only talked. The tool list never changes (llama.cpp
 // prefix cache), so this is a refusal at call time.
-const DEED_FIELD: Record<string, string> = { damage_object: "characterId", pc_attack: "characterId", move_token: "characterId", lift: "characterId", mount_up: "characterId", party_stash: "characterId", request_roll: "characterId" };
+const DEED_FIELD: Record<string, string> = { damage_object: "characterId", pc_attack: "characterId", move_token: "characterId", lift: "characterId", mount_up: "characterId", party_stash: "characterId", request_roll: "characterId", use_item: "characterId", handle_item: "characterId", start_encounter: "" };
 const SWAY = new Set(["persuasion", "deception", "intimidation"]);
 // The checks whose attempt is the words said (speechNoDeed leaves them to the sway gate).
 const SPOKEN_SKILLS = new Set([...SWAY, "insight"]);
@@ -567,6 +576,11 @@ function deedCallSheets(name: string, args: Record<string, unknown>, sheets: rea
   }
   if (name === "party_stash" && args.do !== "stow") {
     return [];
+  }
+  // A fight the party starts is its heroes' blow; one the foes spring on them
+  // (ambush "enemies") is the world's and never held to what the players said.
+  if (name === "start_encounter") {
+    return args.ambush === "enemies" ? [] : [...sheets];
   }
   if (name === "group_check") {
     const named = Array.isArray(args.characterIds) && args.characterIds.length ? args.characterIds.map(find) : sheets;
@@ -604,6 +618,39 @@ function governedByWords(campaign: Campaign, actor: Pick<DmTurn, "actor"> | null
   return named.length ? { named, lines } : null;
 }
 
+// Whether a reading of the table's lines finds no deed in them: no act, look,
+// attack, move, purchase or end of turn declared.
+function declaresNoDeed(reading: WordReading): boolean {
+  return reading.acts === false && !reading.looks && !reading.attacks && !reading.moves && !reading.buys && !reading.ends;
+}
+
+// Whether the players of this turn only talked: the one kept reading of the
+// lines since the GM spoke declares no deed, by a character a player plays.
+// Out of a fight; unknown (no reading kept) is false, never a block. The
+// narration guards use it to tell a model that told a deed the players never
+// declared to tell it again without the deed, instead of sending it to roll
+// or move for it.
+export function playerOnlyTalked(campaignId: string, actor: Pick<DmTurn, "actor"> | null): boolean {
+  const campaign = getCampaignById(campaignId);
+  if (!campaign || actor?.actor !== "ai") {
+    return false;
+  }
+  const encounter = getActiveEncounter(campaignId);
+  if (leadDirected(campaignId) || (encounter && encounter.kind !== "scene")) {
+    return false;
+  }
+  const lines = wordsSinceDm(campaignId);
+  if (!lines.length || lines.some((line) => line.intent?.card)) {
+    return false;
+  }
+  const played = lines.some((line) => {
+    const full = line.characterId ? getSheetById(line.characterId) : null;
+    return full && !aiPlaysSheet(campaign, full);
+  });
+  const reading = played ? keptWordReading(campaign, lines.map((line) => line.content).join("\n\n")) : null;
+  return Boolean(reading && declaresNoDeed(reading));
+}
+
 // The refusal of a call that has a player's character do something, when the
 // one reading of this turn's lines (kept by prepareWordFor, the same single
 // read every other gate uses) found no deed in them: speech, a suggestion
@@ -619,7 +666,7 @@ export function speechNoDeed(campaignId: string, actor: Pick<DmTurn, "actor"> | 
     return null;
   }
   const reading = keptWordReading(campaign, held.lines.map((line) => line.content).join("\n\n"));
-  if (!reading || reading.acts !== false || reading.looks || reading.attacks || reading.moves || reading.buys || reading.ends) {
+  if (!reading || !declaresNoDeed(reading)) {
     return null;
   }
   if (name === "request_roll" || name === "group_check") {
@@ -692,13 +739,21 @@ export async function prepareWordFor(campaign: Campaign, actor: Pick<DmTurn, "ac
     }
   }
   if ((campaign.gameSettings.tableLanguage ?? "english") === "english") {
+    // English plain-types a walk in the first person (its own gate reads it);
+    // a suggestion told in the Say box or in quotes is read once, kept.
+    if (name === "move_party" || name === "travel") {
+      const lines = wordsSinceDm(campaign.id);
+      if (lines.length && !lines.some((line) => line.intent?.card) && onlySpoke(lines.map((line) => ({ content: line.content, card: null })), true)) {
+        await readWords(campaign, lines.map((line) => line.content).join("\n\n"));
+      }
+    }
     return;
   }
   // A state change after words that may only look: read them once (kept by
   // text, so one read a turn), for lookedOnly. Not grant_item: its gate
   // (giftLookedOnly) only uses a reading the turn already kept, so a turn that
   // grants an item adds no model call (test-reader-calls-per-turn).
-  if (name && (LOOK_GATED.has(name) || name === "complete_beat" || name === "roll_treasure" || name === "move_party" || name === "purchase" || name === "award_xp" || name === "party_award") && !getActiveEncounter(campaign.id)?.orderReady) {
+  if (name && (LOOK_GATED.has(name) || name === "complete_beat" || name === "roll_treasure" || name === "move_party" || name === "travel" || name === "purchase" || name === "award_xp" || name === "party_award") && !getActiveEncounter(campaign.id)?.orderReady) {
     const lines = wordsSinceDm(campaign.id);
     if (lines.length && !lines.some((line) => line.intent?.card)) {
       await readWords(campaign, lines.map((line) => line.content).join("\n\n"));

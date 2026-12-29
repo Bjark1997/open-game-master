@@ -1110,7 +1110,10 @@ export function uncheckedAttempt(
 
 // The way out when the deed truly could not fail is to tell it again as it
 // was: a GM may let the certain happen with no roll.
-export function uncheckedAttemptPrompt(attempt: Extract<NarrationClaim, { kind: "settled" }>): string {
+export function uncheckedAttemptPrompt(attempt: Extract<NarrationClaim, { kind: "settled" }>, talked = false): string {
+  if (talked) {
+    return talkedOnlyPrompt(attempt.name, attempt.quote);
+  }
   const watched = attempt.skill === "stealth" ? " with againstMonster naming who watches and no dc (the server rolls their Perception)" : " with a difficulty";
   return `[System] Your narration tells ${attempt.name}'s attempt with no check this turn ("${attempt.quote}"), so nothing has decided it yet. If it could go either way (someone could see or hear them, a fall, a lock or a foe could stop them), call request_roll for ${attempt.name}: characterId ${attempt.character}, kind skill_check, skill ${attempt.skill} (or the skill the try truly takes)${watched}, then narrate what the check decides. check_notice does not decide it: that tests what the party notices. If nothing could have stopped it, tell the moment again as it was.`;
 }
@@ -1138,11 +1141,24 @@ export function unmovedArrival(claims: readonly NarrationClaim[]): Extract<Narra
 // A place of another realm (issue 1352) is reached by a crossing, never by
 // move_party, which refuses it: the way out named there is travel with `to`,
 // which runs the voyage's days and lands the party when they are done.
+// The send-back for a deed the narration told for a player's character while
+// the players only talked, asked, suggested or agreed (the one reading of
+// their lines says no deed): the answer is the same telling without the deed,
+// never a roll or a move made for the player.
+export function talkedOnlyPrompt(who: string, quote: string): string {
+  const said = quote.length > 140 ? `${quote.slice(0, 137)}...` : quote;
+  return `[System] Your narration has ${who} do something ("${said}"), but their player only talked, asked, suggested or agreed: no player line says it is done, so nothing is rolled, moved or struck for them. Tell the moment again without it: let the companions answer in their own voices, with their own opinion (they may disagree), and the world react, then ask what the player does.`;
+}
+
 export function unmovedArrivalPrompt(
   arrival: Extract<NarrationClaim, { kind: "arrived" }>,
   here: string,
   across: { place: string; realm: string } | null = null,
+  talked = false,
 ): string {
+  if (talked) {
+    return talkedOnlyPrompt("the party", arrival.quote);
+  }
   if (across) {
     return `[System] Your narration has the party arrive at ${across.place} ("${arrival.quote}"), but nothing moved them: the map still has them at ${here}, and ${across.place} lies in ${across.realm}, another realm. move_party cannot take them there. If they set out, call travel with to "${across.place}", which runs the crossing's days and lands them only when it is done, then narrate from its result. If they are not there yet, tell the moment again as it is, without the arrival.`;
   }

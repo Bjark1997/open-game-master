@@ -610,7 +610,7 @@ export function statesNoGoing(lines: readonly Pick<WordLine, "content" | "card">
 
 // The answer to a move_party sent while no line says the party goes.
 export function movedUnstatedRefusal(): string {
-  return "No player line since the GM last spoke says the party goes or arrives anywhere: they only looked, asked or searched where they stand, so the party did not move. Describe what the characters find where they stand, then stop: move only when a player says they go.";
+  return "No player line since the GM last spoke says the party goes or arrives anywhere: they only talked, suggested, agreed, looked, asked or searched where they stand, so the party did not move. Describe what the characters find where they stand, then stop: move only when a player says they go.";
 }
 
 // Whether every line since the GM spoke only looks, asks or listens, with no

@@ -113,7 +113,7 @@ import { resumeBackstop } from "@/lib/dm/backstop-resume";
 import { aiPlaysSheet } from "@/lib/dm/companion-command";
 import { personRunsTable } from "@/lib/dm/enemies-due";
 import { beatClosedUnasked } from "@/lib/dm/ai-gate";
-import { declaredAttackWords, moveHeldOff, moveUnstated, playerDeclaresDeedInWords, playerEndsTurnInWords, prepareWordFor, snapshotAsksOnly, withoutLookedGains, wordsSnapshot } from "@/lib/dm/player-word";
+import { declaredAttackWords, playerOnlyTalked, moveHeldOff, moveUnstated, playerDeclaresDeedInWords, playerEndsTurnInWords, prepareWordFor, snapshotAsksOnly, withoutLookedGains, wordsSnapshot } from "@/lib/dm/player-word";
 import { declaredAttackPrompt, declaredTurnPrompt } from "@/lib/dm/turn-end-words-logic";
 import {
   narratorKeepsPromptStart,
@@ -2150,7 +2150,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
           tool_calls: echoedToolCalls,
         });
         answerRanAbove(fightOwnsFloor(campaignId), false);
-        turn.conversation.push({ role: "user", content: uncheckedAttemptPrompt(attempt) });
+        turn.conversation.push({ role: "user", content: uncheckedAttemptPrompt(attempt, playerOnlyTalked(campaignId, turn)) });
         saveDmTurn(turn);
         continue;
       }
@@ -2169,7 +2169,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
           tool_calls: echoedToolCalls,
         });
         answerRanAbove(fightOwnsFloor(campaignId), false);
-        turn.conversation.push({ role: "user", content: unmovedArrivalPrompt(arrival, here, placeAcrossRealms(campaignId, arrival.place)) });
+        turn.conversation.push({ role: "user", content: unmovedArrivalPrompt(arrival, here, placeAcrossRealms(campaignId, arrival.place), playerOnlyTalked(campaignId, turn)) });
         saveDmTurn(turn);
         continue;
       }
@@ -2599,11 +2599,11 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
         askedCheckNudged = true;
       }
       withdraw();
-      turn.conversation.push({ role: "user", content: deedOwed ? uncheckedAttemptPrompt(deedOwed) : askedCheckPrompt(asksOwed) });
+      turn.conversation.push({ role: "user", content: deedOwed ? uncheckedAttemptPrompt(deedOwed, playerOnlyTalked(campaignId, turn)) : askedCheckPrompt(asksOwed) });
     } else if (arrivalOwed && here) {
       arrivalNudged = true;
       withdraw();
-      turn.conversation.push({ role: "user", content: unmovedArrivalPrompt(arrivalOwed, here, placeAcrossRealms(campaignId, arrivalOwed.place)) });
+      turn.conversation.push({ role: "user", content: unmovedArrivalPrompt(arrivalOwed, here, placeAcrossRealms(campaignId, arrivalOwed.place), playerOnlyTalked(campaignId, turn)) });
     } else if (timeOwed) {
       clockNudged = true;
       withdraw();
