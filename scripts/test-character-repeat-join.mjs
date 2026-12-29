@@ -33,6 +33,10 @@ assert.equal(sheets.listSheetsForUser(world.campaignId, first.userId).length, 2)
 console.log("ok: the join route selects the requested existing character");
 const { updateGameSettings } = await import("../src/lib/db/campaigns.ts");
 updateGameSettings(world.campaignId, { multiCharacter: "one_active" });
+// The hero was left at 1 HP above only to prove a retry keeps progress. This part is about
+// the bench mid-fight, so the party is healed first: start_encounter's wounded ceiling
+// (r58) would otherwise refuse the goblin and the test would stop testing the bench.
+world.patch(original.id, { currentHp: original.maxHp });
 world.say("dm", "A goblin blocks the path.");
 await world.beginFight([{ monster: "goblin", count: 1 }]);
 const joinRequest = body => new Request("http://localhost/api/sheet", {
