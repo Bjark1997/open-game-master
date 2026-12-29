@@ -82,12 +82,21 @@ export function keepThePeople(campaign: Pick<Campaign, "difficulty" | "gameSetti
 // no more than MAX_COMBATANTS, and no more adjusted XP than the table's
 // difficulty allows. The fight itself, the prep readout and a prepared
 // fight scaled to the party all ask here.
-export function rosterBudget(campaign: Pick<Campaign, "difficulty" | "gameSettings">, partyLevels: number[], resolved: Array<Pick<ResolvedEnemyRequest, "stats" | "sheetFoe" | "led">>): RosterBudget {
+// `hpLeft`: the share of the fighting party's hit points still standing (0 to
+// 1). The thresholds are for a party at full strength, so a party at 5/12 and
+// 12/12 was handed the same ceiling as a rested one and lost the fight (r56:
+// two goblins, defeat). The ceiling shrinks with what is left, no further than
+// half, so a wounded party is offered a smaller fight, never none.
+export function woundedCeiling(ceiling: number, hpLeft: number): number {
+  return Math.round(ceiling * Math.min(1, Math.max(0.5, hpLeft)));
+}
+
+export function rosterBudget(campaign: Pick<Campaign, "difficulty" | "gameSettings">, partyLevels: number[], resolved: Array<Pick<ResolvedEnemyRequest, "stats" | "sheetFoe" | "led">>, hpLeft = 1): RosterBudget {
   // A controlled mount takes no turn: its XP counts, and it is no combatant
   // under the cap nor in the multiplier (issue 1055, ruling 3).
   const crs = (entries: typeof resolved): [number[], number[]] => [entries.filter((entry) => !entry.led).map((entry) => entry.stats.cr), entries.filter((entry) => entry.led).map((entry) => entry.stats.cr)];
   const evaluation = evaluateEncounter(partyLevels, ...crs(resolved));
-  const ceiling = encounterCeiling(campaign.difficulty, evaluation.thresholds.deadly);
+  const ceiling = woundedCeiling(encounterCeiling(campaign.difficulty, evaluation.thresholds.deadly), hpLeft);
   const companionsWhole = !ceilingHoldsCompanion(settingOf(campaign.gameSettings));
   const staged = resolved.filter((entry) => !(entry.sheetFoe?.kind === "turned" || (entry.sheetFoe?.kind === "returning" && companionsWhole)));
   const stagedXp = staged.length === resolved.length ? evaluation.adjustedXp : evaluateEncounter(partyLevels, ...crs(staged)).adjustedXp;

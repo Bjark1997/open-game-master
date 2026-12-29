@@ -19,7 +19,7 @@ export const startEncounterTool: ToolDef = {
   function: {
     name: "start_encounter",
     description:
-      "Begin combat with real, server-tracked enemies. The server refuses more than 8 combatants, or a fight past the XP ceiling for this party and difficulty.",
+      "Begin combat with real, server-tracked enemies. The server refuses more than 8 combatants, or a fight past the XP ceiling for this party and difficulty, which shrinks (to half) with the hit points the party has lost.",
     parameters: {
       type: "object",
       additionalProperties: false,

@@ -446,10 +446,13 @@ function handleStartEncounter(
   // the dead and a player's benched characters do not.
   const partyLevels = fightingParty(campaign, sheets).map((sheet) => sheet.level);
   fitStandIns(campaign, partyLevels, standingRoster);
-  const { evaluation, ceiling, stagedXp, tooDeadly } = rosterBudget(campaign, partyLevels, standingRoster);
+  const fighters = fightingParty(campaign, sheets);
+  const hpMax = fighters.reduce((sum, sheet) => sum + Math.max(1, sheet.maxHp), 0);
+  const hpLeft = hpMax ? fighters.reduce((sum, sheet) => sum + Math.max(0, Math.min(sheet.currentHp, sheet.maxHp)), 0) / hpMax : 1;
+  const { evaluation, ceiling, stagedXp, tooDeadly } = rosterBudget(campaign, partyLevels, standingRoster, hpLeft);
   if (tooDeadly) {
     return {
-      error: `Too deadly for this party: adjusted XP ${stagedXp} vs an allowed ceiling of ${ceiling} (difficulty ${campaign.difficulty}). Use fewer or weaker enemies.${keepThePeople(campaign, partyLevels, standingRoster)} Good picks for this world: ${suggestionLines(campaign, sheets)}.`,
+      error: `Too deadly for this party: adjusted XP ${stagedXp} vs an allowed ceiling of ${ceiling} (difficulty ${campaign.difficulty}${hpLeft < 1 ? `, the party has ${Math.round(hpLeft * 100)}% of its hit points left` : ""}). Use fewer or weaker enemies${hpLeft < 1 ? ", or let the party rest first" : ""}.${keepThePeople(campaign, partyLevels, standingRoster)} Good picks for this world: ${suggestionLines(campaign, sheets)}.`,
       retry: true,
     };
   }
