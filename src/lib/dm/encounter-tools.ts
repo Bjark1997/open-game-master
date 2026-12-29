@@ -174,6 +174,7 @@ import { pronePairs, settleEnemyRiders } from "@/lib/dm/enemy-rider-falls";
 import { settleMovedRiders } from "@/lib/dm/mount-tools";
 import { onFoot, riderCarriedBy, takesOwnTurn } from "@/lib/dm/mount-link";
 import { rollDeathSave } from "@/lib/dm/death";
+import { isDying } from "@/lib/dm/death-logic";
 import { risesWithVengeance } from "@/lib/dm/searing-vengeance";
 import { getBattleMapForEncounter, getTokenByRef, listHiddenRefIds, resetRoundBudgets, resetTurnBudgets } from "@/lib/db/battle-maps";
 import { tilesApart } from "@/lib/dm/board-reach";
@@ -1251,6 +1252,18 @@ function handleEndEncounter(
   // party's own people on the board (party-npcs-fight.ts).
   const allies = new Set(partyNpcRows(encounter, fought).map((row) => row.id));
   const standing = fought.filter((enemy) => enemy.status === "alive" && !isKnockedOut(enemy) && !allies.has(enemy.id)).map((enemy) => enemy.displayName);
+  // A hero lying at 0 HP with a foe still standing: the fight is not over, and
+  // closing it left the dying one with no turn to save in and no one to tell
+  // (r56 #80-#85). Only a "victory" the AI claims is held: a truce, the foes'
+  // flight, the party's flight or defeat still end it (both sides may stop with
+  // a hero dying), and a person at the console decides for themselves.
+  const downed = sheets.map((stale) => getSheetById(stale.id) ?? stale).filter((sheet) => isDying(sheet) && !encounter.awayIds?.includes(sheet.id));
+  if (turn.actor === "ai" && standing.length && downed.length && outcome === "victory") {
+    return {
+      error: `${downed.map((sheet) => sheet.name).join(" and ")} lies at 0 HP and ${standing.join(" and ")} still ${standing.length === 1 ? "stands" : "stand"}, so the fight is not over and nothing ended. Victory is only when every foe is beaten: play the foes' turns and let the fallen make their death saves, or end it as what it is (truce, party_fled). Do not narrate the fight as won.`,
+      retry: true,
+    };
+  }
   // Its creatures let go of whoever they held: none of them is in reach
   // once the fight is over (grapple.ts releaseGrapplesHeldByAny).
   releaseGrapplesHeldByAny(campaign, listEnemies(encounter.id).map((enemy) => enemy.id));
