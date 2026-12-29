@@ -100,6 +100,7 @@ import {
   REPEATED_NARRATION_PROMPT,
   freshPartOfRepeat,
   repeatsEarlierNarration,
+  addressesPlayer,
   withoutOrphanClosers,
 } from "@/lib/dm/narration-tidy-logic";
 import { liveStateFor, readReply, readTurnEndInWords, registeringNames, ruledFor, turnOverFor } from "@/lib/dm/claims";
@@ -206,7 +207,7 @@ import { getActiveEncounter, listEnemies } from "@/lib/db/encounters";
 import { turnAllSpent } from "@/lib/dm/turn-spent";
 import { answerLandedCards } from "@/lib/dm/turn-roll-answers";
 import { answerModelCall, CARDS_OUT, PARKED, resolveModelCall, WATCH_HELD } from "@/lib/dm/turn-resolve";
-import { argsObject, calledToolNames, companionQuestionTurn, ENCOUNTER_NAMES, linesOf, loadContext, MUTATION_NAMES, playerLinesSinceDm, proseOnlyTools, recentGmNarrations, recentRollsShown, rememberToolsSent, turnCalls, type TurnContext, turnLines, turnRolls } from "@/lib/dm/turn-context";
+import { playerAskedAgain, argsObject, calledToolNames, companionQuestionTurn, ENCOUNTER_NAMES, linesOf, loadContext, MUTATION_NAMES, playerLinesSinceDm, proseOnlyTools, recentGmNarrations, recentRollsShown, rememberToolsSent, turnCalls, type TurnContext, turnLines, turnRolls } from "@/lib/dm/turn-context";
 import { bindTurn, type CarriedTurn, haltOpeningTurn, type OpeningTurn, openTurn } from "@/lib/dm/turn-open";
 import { buildMapText } from "@/lib/dm/turn-encounter-state";
 import { cardReply, cardsPlayed, cardsToSettle, directCardKey, directCards, giveCardsBack } from "@/lib/dm/turn-cards";
@@ -1491,7 +1492,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // is dropped), so its prose is the only narration there will be, unless
     // it is an earlier passage said again (issue 942): that is asked for
     // anew below rather than posted as this turn's story.
-    const finalRepeat = finalCall && Boolean(narration) && repeatsEarlierNarration(narration, earlierNarrations());
+    const finalRepeat = finalCall && Boolean(narration) && repeatsEarlierNarration(narration, earlierNarrations()) && !playerAskedAgain(campaignId);
     if (finalRepeat) {
       finalRepeated = true;
     }
@@ -1957,10 +1958,14 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
         !toolCalls.length &&
         narration &&
         turn.narrationParts[turn.narrationParts.length - 1] === narration &&
-        repeatsEarlierNarration(narration, earlierNarrations())
+        repeatsEarlierNarration(narration, earlierNarrations()) &&
+        !playerAskedAgain(campaignId)
       ) {
         repeatNudged = true;
-        turn.narrationParts.pop();
+        // Kept as the turn's last resort (withheld): a model that cannot say
+        // anything new after being asked still answers with it, never with
+        // "The GM had no answer".
+        holdBack();
         turn.conversation.push({ role: "assistant", content: visibleText || "", ...carried });
         turn.conversation.push({ role: "user", content: REPEATED_NARRATION_PROMPT });
         saveDmTurn(turn);
@@ -2982,10 +2987,15 @@ async function narrateAfterToolLeak(context: TurnContext, turn: DmTurn, partRead
   // only a plan keeps nothing, and finalize writes the empty-turn line
   // rather than the plan. There is no second rescue.
   const lastRead = prose ? await readLastReply(campaign, turn, sheets, prose, ritualReadingHint(context, turn)) : null;
-  const read = lastRead ? withoutOrphanClosers(withoutAsides(prose, lastRead.claims, campaign.gameSettings.tableLanguage)) : "";
+  const readAsides = lastRead ? withoutOrphanClosers(withoutAsides(prose, lastRead.claims, campaign.gameSettings.tableLanguage)) : "";
+  // The reader took the whole reply for asides, and it is a telling that
+  // speaks to the player's character in the second person (r54 #95): with no
+  // second rescue, it stands instead of "The GM had no answer". Known tool
+  // talk still goes (metaQuotes via withoutAsides with no claims).
+  const read = readAsides || (lastRead && prose && addressesPlayer(prose) ? withoutOrphanClosers(withoutAsides(prose, [], campaign.gameSettings.tableLanguage)) : "");
   // An earlier passage said again is no narration of this turn (issue 942).
   const earlierPassages = recentGmNarrations(campaignId);
-  const again = Boolean(read) && repeatsEarlierNarration(read, earlierPassages);
+  const again = Boolean(read) && repeatsEarlierNarration(read, earlierPassages) && !playerAskedAgain(campaignId);
   // A second copy keeps what is new in it, if anything: the table is answered
   // and never shown an error for a repeat (freshPartOfRepeat).
   const narration = again ? (repeated ? freshPartOfRepeat(read, earlierPassages) : "") : read;

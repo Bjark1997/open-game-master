@@ -13,7 +13,8 @@ import { isOocAnswer } from "@/lib/dm/ooc-question";
 import type { TurnLine } from "@/lib/dm/left-out-logic";
 import type { ParsedToolCall } from "@/lib/dm/rolls";
 import { collectExchanges } from "@/lib/dm/engine-boundary";
-import { REPEAT_LOOKBACK } from "@/lib/dm/narration-tidy-logic";
+import { REPEAT_LOOKBACK, askedAgain } from "@/lib/dm/narration-tidy-logic";
+import { stopWordsFor } from "@/lib/language/language";
 import { companionQuestionOnly } from "@/lib/dm/dialogue-turn-logic";
 import type { TurnCall } from "@/lib/dm/intent-logic";
 import { elsewhereBySheet, sceneHistory } from "@/lib/dm/party-split";
@@ -175,6 +176,22 @@ export function recentGmNarrations(campaignId: string): string[] {
     .filter((message) => message.authorType === "dm")
     .slice(-REPEAT_LOOKBACK)
     .map((message) => message.content);
+}
+
+// Whether the players' lines since the GM last spoke ask what a player asked
+// earlier in the stretch the repeat guard looks back over: then an answer that
+// repeats an earlier narration is the honest one and no model failure.
+export function playerAskedAgain(campaignId: string): boolean {
+  const campaign = getCampaignById(campaignId);
+  if (!campaign) {
+    return false;
+  }
+  const messages = listRecentMessages(campaignId, REPEAT_LOOKBACK * 8);
+  const lastDm = messages.map((message) => message.authorType).lastIndexOf("dm");
+  const spoken = (message: CampaignMessage) => message.authorType === "player" && !message.content.startsWith("(ooc)") && message.intent?.card !== "reaction";
+  const now = messages.slice(lastDm + 1).filter(spoken).map((message) => message.content);
+  const before = messages.slice(0, lastDm + 1).filter(spoken).map((message) => message.content);
+  return now.length > 0 && askedAgain(now, before, stopWordsFor(campaign.gameSettings.tableLanguage));
 }
 
 // Every message of the GM's last stretch of the story, for the paragraph

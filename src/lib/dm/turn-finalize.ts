@@ -61,7 +61,7 @@ import { settleTableWait } from "@/lib/dm/table-wait";
 import { wakeDm } from "@/lib/dm/wake";
 import { dmTurnTools, dmTurnTuning } from "@/lib/dm/turn-tools";
 import { handleLocationCall } from "@/lib/dm/turn-location";
-import { forgetToolsSent, playerLinesSinceDm, recentGmMessages, recentGmNarrations, turnCalls, type TurnContext } from "@/lib/dm/turn-context";
+import { forgetToolsSent, playerAskedAgain, playerLinesSinceDm, recentGmMessages, recentGmNarrations, turnCalls, type TurnContext } from "@/lib/dm/turn-context";
 
 // Whether a reply is owed to a group the scene is not with, once this one is
 // written: the turn that follows cuts to them.
@@ -154,6 +154,9 @@ export function finalize(context: TurnContext, turn: DmTurn, failed: string, spo
   // A paragraph pasted from one of the GM's newest passages is not told
   // again (issues 1104 and 1109).
   // Nor is a player's own line of this beat, copied out as a paragraph.
+  // Unless the players asked again what they asked before: the same answer
+  // is then the honest one (r54 #95, a dead town asked four times).
+  const askedAgain = playerAskedAgain(campaignId);
   let narrationParts = withoutRepeatedParagraphs(withoutEarlierPassages(
     withoutPlayerEchoes(
       tableNarrationParts(
@@ -164,14 +167,14 @@ export function finalize(context: TurnContext, turn: DmTurn, failed: string, spo
       ),
       playerLinesSinceDm(campaignId).map((line) => line.content),
     ),
-    recentGmNarrations(campaignId),
-  ), recentGmMessages(campaignId));
+    askedAgain ? [] : recentGmNarrations(campaignId),
+  ), askedAgain ? [] : recentGmMessages(campaignId));
   // Both cuts above leave a reply that is nothing but old paragraphs as it
   // is, for the send-back to ask anew (turn.ts repeatNudged, once). A reply
   // that still is one after that is never posted word for word (play run 39,
   // K6#11: the previous turn's paragraph, shown again): its fresh paragraphs
   // stand, else the player reads what the turn's tools did (emptyTurnLine).
-  const told = recentGmNarrations(campaignId);
+  const told = askedAgain ? [] : recentGmNarrations(campaignId);
   if (narrationParts.length && repeatsEarlierNarration(narrationParts.join("\n\n"), told)) {
     const fresh = freshPartOfRepeat(narrationParts.join("\n\n"), told);
     narrationParts = fresh ? [fresh] : [];

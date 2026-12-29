@@ -5,7 +5,7 @@
 // Dependency-free so scripts/test-narration-tidy.mjs can import it directly.
 
 import { enoughLeft } from "./claims-logic.ts";
-import { namesPattern, textKey } from "../language/text-logic.ts";
+import { namesPattern, searchWords, textKey } from "../language/text-logic.ts";
 import { withoutOocLabels } from "./ooc-question.ts";
 import { emphasisSpans, QUOTE, quotedText, setPiece, speechMarkLeft, UNSPOKEN_MARKS, withoutCutSentences, type SentenceCut } from "./quote-logic.ts";
 import { ARC_MARKER, DM_TOOL_NAME_PATTERN, withoutRollMarkers, withoutWithdrawnPassage } from "./tool-text.ts";
@@ -585,6 +585,42 @@ export function speechVarietyNote(line: string): string {
 // the cut then took both (issue 1265). Qwen3.6-35B searched an inn for a
 // counter-phrase, the table watched a whole reply stream, and read only the
 // inscription it found and "The Mark of Ash." once the paste was gone.
+// Whether the players' lines now ask what an earlier line of theirs asked: the
+// same content words (first five letters of each, the table language's stop
+// words left out), at least three in every four of the larger set. A
+// repeated question is rightly answered the same way (r54 #95: the player
+// asked a dead town the same thing four times and the repeat guard threw
+// every honest answer away); the guard is for a model that ignores a NEW line.
+export function askedAgain(now: readonly string[], before: readonly string[], stops: ReadonlySet<string>): boolean {
+  const stems = (text: string) => new Set(searchWords(text, stops).map((word) => word.slice(0, 5)));
+  const current = stems(now.join(" "));
+  const key = (text: string) => textKey(text).replace(/\s+/g, " ").trim();
+  return before.some((line) => {
+    const earlier = stems(line);
+    if (!current.size || !earlier.size) {
+      return key(now.join(" ")) === key(line);
+    }
+    const shared = [...current].filter((stem) => earlier.has(stem)).length;
+    return shared >= 2 && shared * 3 >= Math.max(current.size, earlier.size) * 2;
+  });
+}
+
+// Whether a reply addresses the player's character in the second person and
+// has no first person of the narrator's own: "Du stehst auf dem leeren Platz"
+// is a telling in du-form (some tables ask for one), "I'll check the map
+// first" is the narrator's plan. The reader's aside claims may take the
+// first for the second; when nothing else is left, the telling stands.
+// Words of the table languages that write a second person with a word of its
+// own; a language that is not listed keeps the reader's reading.
+const SECOND_PERSON_WORDS = new Set(["you", "your", "du", "dich", "dir", "dein", "deine", "deinen", "tu", "toi", "ton", "ta", "tes", "vous", "votre", "usted", "vos", "ti", "tus", "voce", "teu", "ты", "тебя", "тебе", "твой", "ваш", "вы", "jij", "jouw", "deg", "dig", "din"]);
+const FIRST_PERSON_WORDS = new Set(["i", "ich", "j", "yo", "io", "eu", "ik", "jag", "jeg", "я", "me", "mir", "mich", "mi", "my", "mein", "meine"]);
+export function addressesPlayer(text: string): boolean {
+  const words = textKey(text.replace(/[„“”"«»]/g, " ")).split(" ").filter(Boolean);
+  const second = words.filter((word) => SECOND_PERSON_WORDS.has(word)).length;
+  const first = words.filter((word) => FIRST_PERSON_WORDS.has(word)).length;
+  return second >= 1 && first === 0;
+}
+
 export function repeatsEarlierNarration(text: string, earlier: readonly string[]): boolean {
   return earlier.some((previous) => repeatsNarration(text, previous)) || repeatsPassages(text, earlier);
 }
