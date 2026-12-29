@@ -1224,9 +1224,10 @@ export function fellUntold(narration: string, upAtStart: ReadonlySet<string>, no
     if (!upAtStart.has(sheet.id) || !(sheet.currentHp <= 0 || sheet.deathSaves?.dead)) {
       return [];
     }
-    const key = textKey(sheet.name);
-    const stem = key.length > 4 ? key.slice(0, -1) : key;
-    return told.some((word) => word.startsWith(stem)) ? [] : [sheet.name];
+    // Each word of the name counts ("Kael Brandfels" is told by "Kael" or
+    // by "Brandfels"), each by its stem.
+    const stems = textKey(sheet.name).split(/\s+/).filter((part) => part.length >= 3).map((part) => (part.length > 4 ? part.slice(0, -1) : part));
+    return told.some((word) => stems.some((stem) => word.startsWith(stem))) ? [] : [sheet.name];
   });
 }
 

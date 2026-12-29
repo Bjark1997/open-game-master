@@ -53,6 +53,15 @@ const TOLD = {
   russian: ["Каэл падает и больше не двигается.", "Разбойник смеётся.", "Дыхание Каэла слабое."],
   english: ["Kael collapses and does not move.", "The bandit laughs.", "Kael's breath is shallow."],
 };
+await test("(iii-b) a hero with a two-word name is told when the telling names either word, in any language", () => {
+  for (const [language, [named]] of Object.entries(TOLD)) {
+    const first = language === "russian" ? "Каэл" : "Kael";
+    const sheets = [{ id: "k", name: `${first} Brandfels`, currentHp: 0, deathSaves: null }];
+    assert.deepEqual(fellUntold(named, new Set(["k"]), sheets), [], `${language}: the first name alone`);
+    assert.deepEqual(fellUntold("Brandfels stürzt.", new Set(["k"]), sheets), [], `${language}: the surname alone`);
+    assert.deepEqual(fellUntold("Der Räuber lacht.", new Set(["k"]), sheets), [`${first} Brandfels`], language);
+  }
+});
 await test("(iii) a character at 0 whom the telling does not name is found; one it names, in any language or inflection, is not", () => {
   for (const [language, [named, other, inflected]] of Object.entries(TOLD)) {
     const name = language === "russian" ? "Каэл" : "Kael";

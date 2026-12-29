@@ -321,7 +321,9 @@ async function stageBlast() {
   await kit.endFight();
   await kit.fight(3);
   for (const hero of [kara, iris, sefa, vex]) {
-    world.patch(hero.id, { currentHp: hero.maxHp, conditions: [], conditionMeta: {} });
+    // Hit points no 8d6 can empty: a friend the blast takes to 0 is owed a telling
+    // (engine-boundary.ts fellUntold), which is its own test, not this one's.
+    world.patch(hero.id, { maxHp: 400, currentHp: 400, conditions: [], conditionMeta: {} });
   }
   world.patch(vex.id, { spellcasting: { ...world.sheet(vex.id).spellcasting, slots: { 1: { max: 4, used: 0 }, 2: { max: 3, used: 0 }, 3: { max: 2, used: 0 } } } });
   const [near, close, far] = world.enemies();

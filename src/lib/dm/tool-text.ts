@@ -139,6 +139,8 @@ const SYSTEM_OPENINGS = [
   // turn-end-words-logic.ts declaredAttackPrompt, which opens on the
   // player's own quoted words.
   "A player declared an attack \\(",
+  // engine-boundary.ts fellUntoldPrompt, which opens on the fallen names.
+  "[^\\n]*? taken down to 0 hit points this turn",
 ];
 const SERVER_TAGS = [
   "Table note\\]",
