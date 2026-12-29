@@ -12,6 +12,7 @@ import "./lib/enforce-campaign.mjs";
 import { openWorld } from "./lib/enforce-world.mjs";
 import { suite } from "./lib/enforce-harness.mjs";
 import { combatKit, TRAINED } from "./lib/enforce-combat.mjs";
+const { setCompanionCommander } = await import("../src/lib/db/sheets.ts");
 
 const { test, finish } = suite("test-enforce-party-conduct");
 const relationships = await import("../src/lib/db/relationships.ts");
@@ -29,6 +30,8 @@ async function table({ gameSettings = {}, companion = {} } = {}) {
   });
   assert.equal(added.ok, true, added.error);
   const seren = world.sheets().find((entry) => entry.name === "Seren");
+  // A companion starts with the GM playing her fights; this table has a solo player who took her command.
+  setCompanionCommander(seren.id, world.owner.id);
   world.patch(seren.id, { abilities: BODY, currentHp: seren.maxHp });
   const standing = (approval, who = kael) => {
     const bond = relationships.ensureRelationship({ campaignId: world.campaignId, characterId: who.id, characterName: who.name, subjectKind: "companion", subjectName: "Seren" });

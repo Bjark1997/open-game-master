@@ -39,6 +39,7 @@ const { conscienceSecretLines } = await import("../src/lib/dm/conscience.ts");
 const { recordBeat } = await import("../src/lib/dm/beats.ts");
 const { passiveScore } = await import("../src/lib/dm/check-tools.ts");
 const { computeSheetDerived } = await import("../src/lib/srd/index.ts");
+const { setCompanionCommander } = await import("../src/lib/db/sheets.ts");
 const whispers = await import("../src/lib/db/dm-whispers.ts");
 const rolls = await import("../src/lib/db/rolls.ts");
 
@@ -57,6 +58,8 @@ async function table({ gameSettings = {}, companion = {}, hero = {} } = {}) {
   });
   assert.equal(added.ok, true, added.error);
   const sheet = world.sheets().find((entry) => entry.name === (companion.name ?? "Seren"));
+  // A companion starts with the GM playing her fights; these tests are about a solo player who took her command.
+  setCompanionCommander(sheet.id, world.owner.id);
   const row = () => npcs.listNpcs(world.campaignId).find((npc) => npc.companionSheetId === sheet.id);
   // An even temper, so the numbers below are the deeds' and the values'
   // alone: a nature that makes a deed land harder is relationship-logic's.

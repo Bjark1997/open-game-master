@@ -2,9 +2,8 @@
 // out of fights, their voice and their choices; in a fight a companion may
 // follow a player's orders instead, the way a tactics game hands the whole
 // party to the one person playing it. The sheet's commandedBy names that
-// player (null: the DM plays the turns). A party companion who joins a table
-// with one player and an AI storyteller starts under that player's command
-// (defaultCommander); whoever steers the story changes it on the companion's
+// player (null: the DM plays the turns, the default for every new companion).
+// (none by default: the GM plays them); the player or whoever steers the story changes it on the companion's
 // card in the Party panel (PATCH /companions/[characterId]).
 //
 // On a commanded companion's turn the floor is the commander's: the Hand, the
@@ -218,14 +217,13 @@ export function gmCompanionReactor(campaign: Campaign, userId: string, character
   return sheet?.isCompanion && sheet.campaignId === campaign.id && dmPlaysTurn(campaign, entry) ? sheet : null;
 }
 
-// The player a companion joining this table follows in fights: the one
-// player at a table the AI runs. Nobody (the DM) when a person narrates,
-// when several players share the table, and for a guest who comes for one
-// scene or fight.
-export function defaultCommander(campaign: Campaign, kind: "party" | "guest"): string | null {
-  if (kind !== "party" || hasHumanDm(campaignSeats(campaign))) {
-    return null;
-  }
-  const players = commandingPlayers(campaign);
-  return players.length === 1 ? players[0] : null;
+// The player a companion joining this table follows in fights: nobody, the GM
+// plays them. A companion the GM wrote handed the fight's turns to the one
+// player by default, and a companion who joined in the middle of a fight stood
+// on "You" for minutes while the foes' turns resolved around it (r56, Faen:
+// Vex went to 0 HP). The player who wants the tactics-game hand takes it on the
+// companion's card in the Party panel (PATCH /companions/[characterId]); tables
+// that already chose keep their choice.
+export function defaultCommander(_campaign: Campaign, _kind: "party" | "guest"): string | null {
+  return null;
 }

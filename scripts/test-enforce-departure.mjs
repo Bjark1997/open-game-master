@@ -21,6 +21,7 @@ import { openWorld } from "./lib/enforce-world.mjs";
 import { suite } from "./lib/enforce-harness.mjs";
 
 const { test, finish } = suite("test-enforce-departure");
+const { setCompanionCommander } = await import("../src/lib/db/sheets.ts");
 const npcs = await import("../src/lib/db/npcs.ts");
 const relationships = await import("../src/lib/db/relationships.ts");
 const campaigns = await import("../src/lib/db/campaigns.ts");
@@ -64,6 +65,8 @@ async function table({ gameSettings = {}, axes = {}, heroes = 1, level = 1, comp
   });
   assert.equal(added.ok, true, added.error);
   const sheet = world.sheets().find((entry) => entry.name === "Seren");
+  // A companion starts with the GM playing her fights; these tests are about a solo player who took her command.
+  setCompanionCommander(sheet.id, world.owner.id);
   const row = () => npcs.listNpcs(world.campaignId).find((npc) => npc.name === "Seren");
   npcs.patchNpcAgency(row().id, { personality: { drive: 0, diligence: 0, boldness: 0, warmth: 0, empathy: 0, composure: 0, ...axes } });
   const pc = party[0];

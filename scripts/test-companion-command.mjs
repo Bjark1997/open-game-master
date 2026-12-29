@@ -87,16 +87,12 @@ async function route(world, path, method, body, user) {
 const command = (world, pip, commandedBy, user = world.owner) =>
   route(world, { route: "companions/[characterId]", params: { characterId: pip.id } }, "PATCH", { commandedBy }, user);
 
-await test("A party companion joining a one-player table the AI runs follows that player; a guest, a shared table and a person's table keep the DM", async () => {
+await test("A companion joining any table starts with the GM playing their turns in fights: a one-player table too, a party companion, a guest, a person's table (r56: Faen stood on 'You' while the foes resolved)", async () => {
   const { world, kara } = await table();
-  assert.equal(defaultCommander(world.campaign(), "party"), world.owner.id);
+  assert.equal(defaultCommander(world.campaign(), "party"), null);
   assert.equal(defaultCommander(world.campaign(), "guest"), null);
   const made = finalizeNewCompanion(world.campaign(), 1, { ...world.sheet(kara.id), name: "Wren", portrait: { url: "/assets/portraits/wren.webp" } }, "party", "wry").sheet;
-  assert.equal(made.commandedBy, world.owner.id, "the creation path left the companion to the DM");
-  const guest = finalizeNewCompanion(world.campaign(), 1, { ...world.sheet(kara.id), name: "Guard" }, "guest", "stern").sheet;
-  assert.equal(guest.commandedBy, null);
-  world.addHero({ name: "Brom" });
-  assert.equal(defaultCommander(world.campaign(), "party"), null, "two players share the table");
+  assert.equal(made.commandedBy, null, "the creation path handed the turns to the player");
   const { world: run } = await table();
   setDmMode(run.campaignId, "human", run.owner.id);
   assert.equal(defaultCommander(run.campaign(), "party"), null, "a person narrates");
