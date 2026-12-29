@@ -107,3 +107,14 @@ export function companionQuestionOnly(lines: readonly string[], companionNames: 
   }
   return spokenTo;
 }
+
+// What the narrator is told when the players' lines only ask a companion
+// something (the turn that answers without thinking, above): the voice and
+// the substance of the answer, once for every companion and language. "I
+// cannot say" to a question about the companion's own state, a script line
+// ("Kael: “...”") and "you all" to one player were what the quick answers
+// gave (play run 5). The English words are the server's; the model answers in
+// the table's language.
+export const COMPANION_ANSWER_CUE =
+  "[Companion answer] The players only asked a companion something. Answer in that companion's own voice, as a narrated line with a short action tag (Kael shrugs: \u201c...\u201d), never as a script line \"Name: \u201c...\u201d\". Answer the question asked with something concrete from the scene and their sheet: how they are, what they carry, see or were told. Never \"I cannot say\" about their own state or what is in plain view, and never invent a door, exit or place the scene does not hold. One player's hero is addressed as \"you\" for that player alone, never as a group.";
+

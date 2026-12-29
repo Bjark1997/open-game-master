@@ -38,6 +38,38 @@ await test("A question to a companion answers without thinking; an action, or a 
   assert.deepEqual(thinking(), [true], "a question to nobody named thinks as before");
 });
 
+// What the model is told for such a turn (the answer's voice and substance),
+// and only for such a turn: an action carries nothing of it.
+await test("A quick answer that wraps itself in one pair of marks is kept, not swapped for the 'cannot say' line, in every language; a quoted second voice is not", async () => {
+  const { dialogueAnswer } = await import("../src/lib/dm/direct-npc-question.ts");
+  const speaker = { id: "n", name: "Nim", kind: "pc" };
+  const ANSWERS = [
+    ["de", "„Mir geht es gut, nur die Schulter zieht.“"],
+    ["fr", "«Je vais bien, l'épaule tire un peu.»"],
+    ["es", "\"Estoy bien, el hombro duele.\""],
+    ["it", "«Sto bene, la spalla tira.»"],
+    ["ru", "«Я в порядке, плечо ноет.»"],
+    ["en", "\"I'm fine, the shoulder aches.\""],
+  ];
+  for (const [language, line] of ANSWERS) {
+    const got = dialogueAnswer(JSON.stringify({ answer: line }), speaker, language === "en");
+    assert.ok(got && !/["“”„«»]/u.test(got) && got.length > 20, `${language}: ${got}`);
+  }
+  assert.equal(dialogueAnswer(JSON.stringify({ answer: "Er sagt: \"Ich gehe.\"" }), speaker, false), null);
+  assert.equal(dialogueAnswer(JSON.stringify({ answer: "<b>x</b>" }), speaker, true), null);
+});
+
+await test("A turn that only asks a companion carries the answer instruction; an action does not", async () => {
+  const sent = () => JSON.stringify(model.requests[0].messages);
+  await turn("Sera fragt Nim: „Wie weit ist es noch zum Turm?“", [reply({ text: "Nim deutet nach Norden. „Eine Stunde, schätze ich.“" })]);
+  assert.match(sent(), /\[Companion answer\]/);
+  assert.match(sent(), /own voice/);
+  assert.match(sent(), /never as a script line/);
+  assert.match(sent(), /concrete/);
+  await turn("Sera durchsucht die Kisten im Lagerraum.", [reply({ text: "Zwischen alten Säcken findet Sera nur Staub." })]);
+  assert.doesNotMatch(sent(), /\[Companion answer\]/);
+});
+
 // What the question asks for decides, not its question mark: a companion
 // asked to do a thing (pick a lock, heal, look for something) is asked for a
 // deed, and the call that rolls or casts it comes from a model that thinks.

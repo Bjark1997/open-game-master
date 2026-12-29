@@ -102,6 +102,8 @@ import { factionsBlockFor } from "@/lib/dm/faction-attention";
 import { getActiveEncounter } from "@/lib/db/encounters";
 import { suggestEnemies } from "@/lib/bestiary";
 import { heroFell } from "@/lib/characters/fallen-logic";
+import { COMPANION_ANSWER_CUE, companionQuestionOnly } from "@/lib/dm/dialogue-turn-logic";
+import { isNarration } from "@/lib/dm/ooc-question";
 import { buildEncounterState } from "@/lib/dm/turn-encounter-state";
 import { compactTurnTools, dmTurnTools, dmTurnToolTokens, dmTurnTuning, measureTurnTools, profileSignals } from "@/lib/dm/turn-tools";
 import { directCards, returnStaleCards } from "@/lib/dm/turn-cards";
@@ -270,6 +272,13 @@ export async function openTurn(
         witnessIds: npcs.filter((npc) => npc.companionSheetId === sheet.id).map((npc) => npc.id),
       })),
     ], listActiveFacts(campaignId), campaign.gameSettings.tableLanguage));
+    // And a line that only asks a companion something: the voice and substance
+    // of the answer (dialogue-turn-logic.ts COMPANION_ANSWER_CUE).
+    const elsewhereNow = elsewhereBySheet(campaignId, context.sheets);
+    const asked = history.slice(history.findLastIndex((entry) => isNarration(entry)) + 1).filter((entry) => entry.authorType === "player");
+    if (asked.length && !asked.some((entry) => entry.intent) && companionQuestionOnly(asked.map((entry) => entry.content), context.sheets.filter((sheet) => sheet.isCompanion && !sheet.summon && !heroFell(sheet) && !elsewhereNow.has(sheet.id)).map((sheet) => sheet.name), campaign.gameSettings.tableLanguage)) {
+      factCue = [COMPANION_ANSWER_CUE, factCue].filter(Boolean).join("\n\n");
+    }
   }
 
   // A player answering someone who just spoke to them
