@@ -117,7 +117,7 @@ import { resumeBackstop } from "@/lib/dm/backstop-resume";
 import { aiPlaysSheet } from "@/lib/dm/companion-command";
 import { personRunsTable } from "@/lib/dm/enemies-due";
 import { beatClosedUnasked } from "@/lib/dm/ai-gate";
-import { declaredAttackWords, playerOnlyTalked, playerOnlyTalkedRead, talkedHeroes, moveHeldOff, moveUnstated, playerDeclaresDeedInWords, playerEndsTurnInWords, prepareWordFor, snapshotAsksOnly, withoutLookedGains, wordsSnapshot } from "@/lib/dm/player-word";
+import { declaredAttackWords, playerOnlyTalked, playerOnlyTalkedRead, talkedHeroes, moveHeldOff, moveUnstated, playerDeclaresDeedInWords, playerEndsTurnInWords, prepareWordFor, snapshotAsksOnly, startTalkRead, withoutLookedGains, wordsSnapshot } from "@/lib/dm/player-word";
 import { declaredAttackPrompt, declaredTurnPrompt } from "@/lib/dm/turn-end-words-logic";
 import {
   narratorKeepsPromptStart,
@@ -381,6 +381,9 @@ export async function startDmTurn(campaignId: string, carried: CarriedTurn = {})
     history = listRecentMessages(campaignId, 400);
   }
   history = sceneHistory(campaign, history);
+  // The one reading of the players' lines starts now, beside everything the
+  // opening still does, so the first call can be told what kind of turn it is.
+  const talkRead = startTalkRead(campaignId);
   // And the players' own words are read for whether they part the party
   // this turn: a small narrator moves "the party" when one slips off alone.
   await readParting(campaign, history);
@@ -412,7 +415,7 @@ export async function startDmTurn(campaignId: string, carried: CarriedTurn = {})
   setJobStage("setting_scene");
   let opened: { context: TurnContext; turn: DmTurn } | null;
   try {
-    opened = await openTurn(campaign, history, pendingWhispers, opening, carried);
+    opened = await openTurn(campaign, history, pendingWhispers, opening, carried, talkRead);
   } catch (error) {
     haltOpeningTurn(campaignId, opening, error);
     return;

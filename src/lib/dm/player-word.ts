@@ -36,6 +36,7 @@ import { matchWeapon } from "@/lib/srd/weapons";
 import { contentName } from "@/lib/content/names";
 import { localeOfTableLanguage } from "@/lib/i18n/locale";
 import type { WordReading } from "@/lib/dm/player-word-logic";
+import { TALK_ONLY_CUE } from "@/lib/dm/dialogue-turn-logic";
 import { LEAD_NOTE_PREFIX } from "@/lib/campaign-types";
 import { englishEndsTurn } from "@/lib/dm/claims-logic";
 import { declaresDeedInWords, declaresWalkInWords, turnEndInWords } from "@/lib/dm/turn-end-words-logic";
@@ -655,26 +656,14 @@ export function playerOnlyTalked(campaignId: string, actor: Pick<DmTurn, "actor"
 // player wrote and the one reading is not kept yet (the early read runs as the
 // reply streams, but a turn may not have started it); `text` is what to read.
 function talkedState(campaignId: string, actor: Pick<DmTurn, "actor"> | null): { state: "talked" | "deed" | "unknown" | "none"; campaign?: Campaign; text?: string } {
-  const campaign = getCampaignById(campaignId);
-  if (!campaign || actor?.actor !== "ai") {
+  if (actor?.actor !== "ai") {
     return { state: "none" };
   }
-  const encounter = getActiveEncounter(campaignId);
-  if (leadDirected(campaignId) || (encounter && encounter.kind !== "scene")) {
+  const found = talkLines(campaignId);
+  if (!found) {
     return { state: "none" };
   }
-  const lines = wordsSinceDm(campaignId);
-  if (!lines.length || lines.some((line) => line.intent?.card)) {
-    return { state: "none" };
-  }
-  const played = lines.some((line) => {
-    const full = line.characterId ? getSheetById(line.characterId) : null;
-    return full && !aiPlaysSheet(campaign, full);
-  });
-  if (!played) {
-    return { state: "none" };
-  }
-  const text = lines.map((line) => line.content).join("\n\n");
+  const { campaign, text, lines } = found;
   const reading = keptWordReading(campaign, text);
   if (reading) {
     return { state: declaresNoDeed(reading) ? "talked" : "deed", campaign, text };
@@ -686,6 +675,71 @@ function talkedState(campaignId: string, actor: Pick<DmTurn, "actor"> | null): {
     return { state: "none" };
   }
   return { state: "unknown", campaign, text };
+}
+
+// The lines a talk-only reading is about: every line a player of a character
+// they play wrote since the GM spoke, out of a fight, with no card among them
+// and no lead's direction. Null when there is nothing such to read.
+function talkLines(campaignId: string) {
+  const campaign = getCampaignById(campaignId);
+  if (!campaign) {
+    return null;
+  }
+  const encounter = getActiveEncounter(campaignId);
+  if (leadDirected(campaignId) || (encounter && encounter.kind !== "scene")) {
+    return null;
+  }
+  const lines = wordsSinceDm(campaignId);
+  if (!lines.length || lines.some((line) => line.intent?.card)) {
+    return null;
+  }
+  const played = lines.some((line) => {
+    const full = line.characterId ? getSheetById(line.characterId) : null;
+    return full && !aiPlaysSheet(campaign, full);
+  });
+  return played ? { campaign, lines, text: lines.map((line) => line.content).join("\n\n") } : null;
+}
+
+// Lines longer than this are not read ahead of the first call: a long post is
+// rarely a bare suggestion, and its read would not be ready in a few seconds.
+const EARLY_READ_CHARS = 700;
+
+// Starts the one word reading of the players' lines at the turn's start, beside
+// the prompt's build, so the first call can be told what kind of turn it is
+// (dialogue-turn-logic.ts TALK_ONLY_CUE). It is the same kept read every gate
+// uses, under the same key: a turn still pays for it once.
+export function startTalkRead(campaignId: string): Promise<unknown> {
+  const found = talkLines(campaignId);
+  // English is read by the server's own first-person rules and pays no model
+  // call for it here, as before; a proposal in it is found by onlyProposes.
+  if (!found || found.text.length > EARLY_READ_CHARS || (found.campaign.gameSettings.tableLanguage ?? "english") === "english") {
+    return Promise.resolve(null);
+  }
+  return readWords(found.campaign, found.text).catch(() => null);
+}
+
+// Waits for that read, but never longer than `ms`: a reader that is slow or
+// down leaves the turn as it was, with no directive.
+export async function awaitTalkRead(read: Promise<unknown>, ms = 3000): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([read, new Promise((resolve) => (timer = setTimeout(resolve, ms)))]);
+  clearTimeout(timer);
+}
+
+// The directive for a turn whose kept reading finds no deed in the players'
+// lines, or "" (a deed, a look, no reading, a fight). One source of truth with
+// playerOnlyTalked: both read the kept reading of the same lines.
+export function talkTurnCue(campaignId: string): string {
+  const found = talkLines(campaignId);
+  if (!found) {
+    return "";
+  }
+  const reading = keptWordReading(found.campaign, found.text);
+  if (reading) {
+    return declaresNoDeed(reading) ? TALK_ONLY_CUE : "";
+  }
+  const english = (found.campaign.gameSettings.tableLanguage ?? "english") === "english";
+  return english && onlyProposes(found.lines.map((line) => ({ content: line.content, card: null }))) ? TALK_ONLY_CUE : "";
 }
 
 // Whether the players only talked, reading their lines now when no reading is

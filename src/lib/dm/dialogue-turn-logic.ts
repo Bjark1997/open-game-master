@@ -118,3 +118,15 @@ export function companionQuestionOnly(lines: readonly string[], companionNames: 
 export const COMPANION_ANSWER_CUE =
   "[Companion answer] The players only asked a companion something. Answer in that companion's own voice, as a narrated line with a short action tag (Kael shrugs: \u201c...\u201d), never as a script line \"Name: \u201c...\u201d\". Answer the question asked with something concrete from the scene and their sheet: how they are, what they carry, see or were told. Never \"I cannot say\" about their own state or what is in plain view, and never invent a door, exit or place the scene does not hold. One player's hero is addressed as \"you\" for that player alone, never as a group.";
 
+
+// What the narrator is told, last in the prompt, when the one reading of the
+// players' lines finds no deed in them: they only talked, asked, suggested or
+// agreed. The prompt's own words ("[Name | attempt]", "Resolve what the players
+// just did") read a proposal as something to carry out, and Lauf 5 told the
+// deed in the text in 6 of 6 clear cases ("wir könnten schauen ob die Wachen
+// einen Schlüssel haben" -> "Bjark knickt in die Knie ... findet den Ring").
+// Said once, in English, for every table language and for a table of one hero
+// too (the world and its people answer then); the model answers in the
+// table's language.
+export const TALK_ONLY_CUE =
+  "[This turn] The player only talked, asked or suggested. Their character does nothing now, and nothing is found, entered, taken or changed. Let the companions and the world react in words: companions answer the question or the idea, have their own opinion, may disagree or bring another idea. Then end by asking the player what they decide.";

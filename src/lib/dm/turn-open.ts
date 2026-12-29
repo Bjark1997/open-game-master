@@ -102,6 +102,7 @@ import { factionsBlockFor } from "@/lib/dm/faction-attention";
 import { getActiveEncounter } from "@/lib/db/encounters";
 import { suggestEnemies } from "@/lib/bestiary";
 import { heroFell } from "@/lib/characters/fallen-logic";
+import { awaitTalkRead, talkTurnCue } from "@/lib/dm/player-word";
 import { COMPANION_ANSWER_CUE, companionQuestionOnly } from "@/lib/dm/dialogue-turn-logic";
 import { isNarration } from "@/lib/dm/ooc-question";
 import { buildEncounterState } from "@/lib/dm/turn-encounter-state";
@@ -113,6 +114,7 @@ import { loadContext, recentRollsShown, type TurnContext } from "@/lib/dm/turn-c
 // (src/lib/dm/retry-turn.ts): the director's one-turn steer, which that
 // prompt already took, so it is neither lost nor taken twice.
 export type CarriedTurn = { directorBlock?: string };
+
 
 // The halt for a narrator that is not up yet (issue #925): the turn waits
 // for it rather than packing its prompt against a window nobody reported.
@@ -133,6 +135,8 @@ export async function openTurn(
   pendingWhispers: ReturnType<typeof listPendingPlayerWhispers>,
   opening: OpeningTurn,
   carried: CarriedTurn = {},
+  // The word read started at the turn's start (player-word.ts startTalkRead).
+  talkRead: Promise<unknown> = Promise.resolve(),
 ): Promise<{ context: TurnContext; turn: DmTurn } | null> {
   const campaignId = campaign.id;
   // The window decides the tool profile and every budget below, so the
@@ -175,9 +179,16 @@ export async function openTurn(
   // this prompt or below this narration.
   opening.stage = "searching_lore";
   setJobStage("searching_lore");
-  const retrieval = isStageEnabled(stages, "retrieval")
-    ? await buildTurnRetrieval(campaign, history, toolTokens)
-    : { variantRulesBlock: renderVariantRules(campaign.gameSettings.variantRules), houseRulesBlock: "", loreBlock: "" };
+  // The word read the turn's start began is awaited beside it (at most ~3 s,
+  // normally done long before): its result tells the narrator what kind of
+  // turn this is (TALK_ONLY_CUE below), so it must be in before the prompt.
+  const [retrieval] = await Promise.all([
+    (async () =>
+      isStageEnabled(stages, "retrieval")
+        ? await buildTurnRetrieval(campaign, history, toolTokens)
+        : { variantRulesBlock: renderVariantRules(campaign.gameSettings.variantRules), houseRulesBlock: "", loreBlock: "" })(),
+    awaitTalkRead(talkRead),
+  ]);
   opening.stage = "setting_scene";
   setJobStage("setting_scene");
   history = sceneHistory(campaign, listRecentMessages(campaignId, 400));
@@ -280,6 +291,9 @@ export async function openTurn(
       factCue = [COMPANION_ANSWER_CUE, factCue].filter(Boolean).join("\n\n");
     }
   }
+  // The one reading says the players only talked, asked, suggested or agreed:
+  // the narrator is told so, last in the prompt.
+  const turnCue = !oocOnly && !pendingWhispers.length && !getActiveEncounter(campaignId) ? talkTurnCue(campaignId) : "";
 
   // A player answering someone who just spoke to them
   // (src/lib/dm/conversation-logic.ts): the reply is that person's answer,
@@ -382,6 +396,7 @@ export async function openTurn(
   const promptState: DmGameState = {
       campaign,
       factCue,
+      turnCue,
       ruleContext,
       steadyRules: tuning.steadyTools,
       // The window the prompt is actually being built against; without this

@@ -81,7 +81,8 @@ const show = (name) => console.log(`   ${name}: ${reads().length} reads: ${reads
 await test("a talk is read once for each thing", async () => {
   await play("Ich setze mich zu Garrick und frage nach der Glocke.", [reply({ text: `"Die hat seit dem Winter keiner läuten hören", sagt Garrick und stellt den Krug ab.${TAIL}` })]);
   show("talk");
-  assert.deepEqual(reads(), ["party_split", "player_word", "claims", "item_moves"]);
+  // The players' words are read at the turn's start (r62), beside the parting read, so the first call can be told what kind of turn it is.
+  assert.deepEqual(reads(), ["player_word", "party_split", "claims", "item_moves"]);
 });
 
 const FINAL = `"Dann beeilt euch", sagt Garrick und schiebt den Riegel zurück. Kalte Luft zieht herein, und der Weg zum Ufer liegt offen vor euch.${TAIL}`;
@@ -92,7 +93,7 @@ await test("the last reply of a turn that spends its four calls is read once, fo
   const note = "Ich trage das gleich noch in die Liste ein.";
   const message = await play("Ich packe Seil und Fackeln zusammen.", fourCalls(`${FINAL} ${note}`), { claims: [[{ kind: "aside", quote: note }, { kind: "speaker", ref: garrick.id, quote: "Dann beeilt euch" }]] });
   show("action, four calls");
-  assert.deepEqual(reads(), ["party_split", "claims", "item_moves"]);
+  assert.deepEqual(reads(), ["player_word", "party_split", "claims", "item_moves"]);
   const [kinds] = claimsReads();
   for (const kind of ["aside", "cast", "fight_start", "speaker"]) {
     assert.ok(kinds.includes(kind), `${kind} was not asked: ${kinds}`);
@@ -131,7 +132,7 @@ const key = { kind: "item", who: kara.id, change: "gains", item: "nasser Schlüs
 await test("an action told in two replies is read once for the things both move, and the one its tool recorded is not booked twice", async () => {
   const message = await play("Ich nehme den Schlüssel.", [reply({ text: GIFT, calls: [grant("Nasser Schlüssel")] }), reply({ text: AFTER })], { items: [[key]] });
   show("action, item");
-  assert.deepEqual(reads(), ["party_split", "claims", "claims", "item_moves"]);
+  assert.deepEqual(reads(), ["player_word", "party_split", "claims", "claims", "item_moves"]);
   assert.ok(itemReads()[0].includes(GIFT) && itemReads()[0].includes(AFTER), "one read of both passages");
   assert.match(message.content, /legt ihn dir in die Hand/);
   assert.equal(calls().filter((kind) => kind === "story").length, 2);
@@ -286,11 +287,15 @@ const ONE = await slotTable(0);
 await test("a server with one slot is asked only once the reply is whole, and not at all when it called a tool", async () => {
   const first = slow(`Der Müller schüttelt den Kopf und schweigt eine Weile.${TAIL}`, [], 300);
   await ONE.go("Ich warte auf seine Antwort.", WORDS, first);
-  assert.equal(first.seen.during, 0, "the read would have taken the turn's prompt");
+  // r62: the one read runs at the turn's start, before the first call, so on a
+  // server with one slot it never lands between two calls of the reply; it is
+  // already in when the reply begins, and it is still the only one.
+  assert.equal(first.seen.during, 1, "the read was made before the reply began");
   assert.equal(calls().filter((kind) => kind === "player_word").length, 1);
+  assert.ok(calls().indexOf("player_word") < calls().indexOf("story"), "read before the first call");
   const second = slow(`Du legst Seil und Haken bereit.${TAIL}`, [call("grant_item", { characterId: ONE.hero.id, items: [{ item: "Seil", tags: [] }] })], 300);
   await ONE.go("Ich nehme das Seil vom Haken.", WORDS, second, [reply({ text: `Das Seil liegt schwer über deiner Schulter.${TAIL}` })]);
-  assert.equal(calls().filter((kind) => kind === "player_word").length, 0);
+  assert.equal(calls().filter((kind) => kind === "player_word").length, 1, "one read for the turn, whatever the reply calls");
 });
 ONE.close();
 
