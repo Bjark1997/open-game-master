@@ -19073,7 +19073,12 @@
     "Threads of destiny are being tied…": "Fäden des Schicksals werden geknüpft…",
     "Storm clouds gather on the horizon…": "Am Horizont ziehen Sturmwolken auf…",
     "The GM adds another red string to the murder board…": "Der SL spannt einen weiteren roten Faden an die Pinnwand…",
-    "The GM plots something you'll regret…": "Der SL plant etwas, das du bereuen wirst…"
+    "The GM plots something you'll regret…": "Der SL plant etwas, das du bereuen wirst…",
+    "victory": "Sieg",
+    "enemies fled": "Feinde geflohen",
+    "party fled": "Gruppe geflohen",
+    "party defeated": "Gruppe besiegt",
+    "truce": "Waffenruhe"
   },
   "contexts": {
     "Transcript": {
