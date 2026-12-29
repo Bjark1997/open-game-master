@@ -268,6 +268,16 @@ export function finishEncounter(
     ...(gearBack.length ? { gearBack: `Let go of as they fell, now ${gearBack.join("; ")}.` } : {}),
     ...(swallowedOut ? { swallowedOut } : {}),
     outcome,
+    // r57 Lauf 3/4: after a defeat the story stood still, every line of the
+    // player answered "you are unconscious" for ever. The server wakes the
+    // stable by the world clock (death.ts wakeStable), and the clock only
+    // moves when the GM moves it.
+    ...(outcome === "party_defeated"
+      ? {
+          afterDefeat:
+            "A defeat is not the end of the story. Continue it now: the party lies there (unconscious and stable, or dying) and time passes: call pass_time for the hours they lie there (the stable regain 1 hit point when their hours are over, as the notes above say), then tell what the victors did meanwhile (left them for dead, took their gear, carried them off as captives) and what the first one to wake finds, and end by asking the player what they do. Never answer a player's line with 'you are unconscious' more than once.",
+        }
+      : {}),
     ...(guestsGone.length
       ? {
           guestsDismissed: `${guestsGone.join(", ")} left with the scene; narrate the parting.`,

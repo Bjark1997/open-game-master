@@ -98,6 +98,23 @@ await test("(iv) a refused action of a hero at 0 hit points carries the note to 
   assert.match(verdict.note, /unconscious and dying/);
 });
 
+await test("(v) a defeat ending tells the model to continue the story: time passes, the stable wake, ask what the player does", async () => {
+  world.patch(bjark.id, { currentHp: world.sheet(bjark.id).maxHp });
+  world.say("dm", "Räuber lauern.");
+  world.dice([1]);
+  world.dice([1, 20]);
+  await world.invoke("end_encounter", { outcome: "truce" });
+  world.dice([1]);
+  world.dice([1, 20]);
+  const started = await ai.invoke("start_encounter", { enemies: [{ monster: "bandit", count: 1 }], summary: "Räuber" });
+  world.clearDice();
+  assert.equal(started.ok ?? started.result?.ok, true, errorOf(started));
+  const ended = await ai.invoke("end_encounter", { outcome: "party_defeated" });
+  const text = JSON.stringify(ended);
+  assert.match(text, /afterDefeat/);
+  assert.match(text, /call pass_time/);
+});
+
 await test("(vi) a companion added in play and one from the builder's route both start with the GM playing their turns", async () => {
   const { aiPlaysSheet } = await import("../src/lib/dm/companion-command.ts");
   const { getCampaignById } = await import("../src/lib/db/campaigns.ts");
