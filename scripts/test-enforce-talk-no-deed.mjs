@@ -62,6 +62,9 @@ for (const [language, [agree, suggest]] of Object.entries(LINES)) {
     assert.match(errorOf(await ai.invoke("move_party", { name: "Der Turm", visionClear: false, layoutDescription: "Ein Turm." })), /says the party goes/);
     assert.match(errorOf(await ai.invoke("travel", { to: "Der Turm" })), /says the party goes/);
     assert.match(errorOf(await ai.invoke("use_item", { characterId: hero.id, item: "Torch" })), /only talked/);
+    // A night's rest proposed or asked about is not taken either.
+    scene(language, suggest, { ...TALK, asks: true });
+    assert.match(errorOf(await ai.invoke("take_rest", { kind: "long" })), /only talked/);
     assert.ok(model.wordRequests.length <= 1, "the words are read once");
   });
 

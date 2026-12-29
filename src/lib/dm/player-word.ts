@@ -555,7 +555,7 @@ function spokenOnly(campaign: Campaign, skill?: string): string | null {
 // own gates hold what is particular to each; this is the one rule they share:
 // the character's player only talked. The tool list never changes (llama.cpp
 // prefix cache), so this is a refusal at call time.
-const DEED_FIELD: Record<string, string> = { damage_object: "characterId", pc_attack: "characterId", move_token: "characterId", lift: "characterId", mount_up: "characterId", party_stash: "characterId", request_roll: "characterId", use_item: "characterId", handle_item: "characterId", start_encounter: "" };
+const DEED_FIELD: Record<string, string> = { damage_object: "characterId", pc_attack: "characterId", move_token: "characterId", lift: "characterId", mount_up: "characterId", party_stash: "characterId", request_roll: "characterId", use_item: "characterId", handle_item: "characterId", start_encounter: "", take_rest: "" };
 const SWAY = new Set(["persuasion", "deception", "intimidation"]);
 // The checks whose attempt is the words said (speechNoDeed leaves them to the sway gate).
 const SPOKEN_SKILLS = new Set([...SWAY, "insight"]);
@@ -588,6 +588,11 @@ function deedCallSheets(name: string, args: Record<string, unknown>, sheets: rea
   // (ambush "enemies") is the world's and never held to what the players said.
   if (name === "start_encounter") {
     return args.ambush === "enemies" ? [] : [...sheets];
+  }
+  // A night's sleep or an hour's rest is the party's own doing: suggested,
+  // asked about ("sollen wir übernachten?") or agreed to, it does not happen.
+  if (name === "take_rest") {
+    return [...sheets];
   }
   if (name === "group_check") {
     const named = Array.isArray(args.characterIds) && args.characterIds.length ? args.characterIds.map(find) : sheets;
