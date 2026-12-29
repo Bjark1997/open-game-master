@@ -33,8 +33,14 @@ export type ToolResult = (ToolError & { [key: string]: unknown }) | { [key: stri
 // The error and its kind alone, out of an engine result that carries them
 // among fields of its own (canAct's reason, a budget's ok: false), which are
 // not the model's to read.
-export function toolError(refusal: ToolError): ToolError {
-  return "retry" in refusal ? { error: refusal.error, retry: true } : { error: refusal.error, refused: refusal.refused };
+// A refusal may carry a note for the model alone beside its error: a hero at
+// 0 HP says to narrate them unconscious and dying and ask nothing of their
+// player (r57 Lauf 4: after the party fell the narration asked the hero
+// "Möchtest du dich bewegen und angreifen?"). The words of `error` stay the
+// ones the table's own screens translate (can-act.ts).
+export function toolError(refusal: ToolError & { note?: string }): ToolError {
+  const plain: ToolError = "retry" in refusal ? { error: refusal.error, retry: true } : { error: refusal.error, refused: refusal.refused };
+  return typeof refusal.note === "string" ? Object.assign(plain, { note: refusal.note }) : plain;
 }
 
 // A call whose arguments its schema refused: what the call needs, then each

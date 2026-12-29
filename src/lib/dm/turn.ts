@@ -87,6 +87,8 @@ import {
   unmovedArrival,
   unmovedArrivalPrompt,
   talkedOnlyPrompt,
+  fellUntold,
+  fellUntoldPrompt,
   passedTime,
   untoldTime,
   untoldTimePrompt,
@@ -896,6 +898,11 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
   // only talked, and the quotes of such deeds a retelling could not mend
   // (cut at the end, as a refused change is).
   let heroActNudged = false;
+  // Who stood above 0 hit points when the turn began, and the one send-back
+  // for a character the tools took to 0 that the narration never mentions
+  // (r57 Lauf 3: "Kael falls!" stood in a note and no telling named him).
+  let fellNudged = false;
+  const upAtStart = new Set(sheets.filter((sheet) => sheet.currentHp > 0 && !sheet.deathSaves?.dead).map((sheet) => sheet.id));
   const heroActQuotes: string[] = [];
   let talkedRead: Promise<boolean> | null = null;
   const talkedOnce = () => (talkedRead ??= playerOnlyTalkedRead(campaignId, turn));
@@ -2223,6 +2230,24 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
         });
         answerRanAbove(fightOwnsFloor(campaignId), false);
         turn.conversation.push({ role: "user", content: unmovedArrivalPrompt(arrival, here, placeAcrossRealms(campaignId, arrival.place), playerOnlyTalked(campaignId, turn)) });
+        saveDmTurn(turn);
+        continue;
+      }
+      // A character the tools took to 0 hit points this turn whom the telling
+      // never names (a note posted for the skipped enemy turns is not the
+      // narration): sent back once to tell what happened to them.
+      const fell = !finalCall && toolsLeft && !fellNudged && keptProse() ? fellUntold(turn.narrationParts.join("\n"), upAtStart, sheets.flatMap((sheet) => getSheetById(sheet.id) ?? [])) : [];
+      if (fell.length) {
+        fellNudged = true;
+        holdBack();
+        turn.conversation.push({
+          role: "assistant",
+          ...carried,
+          content: visibleText || "",
+          tool_calls: echoedToolCalls,
+        });
+        answerRanAbove(fightOwnsFloor(campaignId), false);
+        turn.conversation.push({ role: "user", content: fellUntoldPrompt(fell) });
         saveDmTurn(turn);
         continue;
       }

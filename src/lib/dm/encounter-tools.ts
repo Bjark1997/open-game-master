@@ -1004,8 +1004,23 @@ function placeInitiativeRoll(
   return `Combat begins. Initiative order: ${describeOrder(encounter)}.${
     actFirst.length
       ? ` ${actFirst.join(" and ")} act${actFirst.length === 1 ? "s" : ""} first: call enemy_attack for each now, then narrate and stop.`
-      : ` It is ${current?.name}'s turn; narrate the scene and stop for their action.`
+      : ` ${firstTurnLine(campaign, current)}`
   }${FIGHT_CAST_NOTE}`;
+}
+
+// Whose turn opens the fight, told to the model. A player's: narrate and stop
+// for them. A companion the GM plays (or a hero the other side dominates):
+// the model plays that turn now, with tools, and never asks a player what
+// the companion does (r57 Lauf 3: Kael was current and the narration asked
+// "Bjark, was tust du?", so the fight stood still until Kael fell).
+function firstTurnLine(campaign: Campaign | null, current: Encounter["order"][number] | undefined, round = "", lead = "It is"): string {
+  if (!current) {
+    return "Narrate the scene and stop for the first action.";
+  }
+  if (campaign && current.kind === "pc" && (isCompanionUserId(current.userId) || dmPlaysTurn(campaign, current))) {
+    return `${lead} ${current.name}'s turn${round}, and ${current.name} is a character you play, not a player's: play that turn now with the tools (pc_attack, cast_at_enemy or take_action with characterId ${current.characterId}), then end_turn, and go on until a player's turn comes. Do not ask a player what ${current.name} does.`;
+  }
+  return `${lead} ${current.name}'s turn${round}; narrate the scene and stop for their action.`;
 }
 
 // The whole party was surprised: round 1 belongs to the enemies. The order
@@ -1055,7 +1070,7 @@ function openAfterAmbush(
     ahead.length
       ? ` ${ahead.join(" and ")} ${ahead.length === 1 ? "comes" : "come"} before ${current?.name} in the order and ${ahead.length === 1 ? "acts" : "act"} a second time, for round 2.`
       : ""
-  } Then it is ${current?.name}'s turn (round 2); narrate and stop for their action.`;
+  } Then ${firstTurnLine(campaign, current, " (round 2)", "it is")}`;
 }
 
 // Deadlock guard: if combat is stuck collecting initiative with nothing

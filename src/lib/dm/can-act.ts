@@ -74,7 +74,7 @@ const KIND_WORDS: Record<ActKind, string> = {
   free: "act",
 };
 
-function refuse(reason: CannotActReason, refusal: ToolError): CanActResult {
+function refuse(reason: CannotActReason, refusal: ToolError & { note?: string }): CanActResult {
   return { ok: false, reason, ...refusal };
 }
 
@@ -188,7 +188,7 @@ export function canAct(input: {
   if (sheet.currentHp <= 0 && !holdsOn(sheet)) {
     return refuse(
       "down",
-      { error: `${sheet.name} is at 0 HP and cannot ${what}. They act again once they are healed above 0.`, refused: "rules" },
+      { error: `${sheet.name} is at 0 HP and cannot ${what}. They act again once they are healed above 0.`, refused: "rules", note: "The character lies unconscious and dying (their turns are death saves the server rolls): say so in the story, ask their player nothing, and go on with the other characters' turns." },
     );
   }
   const stoppedBy = incapacitatedBy(sheet.conditions);

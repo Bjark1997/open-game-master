@@ -1212,3 +1212,25 @@ export function unrolledEnemyBlowPrompt(clause: string): string {
 export function unrolledDamagePrompt(clause: string): string {
   return `[System] Your narration states a damage or healing figure that no tool rolled this turn ("${clause}"), so it has not happened: no hit points changed, and the sheets the table reads do not show it. If that blow belongs in the story, resolve it now with its tool and narrate from the result: start_encounter first when no fight is running, then the attack or spell tool on the turn of whoever acts; apply_hazard or apply_damage for a trap, a fall or anything outside a fight. Otherwise write the moment again without it. Never state a hit or a miss the server did not return, and never a figure.`;
 }
+
+// The party members who stood above 0 hit points when the turn began, are at 0
+// or dead now, and whom the narration never names (any word starting with the
+// name's stem, so an inflected name in Russian or German still counts). An
+// omission, so no claim of the reader is needed and no model call: the tools'
+// own results moved the sheet. Names are returned as the sheet writes them.
+export function fellUntold(narration: string, upAtStart: ReadonlySet<string>, now: ReadonlyArray<{ id: string; name: string; currentHp: number; deathSaves?: { dead?: boolean } | null }>): string[] {
+  const told = textKey(narration).split(/\s+/);
+  return now.flatMap((sheet) => {
+    if (!upAtStart.has(sheet.id) || !(sheet.currentHp <= 0 || sheet.deathSaves?.dead)) {
+      return [];
+    }
+    const key = textKey(sheet.name);
+    const stem = key.length > 4 ? key.slice(0, -1) : key;
+    return told.some((word) => word.startsWith(stem)) ? [] : [sheet.name];
+  });
+}
+
+export function fellUntoldPrompt(names: readonly string[]): string {
+  const who = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+  return `[System] ${who} ${names.length > 1 ? "were" : "was"} taken down to 0 hit points this turn (the tools' results say so), but your narration never tells what happened to ${names.length > 1 ? "them" : names[0]}. Tell the whole moment again and include it: how ${who} ${names.length > 1 ? "fall" : "falls"} (unconscious and dying, or dead if the results say dead), in the story's own words, with no figure the tools did not give. Then go on.`;
+}
