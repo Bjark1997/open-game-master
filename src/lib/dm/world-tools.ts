@@ -457,7 +457,7 @@ export function handleRollTreasure(
     suggestedMagicItems: items,
     note:
       (share > 0
-        ? `${share} gp paid to each of ${recipients.length}; the server moved the coin.`
+        ? `${share} gp paid to each of ${recipients.length} (${recipients.map((sheet) => sheet.name).join(", ")}), ${share * recipients.length} gp in all, split and not doubled; the server moved the coin. Tell the table that figure: a line that has one of them find ${share * recipients.length} or ${share} for themselves alone disagrees with the sheets. If only one finder takes it, call roll_treasure with that one characterId.`
         : "This challenge yields no coin.") +
       (items
         ? ` A hoard this size tends to hold about ${items} magic item${items === 1 ? "" : "s"}; hand any out with grant_item.`

@@ -48,5 +48,27 @@ await test("A payment out of the purse is never held by it.", async () => {
   assert.equal(error(spent), null, JSON.stringify(spent));
 });
 
+await test("A mixed group (a hero and a companion the AI plays) shares one roll: the sheets gain what the result says in all, nothing is paid twice, and the note names the split.", async () => {
+  const joined = await world.invoke("add_companion", { name: "Kael", class: "rogue", race: "human", gender: "Male", level: 1, personality: "Dry.", kind: "party" });
+  assert.equal(joined.ok, true, joined.error);
+  const kael = world.sheet(joined.result.characterId);
+  ai.fresh();
+  const heroBefore = gold(kesh);
+  const kaelBefore = world.sheet(kael.id).gold;
+  const paid = await ai.invoke("roll_treasure", { cr: 1, characterIds: [kesh.id, kael.id], reason: "Taschen" });
+  assert.equal(error(paid), null, JSON.stringify(paid));
+  const out = paid.result ?? paid;
+  const heroGain = gold(kesh) - heroBefore;
+  const kaelGain = world.sheet(kael.id).gold - kaelBefore;
+  assert.equal(heroGain, kaelGain, "an even split");
+  assert.equal(heroGain + kaelGain, out.totalGold, "the sheets gained what the result says in all");
+  assert.match(String(out.note), new RegExp(`${out.totalGold} gp in all`));
+  assert.match(String(out.note), /Kesh, Kael/);
+  // The same call again in the turn pays nothing more.
+  const again = await ai.invoke("roll_treasure", { cr: 1, characterIds: [kesh.id, kael.id], reason: "Taschen" });
+  assert.equal(gold(kesh) - heroBefore, heroGain, "a repeat paid again");
+  assert.equal((again.result ?? again).repeat, true);
+});
+
 world.close();
 await finish();
