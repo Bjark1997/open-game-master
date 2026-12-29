@@ -138,8 +138,8 @@ import { partingOwed, readParting, sceneCutDue, sceneHistory } from "@/lib/dm/pa
 import { noteUnrecordedDeeds } from "@/lib/dm/deed-claims";
 import { recordDeclaredDeeds, settleStoryMoves } from "@/lib/dm/story-moves-settle";
 import { itemsReadable, openItems, readItemMoves, settleItemClaims, standingClaims } from "@/lib/dm/item-claims";
-import { heldChangesOf } from "@/lib/dm/held-changes";
 import { coinBesidePurchases, handOffsBesideRolls, heldBack, refusedClaims, rollingBeat, unrecordedItemsPrompt } from "@/lib/dm/item-claims-logic";
+import { heldChangesOf } from "@/lib/dm/held-changes";
 import { callsAfterRoll, heldForRoll, waitsForRoll } from "@/lib/dm/roll-order-logic";
 import { claimsByPassage, claimsLeft, type ItemClaim } from "@/lib/dm/item-read-logic";
 import { exchangeWords } from "@/lib/dm/story-moves";
@@ -2779,7 +2779,8 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // declared is carried out now, through the turn's own rails, and the rest
     // is a note the GM reads next turn.
     await readItems();
-    const itemClaims = withoutLookedGains(campaign.id, turn, itemsOf(turn.narrationParts));
+    const readClaims = itemsOf(turn.narrationParts);
+    const itemClaims = withoutLookedGains(campaign.id, turn, readClaims);
     const transfers = await settleItemClaims(campaign, {
       turn,
       sheets,
@@ -2794,7 +2795,12 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // send-back: its sentences are cut, as much as leaves enough of the
     // answer, else the turn is answered from what its tools did
     // (emptyTurnLine in finalize). No call is spent.
-    const refusedQuotes = refusedClaims(transfers.unresolved, turnCalls(turn.conversation, []), sheets).map((claim) => claim.quote);
+    // The claims the look gate and the held calls took out before the settle
+    // (they are neither booked nor sent back) are the very telling of a
+    // change a call of this turn refused: they are cut as well (play run 86:
+    // a search of a body had its refused grant and coin told as found).
+    const takenOut = readClaims.filter((claim) => !itemClaims.includes(claim) || !heldBack([claim], heldChangesOf(turn)).length);
+    const refusedQuotes = [...new Set(refusedClaims([...transfers.unresolved, ...takenOut], turnCalls(turn.conversation, []), sheets).map((claim) => claim.quote))];
     const refusedCut = refusedQuotes.length ? cutKeepingEnough(turn.narrationParts, refusedQuotes) : null;
     if (refusedCut) {
       turn.narrationParts = refusedCut.how === "whole" ? [] : refusedCut.parts;
