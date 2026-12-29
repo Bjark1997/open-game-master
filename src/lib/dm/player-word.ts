@@ -558,6 +558,8 @@ function spokenOnly(campaign: Campaign, skill?: string): string | null {
 const DEED_FIELD: Record<string, string> = { damage_object: "characterId", pc_attack: "characterId", move_token: "characterId", lift: "characterId", mount_up: "characterId", party_stash: "characterId", request_roll: "characterId", use_item: "characterId", handle_item: "characterId", start_encounter: "", take_rest: "" };
 const SWAY = new Set(["persuasion", "deception", "intimidation"]);
 // The checks whose attempt is the words said (speechNoDeed leaves them to the sway gate).
+// The checks that recall what a character knows, not what they do.
+const LORE_SKILLS = new Set(["arcana", "history", "nature", "religion"]);
 const SPOKEN_SKILLS = new Set([...SWAY, "insight"]);
 
 // The party characters a call makes do something, or [] for a call that is no
@@ -689,10 +691,13 @@ export function speechNoDeed(campaignId: string, actor: Pick<DmTurn, "actor"> | 
     if (deed && spokenOnly(campaign, skill)) {
       return null;
     }
-    // A check that reads the world (Perception, Investigation, Survival...) is
-    // how the GM answers a plain question; a suggestion or a statement is not
-    // one, and nothing is found for a character who did not look.
-    if (!deed && reading.asks === true) {
+    // Only a recall of lore (Arcana, History, Nature, Religion), asked of the GM
+    // about something in view, answers a plain question: it is no act of the
+    // body. A check that searches, sneaks or tries (Perception, Investigation,
+    // Survival, a tool, a group check) is the hero doing it, and a plan put to
+    // the companion ("sollen wir ...?", "..., oder?") only proposes it (r56:
+    // a group check, a Perception and a smith's tools roll after such lines).
+    if (!deed && reading.asks === true && LORE_SKILLS.has(textKey(typeof args.skill === "string" ? args.skill : ""))) {
       return null;
     }
   }

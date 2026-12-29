@@ -21,8 +21,9 @@ import type { WordReading } from "@/lib/dm/player-word-logic";
 // meinen Zug" as no act. `speaks` is the player's line told as the character's
 // own words, so the cut of a line the story invented for them (pc-speech-logic.ts)
 // needs no speech-verb list per table language.
-const SYSTEM = `You read what a tabletop RPG player wrote for their own character during a fight, in any language, and answer with exactly one JSON object and nothing else: {"acts":true|false,"holds":true|false,"declines":true|false,"ends":true|false,"looks":true|false,"attacks":true|false,"moves":true|false,"buys":true|false,"speaks":true|false,"asks":true|false}.
+export const WORD_READER_SYSTEM = `You read what a tabletop RPG player wrote for their own character during a fight, in any language, and answer with exactly one JSON object and nothing else: {"acts":true|false,"holds":true|false,"declines":true|false,"ends":true|false,"looks":true|false,"attacks":true|false,"moves":true|false,"buys":true|false,"speaks":true|false,"asks":true|false}.
 Every flag is about what the player's own character does now, as the words declare it. Agreeing with what another character proposed or said ("okay", "gut, wir machen es so, wie du sagst", "machen wir", "sounds good", "d'accord") declares no deed unless the player also says the deed themselves ("okay, we go in"): without it acts, looks, attacks, moves and buys are false. Speech, a suggestion ("I would say we should...", "we could...", "maybe there is another way"), a question ("shall we look whether...?", "...or?", "but how?"), a plan for later or on a condition ("when we go in..."), a wish, an order to another character and a thing the character will not do declare nothing done: they set acts, looks, attacks, moves and buys to false.
+acts is true only when the player states their own character doing it now, in the first person singular or the party's \"we\" as a done or declared thing ("ich durchsuche die Leiche", "wir gehen", "Ich schleiche", "je fouille", "registro", "я иду"). It is false for a proposal, however it is worded: first person plural or conditional or subjunctive ("wir könnten", "wir sollten", "wir würden", "lass uns", "ich würde sagen wir", "vielleicht", "on pourrait", "on devrait", "podríamos", "deberíamos", "potremmo", "dovremmo", "мы могли бы", "нам стоит", "we could", "we should"), a plan put to the companion, a question about the plan ("was meinst du?", "was hältst du davon?", "...oder?", "..., non ?", "..., ¿no?", "..., no?", "..., да?", "right?", "or is that too risky?"), however many deeds it names ("wir schauen erstmal ob die Wachen einen Schlüssel haben, oder?", "ich glaub wir sollten schleichen, was meinst du?", "was hältst du davon, wenn wir es mit dem Ring versuchen?"): a proposal asks, it does not do. Then asks is true and acts is false.
 acts: the words say that the player's own character performs, or declares to perform, a physical action now: an attack, a spell, a move, breaking or opening or lifting something, searching, using an item or a feature, an action (dodge, dash, hide, help, ready), or ending their turn. A question about the scene, a remark, talk with other characters, a suggestion or a plan, or only saying what their character will not do is not acting.
 holds: the words keep their character where they stand ("hold still", "I stay put", "I don't move", "I wait here", "I stand my ground"). Holding a door or casting Hold Person is not a hold.
 declines: the words say their character will not do an action ("I won't attack again", "no more spells").
@@ -88,12 +89,12 @@ async function askWords(campaign: Campaign, text: string, key: string): Promise<
     campaign.settings,
     messagesForReader(campaign.settings, {
       own: [
-        { role: "system", content: SYSTEM },
+        { role: "system", content: WORD_READER_SYSTEM },
         { role: "user", content: `Player's words:\n${text.slice(0, 2000)}` },
       ],
       heading: "Player's words",
       passage: text.slice(0, 2000),
-      question: `${OTHER_JOB}\n\n${SYSTEM}`,
+      question: `${OTHER_JOB}\n\n${WORD_READER_SYSTEM}`,
     }),
     { task: "player_word" },
     (answer) => parseWordReading(answer) !== null,

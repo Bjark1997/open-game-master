@@ -122,6 +122,67 @@ await test("a look around is answered with a Perception check", async () => {
   assert.equal(out.ok, true, errorOf(out));
 });
 
+// r56 Lauf 3: a plan put to the companion ("..., oder?", "was meinst du?") sets
+// asks, and asks let a world-reading check through: a group_check, a
+// Perception or a tool check ran for a search, a sneak or a try nobody did.
+// A check that searches, sneaks or tries is the hero's doing; only a recall of
+// lore asked of the GM (arcana, history, nature, religion) is not a deed of
+// the body, so only it answers a plain question.
+const PLANS = {
+  german: ["ich würde sagen wir schauen erstmal ob die wachen einen schlüssel haben, oder?", "wir könnten den spuren folgen, oder ist das zu riskant?", "vielleicht sollten wir den ring mal in den mechanismus stecken? was meinst du kael", "was hältst du davon, wenn wir es mit dem siegelring versuchen?", "ich glaub wir sollten lieber leise sein und schleichen, was meinst du?"],
+  french: ["on pourrait d'abord regarder si les gardes ont une clé, non ?", "on pourrait suivre les traces, ou c'est trop risqué ?", "peut-être qu'on devrait mettre la bague dans le mécanisme ? qu'en penses-tu Kael"],
+  spanish: ["podríamos mirar primero si los guardias tienen una llave, ¿no?", "podríamos seguir las huellas, ¿o es demasiado arriesgado?", "quizá deberíamos meter el anillo en el mecanismo, ¿qué opinas Kael?"],
+  italian: ["potremmo prima guardare se le guardie hanno una chiave, no?", "potremmo seguire le tracce, o è troppo rischioso?", "forse dovremmo mettere l'anello nel meccanismo, che ne pensi Kael?"],
+  russian: ["мы могли бы сначала посмотреть, есть ли у стражников ключ, да?", "мы могли бы пойти по следам, или это слишком рискованно?", "может, нам стоит вставить кольцо в механизм? что думаешь, Кael?"],
+  english: ["I'd say we first check whether the guards have a key, right?", "we could follow the tracks, or is that too risky?", "maybe we should put the ring in the mechanism? what do you think Kael"],
+};
+const ASKS = { ...SPEAKS, asks: true };
+const SEARCHES = [
+  ["group_check", { characterIds: [], ability: "int", dc: 12 }],
+  ["request_roll", { kind: "skill_check", skill: "perception", difficulty: "moderate" }],
+  ["request_roll", { kind: "skill_check", skill: "investigation", difficulty: "moderate" }],
+  ["request_roll", { kind: "skill_check", skill: "survival", difficulty: "moderate" }],
+  ["request_roll", { kind: "ability_check", ability: "int", difficulty: "moderate" }],
+  ["request_roll", { kind: "ability_check", ability: "int", tool: "smith's tools", difficulty: "moderate" }],
+  ["group_check", { characterIds: [], skill: "stealth", dc: 12 }],
+];
+for (const [language, lines] of Object.entries(PLANS)) {
+  await test(`${language}: a plan put to the companion (asks set) rolls no search, sneak or try for the hero`, async () => {
+    for (const line of lines) {
+      scene(language, line, ASKS);
+      const before = count();
+      for (const [name, args] of SEARCHES) {
+        const withHero = name === "group_check" ? { ...args, characterIds: [hero.id, kael.id] } : { ...args, characterId: hero.id };
+        assert.match(errorOf(await ai.invoke(name, withHero)), /only (?:talked|spoke|asked|suggested)/i, `${language} ${name} ${JSON.stringify(args)} after: ${line}`);
+      }
+      assert.equal(count(), before);
+    }
+  });
+}
+
+await test("a question of knowledge put to the GM is still answered with a lore check; a declared search or look is carried out", async () => {
+  scene("german", "was weiß ich über diese Symbole an der Wand?", ASKS);
+  world.dice(14);
+  for (const skill of ["arcana", "history", "nature", "religion"]) {
+    const out = await ai.invoke("request_roll", { characterId: hero.id, kind: "skill_check", skill, difficulty: "moderate" });
+    assert.equal(out.ok, true, `${skill}: ${errorOf(out)}`);
+  }
+  for (const line of ["Ich durchsuche die Leiche der Wache.", "Wir schleichen uns an die Wachen heran.", "Ich versuche den Ring in den Mechanismus zu stecken.", "Ich sehe mich um."]) {
+    scene("german", line, { ...DEED, looks: line.includes("sehe mich") });
+    world.dice(14, 14);
+    assert.equal((await ai.invoke("request_roll", { characterId: hero.id, kind: "skill_check", skill: "perception", difficulty: "moderate" })).ok, true, line);
+    assert.equal((await ai.invoke("group_check", { characterIds: [hero.id, kael.id], skill: "stealth", dc: 12 })).ok, true, line);
+  }
+});
+
+await test("the reader is told in every language that a proposal to the companion is no deed of the hero", async () => {
+  const { WORD_READER_SYSTEM } = await import("../src/lib/dm/player-word-read.ts");
+  assert.match(WORD_READER_SYSTEM, /acts is true only when the player states their own character doing it now/);
+  for (const phrase of ["wir könnten", "wir sollten", "ich würde sagen wir", "was meinst du", "oder?", "on pourrait", "podríamos", "potremmo", "мы могли бы"]) {
+    assert.ok(WORD_READER_SYSTEM.includes(phrase), phrase);
+  }
+});
+
 await test("the engine's own calls skip the gate", async () => {
   scene("german", "ich würde sagen aufbrechen ist eine gute idee, nur wie", SPEAKS);
   world.dice(15, 6);

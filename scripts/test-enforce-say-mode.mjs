@@ -54,10 +54,11 @@ await test("A question said with no question mark rolls no climb for the one who
   assert.match(errorOf(await ai.invoke("group_check", { characterIds: [hero.id], skill: "athletics", dc: 15 })), /only spoke in character/);
   assert.equal(count(), before, "a deed was rolled for someone who only spoke");
   assert.equal(model.wordRequests.length, 1, "the words are read once and the reading kept");
-  // What reads the world for an answer stays open, as it is to a question.
+  // A search of the world is the hero's doing, so a question puts none in motion; a recall of lore asked of the GM is answered with its check.
+  assert.match(errorOf(await roll("perception")), /only talked, asked or suggested/);
   world.dice(12);
-  const look = await roll("perception");
-  assert.equal(look.ok, true, look.error);
+  const lore = await roll("history");
+  assert.equal(lore.ok, true, lore.error);
 });
 
 await test("Speech that says the character does it is the attempt, and is rolled", async () => {
