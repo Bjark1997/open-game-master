@@ -946,6 +946,12 @@ const count = (text: string, pattern: RegExp) => text.match(pattern)?.length ?? 
 // opens such a line and is the next sentence's.
 const CUT_SENTENCE = /[^.!?\n]+[.!?]*(?:["“«]|[ \t\u00a0\u202f]?[”»](?![\p{L}\p{N}]))?/gu;
 
+// A question that points back at what was said before it ("Möchtest du das
+// tun?", "Do you want to do that?", "Veux-tu faire cela ?", "¿Quieres hacerlo?",
+// "Ты хочешь это сделать?"): it asks about the sentence before it, so when
+// that sentence is cut the question has nothing to ask about.
+const POINTS_BACK = /(?<![\p{L}\p{N}])(?:das|dies|dieses|that|this|it|cela|ceci|ça|eso|esto|ello|ciò|questo|quello|это|этого|так|его)(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])\p{L}{2,}r(?:lo|la|los|las|le)(?![\p{L}\p{N}])|-(?:le|la|les|en|y)(?![\p{L}])/iu;
+
 export function withoutSentences(text: string, quotes: readonly string[]): string {
   if (!text || !quotes.length) {
     return text;
@@ -981,6 +987,15 @@ export function withoutSentences(text: string, quotes: readonly string[]): strin
           cut(squash(piece));
         }
       }
+    }
+  }
+  // The question right after a cut sentence, on the same line, that points
+  // back at it goes too (one that asks on its own, "What do you do?", stays).
+  for (const [at, cutAt] of [...removals]) {
+    const index = sentences.findIndex((match) => match.index === at);
+    const next = sentences[index + 1];
+    if (next?.index !== undefined && !removals.has(next.index) && !text.slice(cutAt.end, next.index).includes("\n") && /\?["“”«»]?\s*$/.test(next[0]) && !/\?["“”«»]?\s*$/.test(sentences[index][0]) && POINTS_BACK.test(next[0])) {
+      removals.set(next.index, { end: next.index + next[0].length, ...speechMarkLeft(next[0]) });
     }
   }
   return withoutCutSentences(text, removals)

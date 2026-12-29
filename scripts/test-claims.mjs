@@ -984,5 +984,21 @@ await test("The first rest or hours told is sent back, each names its tool, and 
   assert.equal(withoutUntoldTime("Unchanged.", [{ kind: "aside", quote: "Unchanged." }]), "Unchanged.");
 });
 
+await test("A question that asked after a cut sentence goes with it, in every language; an independent question stays", () => {
+  const CASES = [
+    ["Bjark kniet neben Kael und versorgt seine Wunde.", "Möchtest du das tun?", "Die Nacht ist still.", "Was tust du?"],
+    ["Bjark kneels beside Kael and tends his wound.", "Do you want to do that?", "The night is quiet.", "What do you do?"],
+    ["Bjark s'agenouille près de Kael et soigne sa blessure.", "Veux-tu faire cela ?", "La nuit est calme.", "Que fais-tu ?"],
+    ["Bjark se arrodilla junto a Kael y cura su herida.", "¿Quieres hacer eso?", "La noche está tranquila.", "¿Qué haces?"],
+    ["Bjark si inginocchia accanto a Kael e cura la sua ferita.", "Vuoi farlo?", "La notte è tranquilla.", "Che cosa fai?"],
+    ["Bjark опускается рядом с Каэлом и перевязывает рану.", "Ты хочешь это сделать?", "Ночь тиха.", "Что ты делаешь?"],
+  ];
+  for (const [deed, orphan, other, open] of CASES) {
+    assert.equal(withoutSentences(`${other} ${deed} ${orphan}`, [deed.replace(/[.]$/, "")]), other, orphan);
+    assert.equal(withoutSentences(`${deed} ${other} ${open}`, [deed.replace(/[.]$/, "")]), `${other} ${open}`, "a question after another sentence stays");
+    assert.equal(withoutSentences(`${deed} ${open}`, [deed.replace(/[.]$/, "")]), open, "a question with no pointer back stays");
+  }
+});
+
 world.close();
 finish();
