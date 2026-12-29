@@ -114,4 +114,32 @@ await test("At a German table the same: a question refuses, the reader's acts tr
   world.close();
 });
 
+await test("In every table language, an agreement or a suggestion the reader finds no deed in closes no beat and pays no XP; a declared deed does", async () => {
+  const LINES = {
+    german: "Gut, wir machen es so, wie du sagst.",
+    french: "D'accord, on fait comme tu dis.",
+    spanish: "Bien, lo hacemos como dices.",
+    italian: "Va bene, facciamo come dici.",
+    russian: "Хорошо, сделаем так, как ты говоришь.",
+  };
+  const model = await fakeModel();
+  for (const [language, line] of Object.entries(LINES)) {
+    const { world, ai, brom, refusal, beatStatus } = await table(language);
+    model.pointAt(world);
+    world.say("dm", "Kael sagt: Wir müssen durch diese Tür.");
+    world.say("player", line, brom);
+    ai.fresh();
+    model.words([{ acts: false, holds: false, looks: false, attacks: false, moves: false, buys: false, ends: false }]);
+    const agreed = await ai.invoke("complete_beat", { beat: 1 });
+    assert.match(refusal(agreed) ?? "", /only asked or looked/, `${language}: ${JSON.stringify(agreed)}`);
+    assert.notEqual(beatStatus(), "done", `${language}: the beat closed on an agreement`);
+    world.say("dm", "Kael sagt: Wir müssen durch diese Tür.");
+    world.say("player", `${line} Ich trete die Tür ein.`, brom);
+    ai.fresh();
+    model.words([{ acts: true, holds: false, looks: false, attacks: false, moves: false, buys: false, ends: false }]);
+    assert.equal(refusal(await ai.invoke("complete_beat", { beat: 1 })), null, language);
+    world.close();
+  }
+});
+
 await finish();

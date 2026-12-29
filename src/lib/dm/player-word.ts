@@ -260,7 +260,11 @@ export function closeUnasked(campaignId: string, actor: Pick<DmTurn, "actor"> | 
   const english = (campaign.gameSettings.tableLanguage ?? "english") === "english";
   const said = lines.map((line) => ({ content: line.content, card: line.intent?.card ?? null }));
   const reading = english || !said.length || said.some((line) => line.card) ? null : keptWordReading(campaign, lines.map((line) => line.content).join("\n\n"));
-  return onlyAsked(said, english) || onlyLooks(said, english, reading?.looks === true) ? { error: askedCloseRefusal(), retry: true } : null;
+  // Or the one reading finds no deed in the lines: a suggestion, an agreement
+  // to someone's proposal, speech (r55: a look and a torch lit closed the
+  // chapter and paid 30 XP). No reading kept: never held on uncertainty.
+  const noDeed = Boolean(reading) && reading?.acts === false && !reading.attacks && !reading.moves && !reading.buys && !reading.ends;
+  return onlyAsked(said, english) || onlyLooks(said, english, reading?.looks === true) || noDeed ? { error: askedCloseRefusal(), retry: true } : null;
 }
 
 // The players' words a turn answers, taken when the turn begins (the GM's
