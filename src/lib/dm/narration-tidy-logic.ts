@@ -282,6 +282,13 @@ function closesOpen(before: string, line: string): boolean {
 // across the page: both stay as they came.
 const STRAY_EMPHASIS = /^[ \t]*(?:\*\*|__)[ \t]*(?:\r?\n|$)/gm;
 
+// A German opening mark twice in a row („ „Aber ...), what a model writes when
+// it restarts a quoted line: one mark is the line's, the other is left over.
+// „ is an opener in every language that writes it, so the first goes.
+export function withoutDoubledOpeners(text: string): string {
+  return text.replace(/„[ \t]*(?=„)/g, "");
+}
+
 export function withoutOrphanClosers(text: string): string {
   const out = text
     .replace(ORPHAN_CLOSERS, (line: string, at: number) => (closesOpen(text.slice(0, at), line) ? line : ""))
@@ -342,7 +349,7 @@ export function createOrphanCloserFilter() {
 // on (withoutLineLabels).
 export function tableNarrationParts(parts: readonly string[], names: readonly string[], language: TableLanguage, party: readonly string[] = []): string[] {
   return withoutRepeatedSentences(
-    parts.map((part) => withoutOrphanClosers(withoutForeignScript(withoutTableSelfTalk(withoutToolTalk(withoutCombatBookkeeping(withoutRollMarkers(withoutLineLabels(withoutCompanionLabel(withoutOocLabels(withoutWithdrawnPassage(part))), party)), names, language)), language), language, names))),
+    parts.map((part) => withoutDoubledOpeners(withoutOrphanClosers(withoutForeignScript(withoutTableSelfTalk(withoutToolTalk(withoutCombatBookkeeping(withoutRollMarkers(withoutLineLabels(withoutCompanionLabel(withoutOocLabels(withoutWithdrawnPassage(part))), party)), names, language)), language), language, names)))),
   );
 }
 

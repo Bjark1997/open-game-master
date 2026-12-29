@@ -143,7 +143,10 @@ export function writtenInEnglish(playerWords: readonly string[], tableStops: Rea
 // Sera"): prepositions of the table languages.
 const NOT_SUBJECT = new Set(["zu", "an", "auf", "mit", "bei", "für", "von", "nach", "über", "um", "to", "at", "toward", "towards", "with", "for", "from", "on", "à", "a", "de", "vers", "avec", "pour", "con", "para", "hacia", "per", "da", "verso", "till", "med", "för", "op", "naar", "met", "voor", "na", "do", "dla"]);
 
-const SENTENCE_END = /[.!?…]["“”»]?\s+/g;
+// An ellipsis that runs on into a lower-case word ("Bjark hält inne … blickt
+// zu Kael.") ends no sentence: the sentence before a quote opened on the name
+// (r55: the cut found "blickt zu Kael." and lost the hero as the speaker).
+const SENTENCE_END = /(?:(?<!\.\.)[.!?]["“”»]?\s+|(?:…|\.\.\.)["“”»]?\s+(?!\p{Ll}))/gu;
 
 // The most words a tag or a lead-in holds while it only says who speaks
 // ("fragt sich Sera leise", "Sera says with a tired smile"). A longer one
@@ -282,8 +285,12 @@ function placeLine(text: string, line: string): Placed | null {
     if (!want || !(quoted.includes(want) || want.includes(quoted))) {
       continue;
     }
-    const start = match.index ?? 0;
-    const end = start + match[0].length;
+    // A German opening mark doubled by a cut or a slip („ „Aber ...") is one
+    // quote: the stray mark goes with the line instead of staying behind or
+    // hiding whose line it is.
+    const stray = match[0].startsWith("„") ? /„[ \t]*$/.exec(text.slice(0, match.index ?? 0)) : null;
+    const start = (match.index ?? 0) - (stray ? stray[0].length : 0);
+    const end = (match.index ?? 0) + match[0].length;
     const ends = [...text.slice(0, start).matchAll(SENTENCE_END)];
     const sentenceStart = ends.length ? (ends[ends.length - 1].index ?? 0) + ends[ends.length - 1][0].length : 0;
     const rest = text.slice(end);
