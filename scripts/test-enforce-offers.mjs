@@ -320,11 +320,12 @@ await test("a grant filled in with nothing (worth 0, its own name as srdName, no
   // The same fillers as text, as a model that quotes its numbers sends them.
   const quoted = grant({ item: "Bent Nail", worth: "0" });
   assert.equal(quoted.ok, true, quoted.error);
-  // A list name that is not the item's own name and that no list holds still
-  // asks again: it says the item is something, and nothing by that name is.
-  const wrong = grant({ item: "Rusted Key", srdName: "Moonforged Widget" });
-  assert.equal(wrong.retry, true);
-  assert.match(wrong.error, /no SRD or pack item is called "Moonforged Widget"/);
+  // A list name that is not the item's own name and that no list holds is a
+  // guess at a row: the item is stored free under its own name, no SRD stats
+  // (r56 #37), where it used to be asked again and then cut from the story.
+  const wrong = grant({ item: "Rusted Key 2", srdName: "Moonforged Widget" });
+  assert.equal(wrong.ok, true, wrong.error);
+  assert.equal(other.sheet(hero.id).equipment.find((item) => item.name === "Rusted Key 2")?.srdName, undefined);
   // And a real worth is kept.
   const gem = grant({ item: "Cloudy Quartz", worth: 10, tags: ["gem"] });
   assert.equal(gem.ok, true, gem.error);

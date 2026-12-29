@@ -225,7 +225,14 @@ export function coinGrantProblem(name: string, srdName: string | undefined, what
 // 2026-12-12): where no list holds that name the field says nothing, and the
 // item is the thing its name says, as if srdName had been left out. Refused,
 // the key a hero had just been handed never reached their sheet.
-export function srdNameFor(srdName: string | undefined, what: string, itemName?: string): { srdName?: string } | ToolError {
+// `freeIfUnknown`: a grant the story makes (grant_item). A guess at an SRD row
+// that no list holds, beside an item with a name of its own, is the thing the
+// name says and nothing more: the item is stored free, under that name, with
+// no SRD stats (r56 #37: srdName "lockpick" refused, the model did not send
+// it again, and the sentences that told the find were cut with their
+// neighbours left orphaned). A bonus or a family is still refused: those name
+// a row that exists.
+export function srdNameFor(srdName: string | undefined, what: string, itemName?: string, freeIfUnknown = false): { srdName?: string } | ToolError {
   const listed = srdName?.trim();
   if (!listed) {
     return {};
@@ -237,7 +244,7 @@ export function srdNameFor(srdName: string | undefined, what: string, itemName?:
   const canonical = ITEM_EN_BY_FR[textKey(listed)] ?? listed;
   const row = compositeGearNamed(canonical)?.name ?? magicItemNamed(canonical)?.name ?? itemRow({ name: canonical })?.name;
   if (!row) {
-    if (itemName && textKey(itemName) === textKey(listed)) {
+    if (itemName && (freeIfUnknown || textKey(itemName) === textKey(listed))) {
       return {};
     }
     return { error: `${what}: no SRD or pack item is called "${listed}". Send srdName exactly as the item lists name it in English, or leave it out and name what it is in tags. Nothing changed.`, retry: true };

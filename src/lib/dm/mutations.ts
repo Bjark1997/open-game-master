@@ -1318,7 +1318,7 @@ function dmMutation(
       if (coin) {
         return { result: coin };
       }
-      const listed = srdNameFor(args.srdName, "grant_item", name);
+      const listed = srdNameFor(args.srdName, "grant_item", name, true);
       if ("error" in listed) {
         return { result: listed };
       }

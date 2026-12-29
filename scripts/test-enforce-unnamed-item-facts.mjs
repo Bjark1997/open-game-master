@@ -83,15 +83,17 @@ await test("Named as the SRD item it is, a potion in the table's language works 
   assert.equal(getSheetById(hero.id).conditions.includes("poisoned"), false);
 });
 
-await test("An srdName no list holds is asked again, from the model and the console alike, and nothing is granted.", async () => {
-  for (const out of [
-    await ai("grant_item", { characterId: hero.id, item: "Elisir strano", srdName: "Elixir of Nowhere", reason: "the chest" }, hero),
-    await world.invoke("grant_item", { characterId: hero.id, item: "Elisir strano", srdName: "Elixir of Nowhere", reason: "the console" }),
-  ]) {
-    assert.equal(out.retry, true, "an unknown srdName was stored");
-    assert.match(out.error, /no SRD or pack item is called "Elixir of Nowhere"/);
+await test("An srdName no list holds is no reason to refuse a thing the story gives: it is stored free under its own name, with no SRD stats, from the model and the console alike.", async () => {
+  for (const [item, srdName] of [["Elisir strano", "Elixir of Nowhere"], ["Dietrich", "lockpick"]]) {
+    const out = await ai("grant_item", { characterId: hero.id, item, srdName, reason: "the chest" }, hero);
+    assert.equal(out.ok, true, out.error);
+    assert.equal(carried(item)?.srdName, undefined, "no SRD row was invented for it");
   }
-  assert.equal(carried("Elisir strano"), undefined);
+  const console = await world.invoke("grant_item", { characterId: hero.id, item: "Rostiger Haken", srdName: "Hook of Nowhere", reason: "the console" });
+  assert.equal(console.ok, true, console.error);
+  assert.ok(carried("Rostiger Haken"));
+  // A bonus or a family still names a row that exists, and is asked again.
+  assert.match((await ai("grant_item", { characterId: hero.id, item: "Schwert", srdName: "Longsword +1", reason: "x" }, hero)).error, /carries a bonus/);
 });
 
 await test("An srdName that carries a bonus is asked again, with the bonus kept in the name, and nothing is granted.", async () => {
