@@ -61,12 +61,16 @@ for (const [language, line] of [
   });
 }
 
-await test("english plain-types its deeds and pays no read: a bare proposal gets the directive, a deed does not", async () => {
+await test("english: a bare proposal is found by the server's markers and pays no read; any other line is read like every language's", async () => {
   scene("english", []);
   await model.turn(world, `we could see whether the guards have a key #${n}`, hero.id, hero.userId);
   assert.ok(lastOf(model.requests[0]).includes(TALK_ONLY_CUE), lastOf(model.requests[0]));
-  assert.equal(model.wordRequests.length, 0, "no model read at an english table");
-  scene("english", []);
+  assert.equal(model.wordRequests.length, 0, "no model read for a bare english proposal");
+  scene("english", [TALK]);
+  await model.turn(world, `what do you think about the guards' pockets? #${n}`, hero.id, hero.userId);
+  assert.ok(lastOf(model.requests[0]).includes(TALK_ONLY_CUE), lastOf(model.requests[0]));
+  assert.equal(model.wordRequests.length, 1);
+  scene("english", [DO]);
   await model.turn(world, `I check the guard's pockets for a key #${n}`, hero.id, hero.userId);
   assert.ok(!model.requests.some(cueIn));
 });

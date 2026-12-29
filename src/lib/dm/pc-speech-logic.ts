@@ -514,3 +514,158 @@ export function cutHeroLines(
   });
   return { parts: left, cut };
 }
+
+// ---- the hero's deeds the story tells for a player who only talked ----------
+//
+// A turn whose one reading of the players' lines found no deed in them (they
+// talked, asked, suggested or agreed) must show nothing their hero does
+// (owner rule 2026-12-29). The claims reader's hero_acts kind sends a telling
+// back once; this is the cut after it, read off the sentence alone: its
+// grammatical subject is the hero (their name, or the second person of the
+// table's language) and it goes on to say anything. No verb list: the shape of
+// the opening decides, the same in every language. What stays: a companion's or
+// a person's sentence, a scene description, anything with a quotation in it or
+// inside one, a question ("Was tust du?"), a vocative ("Bjark, ..."), and an
+// offer or a possibility ("Du könntest ...", "You could ...").
+
+// What opens a sentence when the hero is the one told, besides their name: the
+// subject pronouns of the second person, singular or the party's "you". Words
+// that are also a possessive or a third person ("Sie", "je", "i") are left out.
+const SECOND_SUBJECT: Record<string, readonly string[]> = {
+  english: ["you"],
+  german: ["du", "ihr"],
+  french: ["tu", "vous"],
+  spanish: ["tú", "usted", "vosotros", "ustedes"],
+  italian: ["tu", "voi"],
+  portuguese: ["você", "tu", "vocês", "vós"],
+  russian: ["ты", "вы"],
+  dutch: ["jij", "jullie", "u"],
+  danish: ["du"],
+  norwegian: ["du"],
+  swedish: ["du", "ni"],
+  finnish: ["sinä", "te"],
+  hungarian: ["te", "ti", "ön"],
+  indonesian: ["kamu", "kau", "anda", "kalian"],
+  irish: ["tú", "sibh"],
+  turkish: ["sen", "siz"],
+};
+
+// The third person's subject pronouns: a sentence that opens on one right after
+// a cut sentence of the hero's goes on with the same deed ("Bjark reißt eine
+// Fackel von der Wand. Er schleudert sie auf die Kisten.").
+const THIRD_SUBJECT: Record<string, readonly string[]> = {
+  english: ["he", "she"],
+  german: ["er", "sie"],
+  french: ["il", "elle"],
+  spanish: ["él", "ella"],
+  italian: ["egli", "lui", "lei"],
+  portuguese: ["ele", "ela"],
+  russian: ["он", "она"],
+  dutch: ["hij", "zij", "ze"],
+  danish: ["han", "hun"],
+  norwegian: ["han", "hun"],
+  swedish: ["han", "hon"],
+  finnish: ["hän"],
+  hungarian: ["ő"],
+  indonesian: ["dia", "ia"],
+  irish: ["sé", "sí"],
+  turkish: ["o"],
+};
+
+// Spanish and Italian drop the pronoun: the second person opens on a clitic and
+// a verb in the second person's ending ("Te agachas", "Ti nascondi"), where
+// "Te mira" (it looks at you) is someone else's sentence.
+const SECOND_CLITIC: Record<string, { clitics: readonly string[]; ending: RegExp }> = {
+  spanish: { clitics: ["te", "os"], ending: /(?:s|[ái]s)$/u },
+  italian: { clitics: ["ti", "vi"], ending: /(?:i|te)$/u },
+};
+
+// The word right after the subject that makes the sentence an offer, a wish or
+// a possibility, not a deed: the modals and conditionals of each language, whole
+// words only (a prefix would take "wärmt" for "wär").
+const OFFER_WORDS: Record<string, readonly string[]> = {
+  english: ["can", "could", "may", "might", "shall", "should", "would", "will", "must", "wants", "wishes", "needs"],
+  german: ["kann", "kannst", "könnte", "könntest", "könnt", "könntet", "sollte", "solltest", "sollst", "soll", "wollte", "wolltest", "willst", "will", "darf", "darfst", "dürfte", "dürftest", "musst", "muss", "müsste", "müsstest", "würde", "würdest", "würdet", "hätte", "hättest", "wäre", "wärst", "magst", "mag", "möchte", "möchtest", "brauchst", "braucht"],
+  french: ["peux", "peut", "pourrais", "pourrait", "pourriez", "doit", "dois", "devrais", "devrait", "veux", "veut", "voudrais", "voudrait", "devez", "pouvez", "voulez"],
+  spanish: ["puedes", "puede", "podrías", "podría", "podéis", "podrían", "debes", "debe", "deberías", "debería", "quieres", "quiere", "querrías", "podés", "pueden"],
+  italian: ["puoi", "può", "potresti", "potrebbe", "potete", "potreste", "devi", "deve", "dovresti", "dovrebbe", "vuoi", "vuole", "vorresti", "vorrebbe"],
+  portuguese: ["podes", "pode", "poderias", "poderia", "podem", "deves", "deve", "deverias", "devia", "queres", "quer"],
+  russian: ["можешь", "может", "могли", "мог", "могла", "можете", "должен", "должна", "должны", "хочешь", "хочет", "стоит", "нужно"],
+  dutch: ["kan", "kunt", "kon", "zou", "zouden", "moet", "moest", "wil", "wilt", "mag", "mocht", "zal", "zult"],
+  danish: ["kan", "kunne", "burde", "skal", "skulle", "vil", "ville", "må", "bør"],
+  norwegian: ["kan", "kunne", "burde", "skal", "skulle", "vil", "ville", "må", "bør"],
+  swedish: ["kan", "kunde", "borde", "ska", "skulle", "vill", "ville", "måste", "bör"],
+  finnish: ["voi", "voisi", "voit", "voisit", "pitäisi", "haluat", "haluaa", "saat", "saa", "voitte"],
+  hungarian: ["tudsz", "tudna", "tudnál", "kell", "kellene", "szeretnél", "szeretne", "lehet", "kéne"],
+  indonesian: ["bisa", "boleh", "harus", "mau", "dapat", "akan", "bisa-bisa", "sebaiknya"],
+  irish: ["féadfaidh", "féadfá", "féadfadh", "caithfidh", "caithfidh tú", "ba"],
+  turkish: [],
+};
+
+const stripOpening = (sentence: string) => sentence.replace(/^[\s*_>#•\-–—]+/u, "");
+const bare = (token: string) => token.replace(/[^\p{L}\p{M}'’-]/gu, "");
+
+// The sentences of `parts` that tell a player's hero doing something.
+export function heroDeedSentences(
+  parts: readonly string[],
+  heroes: readonly { name: string; aliases?: readonly string[] }[],
+  language: string,
+): string[] {
+  const names = new Set(
+    heroes.flatMap((hero) => [hero.name.trim().split(/\s+/)[0], ...(hero.aliases ?? [])]).filter(Boolean).map((name) => name.toLowerCase()),
+  );
+  const fullNames = heroes.map((hero) => hero.name.trim().toLowerCase().split(/\s+/)).filter((words) => words.length > 1);
+  const second = new Set((SECOND_SUBJECT[language] ?? SECOND_SUBJECT.english).map((word) => word.toLowerCase()));
+  const clitic = SECOND_CLITIC[language];
+  const offers = new Set((OFFER_WORDS[language] ?? OFFER_WORDS.english).map((word) => word.toLowerCase()));
+  const third = new Set((THIRD_SUBJECT[language] ?? THIRD_SUBJECT.english).map((word) => word.toLowerCase()));
+  const found: string[] = [];
+  for (const part of parts) {
+    const quoted = [...part.matchAll(QUOTE)].map((match) => [match.index ?? 0, (match.index ?? 0) + match[0].length] as const);
+    // Where the last cut sentence of this passage ended: a pronoun straight
+    // after it is the same hero.
+    let cutEnd = -1;
+    for (const match of part.matchAll(/[^.!?\n]+(?:[.!?]+|(?=\n)|$)/gu)) {
+      const sentence = match[0].trim();
+      const start = match.index ?? 0;
+      const end = start + match[0].length;
+      if (!sentence || /\?["“”»«]*$/u.test(sentence) || /[“”"„«»]/u.test(sentence) || quoted.some(([from, to]) => start < to && end > from)) {
+        continue;
+      }
+      const tokens = stripOpening(sentence).split(/\s+/);
+      const raw = tokens[0] ?? "";
+      const first = bare(raw).toLowerCase();
+      if (!first || /[,:;]$/.test(raw.replace(/[*_]+$/u, "")) || tokens.length < 2) {
+        continue;
+      }
+      let at = 1;
+      let subject = false;
+      if (names.has(first)) {
+        subject = true;
+        const full = fullNames.find((words) => words[0] === first && words.every((word, index) => bare(tokens[index] ?? "").toLowerCase() === word));
+        at = full ? full.length : 1;
+      } else if (second.has(first)) {
+        // A German "Ihr Schwert" is a possessive: a noun follows, capitalized.
+        subject = !(language === "german" && /^\p{Lu}/u.test(bare(tokens[1])));
+      } else if (clitic?.clitics.includes(first)) {
+        subject = clitic.ending.test(bare(tokens[1]).toLowerCase());
+        at = 2;
+      } else if (third.has(first) && cutEnd >= 0 && !part.slice(cutEnd, start).trim()) {
+        subject = true;
+      }
+      if (!subject || tokens.length <= at) {
+        continue;
+      }
+      // "Bjark und Kael ..." is still the hero's; "Du könntest ..." is an offer.
+      if (tokens.slice(at, at + 2).some((word) => offers.has(bare(word).toLowerCase()))) {
+        continue;
+      }
+      if (/[,:;]$/.test(tokens[at - 1])) {
+        continue;
+      }
+      found.push(sentence);
+      cutEnd = end;
+    }
+  }
+  return found;
+}

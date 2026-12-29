@@ -5,6 +5,7 @@ import { saidAloud } from "@/lib/dm/ooc-question";
 import { withoutUnconfirmedArrival } from "@/lib/dm/confirmed-travel-arrival";
 import { tableT } from "@/lib/dm/lend-character";
 import { sharedRitualOutcomes } from "@/lib/dm/ritual-outcome";
+import { talkTurnCue } from "@/lib/dm/player-word";
 import { emptyTurnLine, type EmptyTurnPlayer } from "@/lib/dm/empty-turn";
 import { findSpellByName } from "@/lib/content";
 import { allSpellNames, spellLevelOf } from "@/lib/srd/spell-lists";
@@ -182,7 +183,7 @@ export function finalize(context: TurnContext, turn: DmTurn, failed: string, spo
   let content = narrationParts.join("\n\n").trim();
   if (!content) {
     // A refused player action says why instead of the bare fallback line.
-    content = emptyTurnLine(turn.conversation, emptyTurnPlayer(context), tableRolls, tableT(context.campaign));
+    content = emptyTurnLine(turn.conversation, emptyTurnPlayer(context), tableRolls, tableT(context.campaign), talkTurnCue(campaignId) !== "");
   }
   if (turn.rollIds.length && narrationParts.length > 1) {
     const lastPart = narrationParts[narrationParts.length - 1];

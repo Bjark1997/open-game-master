@@ -16,6 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { register } from "node:module";
 import { removeTempDir } from "./lib/remove-temp-dir.mjs";
+import { answerReader, isWordsRead } from "./lib/claims-reader.mjs";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "odm-narration-order-"));
 process.env.SQLITE_DB_PATH = path.join(dir, "test.sqlite");
@@ -61,6 +62,11 @@ const server = http.createServer((req, res) => {
     }
     if (!req.url.endsWith("/chat/completions")) {
       res.writeHead(404).end();
+      return;
+    }
+    // The read of the players' words, made at every turn's start, is no call of the narrator's.
+    if (isWordsRead(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"))) {
+      answerReader(res);
       return;
     }
     const call = calls;

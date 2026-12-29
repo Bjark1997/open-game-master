@@ -108,7 +108,7 @@ import {
 } from "@/lib/dm/narration-tidy-logic";
 import { liveStateFor, readReply, readTurnEndInWords, registeringNames, ruledFor, turnOverFor } from "@/lib/dm/claims";
 import type { SpokenLine } from "@/lib/dm/speech";
-import { cutHeroLines, writtenInEnglish } from "@/lib/dm/pc-speech-logic";
+import { cutHeroLines, heroDeedSentences, writtenInEnglish } from "@/lib/dm/pc-speech-logic";
 import type { ToolError, ToolResult } from "@/lib/dm/tool-errors";
 import { undoneLine } from "@/lib/dm/refused-calls-logic";
 import { clearWatchAnswered, markWatchAnswered } from "@/lib/dm/held-call";
@@ -117,7 +117,7 @@ import { resumeBackstop } from "@/lib/dm/backstop-resume";
 import { aiPlaysSheet } from "@/lib/dm/companion-command";
 import { personRunsTable } from "@/lib/dm/enemies-due";
 import { beatClosedUnasked } from "@/lib/dm/ai-gate";
-import { declaredAttackWords, playerOnlyTalked, playerOnlyTalkedRead, talkedHeroes, moveHeldOff, moveUnstated, playerDeclaresDeedInWords, playerEndsTurnInWords, prepareWordFor, snapshotAsksOnly, startTalkRead, withoutLookedGains, wordsSnapshot } from "@/lib/dm/player-word";
+import { declaredAttackWords, playerOnlyTalked, playerOnlyTalkedRead, talkedHeroes, moveHeldOff, moveUnstated, playerDeclaresDeedInWords, playerEndsTurnInWords, prepareWordFor, snapshotAsksOnly, keptTalkReading, startTalkRead, talkTurnCue, withoutLookedGains, wordsSnapshot } from "@/lib/dm/player-word";
 import { declaredAttackPrompt, declaredTurnPrompt } from "@/lib/dm/turn-end-words-logic";
 import {
   narratorKeepsPromptStart,
@@ -705,7 +705,7 @@ async function advance(context: TurnContext, turn: DmTurn) {
     await runInTurnScope(turn.id, async () => {
       const question = context.directQuestion;
       if (question && !getActiveEncounter(context.campaign.id) && !turn.playerWhisperIds.length && !turn.rollIds.length &&
-          (!question.prefix || (await readWords(context.campaign, question.prefix).catch(() => null))?.acts === false)) {
+          (!question.prefix || (keptTalkReading(context.campaign.id) ?? (await readWords(context.campaign, question.prefix).catch(() => null)))?.acts === false)) {
         await runDialogueQuestion(context, turn, question);
       } else {
         await runAdvance(context, turn);
@@ -2821,9 +2821,17 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
           cutLines.push(...done.cut);
           return done.parts;
         })();
+    // The backstop for a turn whose players only talked: whatever the claims
+    // reader labeled, a sentence that has the hero do something is cut
+    // (pc-speech-logic.ts heroDeedSentences). The same reading as the turn's
+    // directive and its send-back decides, so a declared deed is never cut.
+    const heroDeeds = talkTurnCue(campaignId) !== "" ? heroDeedSentences(cutParts, heroSheets.map((sheet) => ({ name: sheet.name })), tableLanguage) : [];
+    if (heroDeeds.length) {
+      console.warn(`[dm-turn] turn ${turn.id}: cut ${heroDeeds.length} sentence(s) that told a player's character doing something their player only talked about`);
+    }
     const voiced = turn.narrationParts
       .map((part, at) => {
-        const text = cutParts[at];
+        const text = heroDeeds.length ? withoutSentences(cutParts[at], heroDeeds).trim() : cutParts[at];
         // What the passage was read as moving covers what is left of it,
         // less a claim quoted from the cut line: read again at the turn's end
         // as a passage no read covered, each cut cost one more reader call.
@@ -2838,7 +2846,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // A reply that was only such a line cuts to nothing, and finalize then
     // answers from what the turn's tools did (emptyTurnLine) rather than
     // leave the invented line as the reply (play run 39).
-    if (cutLines.length) {
+    if (cutLines.length || heroDeeds.length) {
       turn.narrationParts = voiced;
       spoken = spoken.filter((entry) => !cutLines.includes(entry));
       console.warn(`[dm-turn] turn ${turn.id}: cut ${cutLines.length} line(s) the story gave a player's character that no player wrote`);

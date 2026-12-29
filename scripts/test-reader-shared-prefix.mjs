@@ -146,7 +146,7 @@ await test("every read of every turn opens on the same first message, and the lo
 
 await test("the reads of one reply share it, and run one after another", () => {
   turns.forEach((entries, at) => {
-    assert.deepEqual(entries.map((entry) => entry.kind), ["party_split", "player_word", "claims", "item_moves", "npc_state_guard"]);
+    assert.deepEqual(entries.map((entry) => entry.kind), ["player_word", "party_split", "claims", "item_moves", "npc_state_guard"]);
     for (const entry of entries.slice(2)) {
       assert.equal(entry.messages[1].content, `Narration:\n<<<\n${TOLD[at]}\n>>>`, `${entry.kind}: the reply, and nothing of the read's own`);
     }

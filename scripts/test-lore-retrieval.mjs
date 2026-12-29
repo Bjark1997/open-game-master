@@ -15,6 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import { register } from "node:module";
 import { removeTempDir } from "./lib/remove-temp-dir.mjs";
+import { answerReader, isWordsRead } from "./lib/claims-reader.mjs";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "odm-lore-retrieval-"));
 process.env.SQLITE_DB_PATH = path.join(dir, "test.sqlite");
@@ -63,7 +64,13 @@ const server = http.createServer((req, res) => {
       res.writeHead(404).end();
       return;
     }
-    requests.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+    const asked = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    // The read of the players' words, made at every turn's start, is no call of the narrator's.
+    if (isWordsRead(asked)) {
+      answerReader(res);
+      return;
+    }
+    requests.push(asked);
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "The wind turns off the walls and the torches gutter." }, finish_reason: null }] })}\n\n`);
     res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n`);

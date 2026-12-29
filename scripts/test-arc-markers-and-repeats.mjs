@@ -18,7 +18,7 @@ import os from "node:os";
 import path from "node:path";
 import { register } from "node:module";
 import { removeTempDir } from "./lib/remove-temp-dir.mjs";
-import { answerReader, isReaderRequest } from "./lib/claims-reader.mjs";
+import { answerReader, isReaderRequest, readerJob } from "./lib/claims-reader.mjs";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "odm-arc-repeat-"));
 process.env.SQLITE_DB_PATH = path.join(dir, "test.sqlite");
@@ -179,7 +179,9 @@ const server = http.createServer((req, res) => {
       return;
     }
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    if (isReaderRequest(body)) {
+    // The read of the players' words (r62: made at every turn's start) is a
+    // reader's call, never the narrator's.
+    if (isReaderRequest(body) || readerJob(body).startsWith("You read what a tabletop RPG player wrote")) {
       answerReader(res);
       return;
     }

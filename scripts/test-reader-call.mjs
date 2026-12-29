@@ -201,7 +201,7 @@ async function turn(model, line, replies) {
   const good = await turn("good", "I open the black book.", [`A cold whisper presses at the edge of thought. ${ASK}`, "The whisper fades."]);
   assert.equal(good.rolls, 1, "the reader's claim has the server make the roll");
   const readers = seen.filter((entry) => entry.kind !== "story");
-  assert.deepEqual([...new Set(readers.map((entry) => entry.kind))].sort(), ["claims", "items", "parting"], "the turn's three reads");
+  assert.deepEqual([...new Set(readers.map((entry) => entry.kind))].sort(), ["claims", "items", "parting", "player_word"], "the turn's four reads (the players' words are read at its start)");
   for (const entry of readers) {
     assert.equal(entry.body.max_tokens, READER_REPLY_TOKENS, `${entry.kind}: the read is capped`);
   }

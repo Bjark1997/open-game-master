@@ -20,6 +20,14 @@ export function readerJob(body) {
   return asked.startsWith(OTHER_JOB_START) ? asked.slice(asked.indexOf("\n\n") + 2) : String(body.messages?.[0]?.content ?? "");
 }
 
+// The read of a player's own words (src/lib/dm/player-word-read.ts), made at
+// every turn's start since r62: a reader's call, never the narrator's. A mock
+// narrator that counts or scripts its calls answers it apart, as it does the
+// claims read.
+export function isWordsRead(body) {
+  return readerJob(body).startsWith("You read what a tabletop RPG player wrote");
+}
+
 export function isReaderRequest(body) {
   return readerJob(body).startsWith(READER_PROMPT_START);
 }

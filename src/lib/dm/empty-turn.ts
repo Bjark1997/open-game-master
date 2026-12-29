@@ -27,6 +27,9 @@ const english: Say = (key, vars) => (vars ? key.replace(/\{(\w+)\}/g, (whole, na
 export const EMPTY_TURN_LINE = "The moment hangs there, waiting on the party's next move.";
 export const RESOLVED_TURN_LINE =
   "Your action went through, and its dice and changes are on the table, but the GM gave no narration for it. Go on with your next move.";
+// A turn whose players only talked, asked or suggested, whose telling was
+// nothing but the hero doing something no player wrote: the table is asked.
+export const TALKED_TURN_LINE = "The party waits on your word. What do you decide?";
 export const TABLE_CHANGED_LINE =
   "The GM's dice and changes are on the table, but it gave no narration for them. Go on with your next move.";
 
@@ -103,7 +106,7 @@ export type EmptyTurnPlayer = {
 
 type ToolCallLike = { id?: string; name?: string; function?: { name?: string; arguments?: unknown } };
 
-export function emptyTurnLine(conversation: ChatMessage[], player?: EmptyTurnPlayer | null, rolled = false, t: Say = english): string {
+export function emptyTurnLine(conversation: ChatMessage[], player?: EmptyTurnPlayer | null, rolled = false, t: Say = english, talked = false): string {
   const outcome = lastActionOutcome(conversation);
   if (outcome?.refusal) {
     return `${t(COULD_NOT, { reason: outcome.refusal })} ${t(CARDS_HINT)}`;
@@ -114,6 +117,11 @@ export function emptyTurnLine(conversation: ChatMessage[], player?: EmptyTurnPla
   // `rolled`: the turn put dice in front of the table.
   if (rolled || tableChanged(conversation)) {
     return t(TABLE_CHANGED_LINE);
+  }
+  // The players only talked: "try again saying what your character does" would
+  // ask them for a deed they never meant to declare.
+  if (talked) {
+    return t(TALKED_TURN_LINE);
   }
   if (player && player.text.trim()) {
     return explainLooseAction(player, t);

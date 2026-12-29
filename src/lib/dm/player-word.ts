@@ -36,6 +36,7 @@ import { matchWeapon } from "@/lib/srd/weapons";
 import { contentName } from "@/lib/content/names";
 import { localeOfTableLanguage } from "@/lib/i18n/locale";
 import type { WordReading } from "@/lib/dm/player-word-logic";
+import { utilityOnAgentProgram } from "@/lib/dm/model";
 import { TALK_ONLY_CUE } from "@/lib/dm/dialogue-turn-logic";
 import { LEAD_NOTE_PREFIX } from "@/lib/campaign-types";
 import { englishEndsTurn } from "@/lib/dm/claims-logic";
@@ -700,6 +701,8 @@ function talkLines(campaignId: string) {
   return played ? { campaign, lines, text: lines.map((line) => line.content).join("\n\n") } : null;
 }
 
+const english = (campaign: Campaign) => (campaign.gameSettings.tableLanguage ?? "english") === "english";
+
 // Lines longer than this are not read ahead of the first call: a long post is
 // rarely a bare suggestion, and its read would not be ready in a few seconds.
 const EARLY_READ_CHARS = 700;
@@ -710,9 +713,13 @@ const EARLY_READ_CHARS = 700;
 // uses, under the same key: a turn still pays for it once.
 export function startTalkRead(campaignId: string): Promise<unknown> {
   const found = talkLines(campaignId);
-  // English is read by the server's own first-person rules and pays no model
-  // call for it here, as before; a proposal in it is found by onlyProposes.
-  if (!found || found.text.length > EARLY_READ_CHARS || (found.campaign.gameSettings.tableLanguage ?? "english") === "english") {
+  // A bare English proposal is found by the server's own markers
+  // (onlyProposes) and pays no model call; any other English line is read like
+  // every other language's, since English questions and agreements have no
+  // marker list either.
+  // Nor on an agent program, whose every call runs on the admin's plan and
+  // takes far longer than a few seconds: the turn is told nothing there.
+  if (!found || found.text.length > EARLY_READ_CHARS || utilityOnAgentProgram(found.campaign.settings) || (english(found.campaign) && onlyProposes(found.lines.map((line) => ({ content: line.content, card: null }))))) {
     return Promise.resolve(null);
   }
   return readWords(found.campaign, found.text).catch(() => null);
@@ -724,6 +731,15 @@ export async function awaitTalkRead(read: Promise<unknown>, ms = 3000): Promise<
   let timer: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([read, new Promise((resolve) => (timer = setTimeout(resolve, ms)))]);
   clearTimeout(timer);
+}
+
+// The kept reading of all the lines since the GM spoke, whatever it says, or
+// null. A question put to one companion whose line also holds a deed is read by
+// its words before the question (turn.ts advance); when the whole line was read
+// at the turn's start that reading answers it, since no deed hides in a question.
+export function keptTalkReading(campaignId: string): WordReading | null {
+  const found = talkLines(campaignId);
+  return found ? keptWordReading(found.campaign, found.text) : null;
 }
 
 // The directive for a turn whose kept reading finds no deed in the players'
@@ -738,8 +754,7 @@ export function talkTurnCue(campaignId: string): string {
   if (reading) {
     return declaresNoDeed(reading) ? TALK_ONLY_CUE : "";
   }
-  const english = (found.campaign.gameSettings.tableLanguage ?? "english") === "english";
-  return english && onlyProposes(found.lines.map((line) => ({ content: line.content, card: null }))) ? TALK_ONLY_CUE : "";
+  return english(found.campaign) && onlyProposes(found.lines.map((line) => ({ content: line.content, card: null }))) ? TALK_ONLY_CUE : "";
 }
 
 // Whether the players only talked, reading their lines now when no reading is
