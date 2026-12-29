@@ -2158,7 +2158,6 @@
     "lib/dm/combatant.ts#whole": [["identity",3,"a combatant by its whole name through textKey (an enemy of the fight, then a sheet of the table); a miss is refused with the creatures standing (unknownCombatantRef)"]],
     "lib/dm/compaction.ts#partial": [["pattern",5,"a fixed pattern over text that reads no record's name: its English words are scripts/text-comparisons.json's to classify"]],
     "lib/dm/compaction.ts#whole": [["identity",1,"a sheet by whole name"]],
-    "lib/dm/companion-command.ts#first": [["key",1,"a one-player table's only player id"]],
     "lib/dm/companion-dismissal.ts#fallback": [["identity",1,"a companion by id, then whole name"]],
     "lib/dm/companion-dismissal.ts#whole": [["identity",2,"a companion by id, then whole name"]],
     "lib/dm/companion-level.ts#number": [["key",1,"digits a regex already captured, ids, headers, stored and form numbers (number inputs), dice parts, the pack's English text (\"1,000 feet\", a purse); src/: every site read"]],
