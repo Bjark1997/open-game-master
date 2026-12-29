@@ -63,6 +63,7 @@ import {
   rollAsksFromClaims,
   rollsMade,
   rollsRecorded,
+  charactersRolledFor,
   salvageTextualToolCalls,
   salvageXmlToolCalls,
 } from "@/lib/dm/rolls";
@@ -1896,7 +1897,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // Out of a fight, a deed the prose let succeed or fail with no check of
     // its character this turn (issue 1226).
     const deedUnrolled = () =>
-      !finalCall && !attemptNudged && !inEncounter && read && keptProse() ? uncheckedAttempt(claims, rollsMade(turn.conversation, sheets)) : null;
+      !finalCall && !attemptNudged && !inEncounter && read && keptProse() ? uncheckedAttempt(claims, rollsMade(turn.conversation, sheets), charactersRolledFor(turnRolls(turn), sheets)) : null;
     // A check a player asked for by name that nothing this turn rolled
     // (issue 1219). A turn that rolled any die or called a check's tool
     // answered it, with the dice or the engine's refusal; a character the AI

@@ -508,6 +508,17 @@ export function rollsRecorded(rolls: readonly Pick<StoredRoll, "characterId" | "
   return made;
 }
 
+// The party characters any roll of the turn was thrown for, whatever tool threw
+// it: a blow at a door (damage_object), an attack, a save, a contest, a check.
+// The engine records every roll it makes under its character, so this is the
+// engine's own list of what rolled and never a few tool names kept here (r54:
+// damage_object rolled Bjark's attack and the turn was still told his attempt
+// had "no check"). An initiative roll decides no attempt.
+export function charactersRolledFor(rolls: readonly Pick<StoredRoll, "characterId" | "kind">[], sheets: readonly CharacterSheet[]): Set<string> {
+  const party = new Set(sheets.map((sheet) => sheet.id));
+  return new Set(rolls.filter((roll) => roll.characterId && party.has(roll.characterId) && roll.kind !== "initiative").map((roll) => roll.characterId as string));
+}
+
 // The advantage a resolved d20 roll is made with, every source merged (an
 // item, a trait, a condition, the call's own ask), or undefined for a roll
 // with no d20 (damage, a custom roll): what the record and the player's roll

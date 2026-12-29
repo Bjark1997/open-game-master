@@ -1097,9 +1097,11 @@ export function unpaidCast(claims: readonly NarrationClaim[], outcomes: Resolved
 export function uncheckedAttempt(
   claims: readonly NarrationClaim[],
   made: readonly Pick<MadeRoll, "characterId" | "kind">[],
+  // Characters any other tool rolled for this turn (rolls.ts charactersRolledFor).
+  rolledFor: ReadonlySet<string> = new Set(),
 ): Extract<NarrationClaim, { kind: "settled" }> | null {
   for (const claim of claims) {
-    if (claim.kind === "settled" && !made.some((roll) => roll.characterId === claim.character && roll.kind !== "initiative")) {
+    if (claim.kind === "settled" && !rolledFor.has(claim.character) && !made.some((roll) => roll.characterId === claim.character && roll.kind !== "initiative")) {
       return claim;
     }
   }
