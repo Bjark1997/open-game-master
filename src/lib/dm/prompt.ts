@@ -1,3 +1,5 @@
+import { GENDERS } from "@/lib/gender";
+import { narratedGender, unsetGenderWords } from "@/lib/dm/narrated-gender-logic";
 import { dragonAncestorType } from "@/lib/srd/dragon-ancestor";
 import { subclassChoicePickDescription } from "@/lib/srd/subclass-choice-picks";
 import { ADVANCE_RULE } from "@/lib/dm/advance-logic";
@@ -281,6 +283,10 @@ export type DmEncounterState = {
 };
 
 export type DmGameState = {
+  // The gender the narration has told for a party member or NPC whose
+  // record sets none, by sheet id or NPC name (narrated-gender-logic.ts),
+  // filled by buildDmMessages from the history it renders.
+  narratedGenders?: Map<string, "Female" | "Male">;
   // The party's records on a question put to one NPC or companion this turn
   // (src/lib/dm/fact-question.ts factQuestionCue); empty when none applies.
   factCue?: string;
@@ -724,7 +730,7 @@ export function describeSheet(
   return sheetLines(sheet, playedBy, options).map((line) => line.text).join("\n");
 }
 
-type DescribeSheetOptions = { encumbrance?: boolean; ownerUserId?: string; authors?: string[]; compact?: boolean; romance?: boolean; advances?: boolean };
+type DescribeSheetOptions = { encumbrance?: boolean; ownerUserId?: string; authors?: string[]; compact?: boolean; romance?: boolean; advances?: boolean; narratedGender?: "Female" | "Male" };
 
 // The same sheet in two parts, for a narrator whose server keeps the prompt
 // it read (buildGameStateBlock sheetsApart): who they are and what they can
@@ -1065,7 +1071,9 @@ function sheetLines(sheet: CharacterSheet, playedBy: string, options: DescribeSh
   // they are drawn to and whether their player opened them to advances.
   const drawn = options.romance ? attractionWords(sheet.attraction) : "";
   const identity = [
-    sheet.gender ? `Gender: ${sheet.gender}` : "",
+    // With none set, how the narration told them, to keep (r63: Kael was
+    // "er" and "sie" in one turn).
+    sheet.gender ? `Gender: ${sheet.gender}` : unsetGenderWords(options.narratedGender, Boolean(sheet.isCompanion)),
     drawn ? `Drawn to: ${drawn}` : "",
     // Romance is exclusive unless they are open to more (issue 642).
     options.romance && openToMore(sheet.attraction) ? "Open to more than one partner" : "",
@@ -1660,7 +1668,7 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
     let shown = ranked.slice(0, NPC_PROMPT_MAX);
     let named: typeof shown = [];
     const npcLine = (npc: (typeof shown)[number]) =>
-      `- ${npc.name}: ${npc.attitude}${npc.state ? `, ${npc.state}` : ""}${npc.location ? `, at ${npc.location}` : ""}${npc.identity ? `, ${npc.identity}` : ""}${npc.trait ? ` (${npc.trait.slice(0, 120)})` : ""}${npc.aliases?.length ? ` [also called: ${npc.aliases.slice(0, 4).join(", ")}]` : ""}${npc.witnessNote ? ` | ${npc.witnessNote}` : ""}${npc.agency ? ` | ${npc.agency}` : ""}${npc.statBlock ? ` | fights as ${npc.statBlock.startsWith("homebrew:") ? "the GM's own stat block" : npc.statBlock.replace(/-/g, " ")} (start_encounter or add_enemies with monster set to their name)` : npc.fitted ? " | fights under their own name (start_encounter or add_enemies with monster set to it)" : ""}${npc.world ? ` | ${npc.world}` : ""}`;
+      `- ${npc.name}: ${npc.attitude}${npc.state ? `, ${npc.state}` : ""}${npc.location ? `, at ${npc.location}` : ""}${npc.identity ? `, ${npc.identity}` : ""}${state.narratedGenders?.get(npc.name) ? `, told as ${state.narratedGenders.get(npc.name) === "Female" ? "female (she)" : "male (he)"} so far (keep it)` : ""}${npc.trait ? ` (${npc.trait.slice(0, 120)})` : ""}${npc.aliases?.length ? ` [also called: ${npc.aliases.slice(0, 4).join(", ")}]` : ""}${npc.witnessNote ? ` | ${npc.witnessNote}` : ""}${npc.agency ? ` | ${npc.agency}` : ""}${npc.statBlock ? ` | fights as ${npc.statBlock.startsWith("homebrew:") ? "the GM's own stat block" : npc.statBlock.replace(/-/g, " ")} (start_encounter or add_enemies with monster set to their name)` : npc.fitted ? " | fights under their own name (start_encounter or add_enemies with monster set to it)" : ""}${npc.world ? ` | ${npc.world}` : ""}`;
     if (state.momentApart) {
       // The newest lines still choose who is listed, but not the order they
       // stand in: with everyone listed, naming the innkeeper would only move
@@ -1780,6 +1788,7 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
             authors: spellAuthorsFor(state.campaign),
             compact: Boolean(state.ruleContext),
             romance: romanceOn,
+            narratedGender: state.narratedGenders?.get(sheet.id),
           },
         ] as const;
         const apart = sheetsApart ? describeSheetApart(...described) : null;
@@ -2418,7 +2427,24 @@ export function buildDmMessages(
   const { dmSystem, fightRules } = turnRuleParts(state);
   const whisperRules = state.pendingPlayerWhispers?.length ? PLAYER_WHISPER_RULES : "";
   const playerText = history.findLast((message) => message.authorType === "player")?.content;
-  const gameStateBlock = buildGameStateBlock(state, playerText);
+  // The gender the narration has told for those whose record sets none.
+  const narration = told.filter((message) => message.authorType === "dm").map((message) => message.content);
+  const cast = [...state.sheets.map((sheet) => sheet.name), ...(state.npcs ?? []).map((npc) => npc.name)];
+  const narratedGenders = new Map<string, "Female" | "Male">();
+  const tableLanguage = state.campaign.gameSettings?.tableLanguage ?? "english";
+  for (const sheet of state.sheets) {
+    const told = sheet.gender ? null : narratedGender(sheet.name, narration, tableLanguage, cast);
+    if (told) {
+      narratedGenders.set(sheet.id, told);
+    }
+  }
+  for (const npc of state.npcs ?? []) {
+    const told = npc.identity && GENDERS.some((gender) => npc.identity?.split(", ").includes(gender)) ? null : narratedGender(npc.name, narration, tableLanguage, cast);
+    if (told) {
+      narratedGenders.set(npc.name, told);
+    }
+  }
+  const gameStateBlock = buildGameStateBlock(narratedGenders.size ? { ...state, narratedGenders } : state, playerText);
   const systemParts = [dmSystem, fightRules, whisperRules, gameStateBlock].filter(Boolean);
 
   // The transcript takes its share of the window plus what the rules, the
