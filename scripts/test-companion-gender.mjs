@@ -57,16 +57,27 @@ async function table({ language, narration = [], heroGender = "Male", commanded 
   return { world, hero, kael, turn };
 }
 
+const thrice = (text) => [text, text, text];
 const kaelLine = (system) => system.match(/- Kael[^\n]*\n(?:[ \t]+[^\n]*\n)*/)?.[0] ?? "";
 
 // ---- the reading: subject pronouns and the possessives that tell the owner.
 for (const [language, texts, expected] of [
-  ["german", ["Kael zieht seinen Dolch.", "Kael hebt sein Schwert."], "Male"],
-  ["german", ["Kael zieht ihren Dolch.", "Kael richtet ihre Kapuze."], "Female"],
-  ["german", ["Kael zieht seinen Dolch."], null],
+  // Possessives alone need three, and three times the other.
+  ["german", ["Kael zieht seinen Dolch.", "Kael hebt sein Schwert.", "Kael reibt seinen Nacken."], "Male"],
+  ["german", ["Kael zieht ihren Dolch.", "Kael richtet ihre Kapuze.", "Kael reibt ihren Nacken."], "Female"],
+  ["german", ["Kael zieht seinen Dolch.", "Kael hebt sein Schwert."], null],
+  // r63: "ihre gelben Augen" beside the pronouns.
+  ["german", ["Kael nickt, ihre gelben Augen funkeln.", "Kael gähnt. Sie lächelt.", "Kael wartet. Sie seufzt."], "Female"],
+  // Review of 81bc12139: a plural's, the formal "Ihre", another man's.
+  ["german", thrice("Kael mustert die Gruppe, ihre Gesichter sind blass."), null],
+  ["german", thrice("Kael verbeugt sich tief. „Ja“, sagt Kael zu Ihre Hoheit."), null],
+  ["german", thrice("Kael verbeugt sich tief vor Ihrer Hoheit."), null],
+  ["german", thrice("Kael packt den Wächter an seinem Kragen."), null],
+  ["english", thrice("Kael grabs her by the arm."), null],
+  ["english", ["Kael hands her bread.", "Kael grabs her by the arm."], null],
   // "sein" as "to be", "ihr" as "you": no owner.
   ["german", ["Kael will vorsichtig sein.", "Kael will leise sein.", "Kael sagt, ihr sollt warten."], null],
-  ["english", ["Kael draws her blade.", "Kael tightens her belt."], "Female"],
+  ["english", ["Kael draws her blade.", "Kael tightens her belt.", "Kael rubs her eyes."], "Female"],
   // "her" as the object is someone else.
   ["english", ["Kael hands her the map.", "Kael looks at her.", "Kael gives her a nod."], null],
   ["english", ["Kael draws her blade.", "Kael tightens her belt.", "Kael sheathes his knife.", "Kael rubs his eyes."], null],
@@ -83,8 +94,8 @@ for (const [language, texts, expected] of [
 // reading never counts (a noun after the name), so nothing was ever settled.
 const kaelErs = [
   "Kael zieht seinen Dolch und späht in die Gasse. Er wartet.",
-  "Kael wischt sich das Blut von seiner Klinge. Er grinst schief.",
-  "Kael lehnt an der Mauer, seine Augen auf das Tor gerichtet.",
+  "Kael wischt sich mit seinem Ärmel das Blut ab. Er grinst schief.",
+  "Kael lehnt sich zurück, seine Augen auf das Tor gerichtet.",
 ];
 assert.equal(narratedGender("Kael", narrationWords(kaelErs, "german"), ["Bjark"]), null, "the strict reading alone never settles the real case");
 {
@@ -103,7 +114,7 @@ assert.equal(narratedGender("Kael", narrationWords(kaelErs, "german"), ["Bjark"]
 {
   const { world, kael, turn } = await table({
     language: "english",
-    narration: ["Kael draws his blade and scans the alley. He waits.", "Kael wipes the blood from his knife.", "Kael nods to Bjark."],
+    narration: ["Kael draws his blade and scans the alley. He waits.", "Kael wipes his knife clean.", "Kael rubs his eyes.", "Kael nods to Bjark."],
   });
   try {
     const system = await turn("I look around.");

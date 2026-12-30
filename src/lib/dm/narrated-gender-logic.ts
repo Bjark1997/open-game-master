@@ -74,13 +74,24 @@ export function narrationWords(texts: readonly string[], language: string): Narr
 // Spanish, Italian and Portuguese agree with the thing owned, Dutch "zijn" is
 // also "to be", Russian takes "свой" for the subject's own). German "sein" is
 // also "to be", so it counts only before a noun; English "her" is also the
-// object, so it counts only before a word that is not an article or another
-// determiner. German "ihr" (you, to her) is left out.
+// object, so it counts only before a word that is not an article, another
+// determiner or a preposition ("her by the arm"), never at a sentence's end.
+// German "ihr" (you, to her) is left out, and so is a capital "Ihre" after the
+// sentence's start (the formal "Ihre Hoheit"). Only a possessive before any
+// other noun of the sentence counts (review of 81bc12139: "Kael packt den
+// Wächter an seinem Kragen" is the guard's, "Kael mustert die Gruppe, ihre
+// Gesichter" the group's): a German capital, an article in any language.
 const POSSESSIVES: Record<string, Subjects> = {
   english: { female: ["her", "hers", "herself"], male: ["his", "himself"] },
   german: { female: ["ihre", "ihren", "ihrem", "ihres"], male: ["sein", "seine", "seinen", "seinem", "seiner", "seines"] },
 };
-const NOT_AFTER_HER = new Set([...ARTICLES.english, "his", "her", "their", "my", "your", "our", "its", "this", "that", "these", "those", "to", "and", "or", "with", "up", "down", "away", "back", "out", "in", "on", "at", "for", "from", "into"]);
+const NOT_AFTER_HER = new Set([
+  ...ARTICLES.english, "his", "her", "their", "my", "your", "our", "its", "this", "that", "these", "those",
+  "to", "and", "or", "but", "so", "then", "with", "up", "down", "away", "back", "out", "in", "on", "at", "for", "from", "into", "onto", "upon",
+  "by", "of", "off", "over", "as", "about", "around", "through", "toward", "towards", "across", "against", "near", "beside", "behind", "under", "before", "after", "aside", "close", "again",
+]);
+// German's articles, which open a noun a possessive after it may belong to.
+const GERMAN_ARTICLES = new Set(["der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "einer", "eines"]);
 
 // "Female" or "Male" when the narration settled it for `name`, else null.
 // `others`: the other names of the cast, which keep a sentence from counting.
@@ -94,12 +105,18 @@ export function narratedGender(name: string, narration: NarrationWords, others: 
 // owner's ask: every companion says man or woman): the strict reading above,
 // and beside it the possessives in a sentence that opens with the name and
 // names no one else of the cast ("Kael zieht seinen Dolch", the r63 Kael was
-// "er" for 54 turns in sentences the strict reading never counts). A clear
-// majority settles it: at least two, and twice the other; else null, and the
-// caller picks.
+// "er" for 54 turns in sentences the strict reading never counts). Pronouns
+// settle it on a clear majority, at least two and twice the other, when the
+// possessives do not speak against them; possessives, more easily another's,
+// need three and three times the other. Else null, and the caller picks.
 export function companionNarratedGender(name: string, narration: NarrationWords, others: readonly string[] = []): "Female" | "Male" | null {
   const told = toldCounts(name, narration, others, true);
-  return told ? majority(told, 2, 2) : null;
+  if (!told) {
+    return null;
+  }
+  const all = { she: told.she + told.ownShe, he: told.he + told.ownHe };
+  const byPronoun = majority(told, 2, 2);
+  return byPronoun && majority(all, 2, 2) === byPronoun ? byPronoun : majority(all, 3, 3);
 }
 
 function majority({ she, he }: { she: number; he: number }, least: number, times: number): "Female" | "Male" | null {
@@ -112,7 +129,7 @@ function majority({ she, he }: { she: number; he: number }, least: number, times
   return null;
 }
 
-function toldCounts(name: string, narration: NarrationWords, others: readonly string[], possessives: boolean): { she: number; he: number } | null {
+function toldCounts(name: string, narration: NarrationWords, others: readonly string[], possessives: boolean): { she: number; he: number; ownShe: number; ownHe: number } | null {
   const subjects = SUBJECTS[narration.language];
   const written = name.match(WORD) ?? [];
   const first = written[0] ?? "";
@@ -138,6 +155,8 @@ function toldCounts(name: string, narration: NarrationWords, others: readonly st
   };
   let she = 0;
   let he = 0;
+  let ownShe = 0;
+  let ownHe = 0;
   const owned = possessives ? POSSESSIVES[narration.language] : undefined;
   const ownedFemale = new Set(owned?.female ?? []);
   const ownedMale = new Set(owned?.male ?? []);
@@ -145,8 +164,14 @@ function toldCounts(name: string, narration: NarrationWords, others: readonly st
     // The possessives of a sentence that opens on the name and names no one
     // else of the cast.
     if (owned && !opening.some((word, index) => words[index] !== word) && !words.slice(opening.length).some((word) => cast.has(word))) {
+      // Past another noun, a possessive may be theirs.
+      let pastNoun = false;
       keys.forEach((key, index) => {
-        if (index < opening.length) {
+        if (index < opening.length || pastNoun) {
+          return;
+        }
+        if (/^\p{Lu}/u.test(words[index]) || articles.has(key) || (narration.language === "german" && GERMAN_ARTICLES.has(key))) {
+          pastNoun = true;
           return;
         }
         const after = keys[index + 1];
@@ -156,8 +181,8 @@ function toldCounts(name: string, narration: NarrationWords, others: readonly st
         if (narration.language === "english" && key === "her" && (!after || NOT_AFTER_HER.has(after))) {
           return;
         }
-        she += ownedFemale.has(key) ? 1 : 0;
-        he += ownedMale.has(key) ? 1 : 0;
+        ownShe += ownedFemale.has(key) ? 1 : 0;
+        ownHe += ownedMale.has(key) ? 1 : 0;
       });
     }
     const next = narration.sentences[at + 1];
@@ -172,7 +197,7 @@ function toldCounts(name: string, narration: NarrationWords, others: readonly st
     she += female.has(opener) ? 1 : 0;
     he += male.has(opener) ? 1 : 0;
   });
-  return { she, he };
+  return { she, he, ownShe, ownHe };
 }
 
 // How the sheet's line says a gender the sheet does not set: the narration's,
