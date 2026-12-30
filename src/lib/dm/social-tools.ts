@@ -45,7 +45,7 @@ import type { DmTurn } from "@/lib/db/dm-turns";
 import { TOLD_GENDER_HELP, TOLD_GENDERS, toldGender } from "@/lib/gender";
 import { TOLD_RACE_HELP, raceWords, storedRace, unreadRace } from "@/lib/npc-race";
 import { rollExpression } from "@/lib/dice";
-import { swayUnasked } from "@/lib/dm/player-word";
+import { partySwayUnasked, swayUnasked } from "@/lib/dm/player-word";
 import {
   approachSkill,
   reactionAttitude,
@@ -487,6 +487,14 @@ export function handleSocialCheck(
   const skill = approachSkill(args.approach);
   if (!skill) {
     return { error: "approach must be persuade, deceive, or intimidate.", retry: true };
+  }
+  // A companion of the party answers in their own voice: talk with them is
+  // no roll (player-word.ts partySwayUnasked).
+  if (companion || (npc.companionSheetId && sheets.some((entry) => entry.id === npc.companionSheetId))) {
+    const talked = partySwayUnasked(campaign.id, turn, sheet, npc.name, skill);
+    if (talked) {
+      return talked;
+    }
   }
 
   // Held carriers (Bardic Inspiration, Help, Guidance) and lasting effects

@@ -64,6 +64,7 @@ import type { RollArgs } from "@/lib/dm/rolls";
 import type { CharacterSheet } from "@/lib/schemas/sheet";
 import { toolError, type ToolResult } from "@/lib/dm/tool-errors";
 import { textKey } from "@/lib/language/text-logic";
+import { partySwayUnasked } from "@/lib/dm/player-word";
 import { deathMemory } from "@/lib/dm/party-bonds-logic";
 import { heroFell } from "@/lib/characters/fallen-logic";
 import { listSheets } from "@/lib/db/sheets";
@@ -311,6 +312,15 @@ export function handleRelationshipBeat(
   }
   if (textKey(subject.name) === textKey(sheet.name)) {
     return { error: "A character cannot have a relationship with themselves.", retry: true };
+  }
+  // A beat that rolls toward a companion of the party, put in for a plan or
+  // a question the player only talked through with them, is no roll: they
+  // answer in their own voice (player-word.ts partySwayUnasked).
+  if (spec.skill && subject.kind === "companion") {
+    const talked = partySwayUnasked(campaign.id, turn, sheet, subject.name, spec.skill, { beat: true });
+    if (talked) {
+      return talked;
+    }
   }
 
   const relationship = openLedger(campaign, sheet, subject);

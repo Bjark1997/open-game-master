@@ -30,7 +30,7 @@ import type { CharacterSheet } from "@/lib/schemas/sheet";
 import type { ToolError } from "@/lib/dm/tool-errors";
 import type { Campaign } from "@/lib/db/campaigns";
 import { listEnemies } from "@/lib/db/encounters";
-import { englishAttacks, movedUnstatedRefusal, statesNoGoing, askedBuyRefusal, boughtAlreadyRefusal, askedCloseRefusal, lookedOnlyRefusal, lookedGiftRefusal, lookedLootRefusal, onlyLooks, onlyLooksNotAsks, onlyProposes, onlyTalks, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, speechNoDeedRefusal, unaskedRefusal, weaponNamedElsewhereRefusal, type PlayerWord } from "@/lib/dm/player-word-logic";
+import { englishAttacks, movedUnstatedRefusal, statesNoGoing, askedBuyRefusal, boughtAlreadyRefusal, askedCloseRefusal, lookedOnlyRefusal, lookedGiftRefusal, lookedLootRefusal, onlyLooks, onlyLooksNotAsks, onlyProposes, onlyTalks, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, partySwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, speechNoDeedRefusal, unaskedRefusal, weaponNamedElsewhereRefusal, type PlayerWord } from "@/lib/dm/player-word-logic";
 import { keptWordReading, readWords } from "@/lib/dm/player-word-read";
 import { matchWeapon } from "@/lib/srd/weapons";
 import { contentName } from "@/lib/content/names";
@@ -41,6 +41,8 @@ import { TALK_ONLY_CUE } from "@/lib/dm/dialogue-turn-logic";
 import { LEAD_NOTE_PREFIX } from "@/lib/campaign-types";
 import { englishEndsTurn } from "@/lib/dm/claims-logic";
 import { declaresDeedInWords, declaresWalkInWords, turnEndInWords } from "@/lib/dm/turn-end-words-logic";
+import { asksForCheck } from "@/lib/dm/asked-check-logic";
+import { rollingBeat } from "@/lib/dm/item-claims-logic";
 import { textKey, words as wordsOf } from "@/lib/language/text-logic";
 import { listAuditSince } from "@/lib/db/sheet-audit";
 
@@ -188,6 +190,54 @@ export function swayUnasked(campaignId: string, actor: Pick<DmTurn, "actor"> | n
   const reading = lines.length && !lines.some((line) => line.card) ? keptWordReading(campaign, wordsSinceDm(campaignId).map((line) => line.content).join("\n\n")) : null;
   const onlyAsking = reading?.asks === true && reading.acts === false && !reading.attacks && !reading.moves && !reading.buys;
   return onlyAsked(lines, english, skill) || onlyAsking ? { error: askedSwayRefusal(full.name), retry: true } : null;
+}
+
+// A roll for a player's character to sway a companion of their own party
+// (r63 bench: 32 of 65 German talk turns rolled "Bjark · Persuasion toward
+// Kael" for a plan put to Kael or his opinion asked, and Kael's answer then
+// went against the dice). A companion has their own opinion and answers in
+// their own voice, so the AI narrator's roll is refused, rolling nothing,
+// while the character's own lines since the GM spoke only talk: no Hand card,
+// no ask for the check (its skill named or a roll asked for, asksForCheck),
+// and no deed declared toward them (the kept reading's acts or attacks; with
+// no reading, the server's own deed words). `beat` is a relationship beat that
+// rolls (a gift, a flirt): it is refused only when the words only propose or
+// ask (the reading's asks; with no reading, onlyTalks or onlyAsked), so a
+// flirt or a compliment still lands. A player who wrote nothing is not this,
+// nor the console, nor a hero the AI plays.
+export function partySwayUnasked(
+  campaignId: string,
+  actor: Pick<DmTurn, "actor"> | null,
+  sheet: Pick<CharacterSheet, "id" | "name">,
+  companion: string,
+  skill: string | undefined,
+  { beat = false }: { beat?: boolean } = {},
+): ToolError | null {
+  if (actor?.actor !== "ai") {
+    return null;
+  }
+  const campaign = getCampaignById(campaignId);
+  const full = getSheetById(sheet.id);
+  if (!campaign || !full || aiPlaysSheet(campaign, full)) {
+    return null;
+  }
+  const own = ownWordsSinceDm(campaignId, sheet.id);
+  if (!own.length || own.some((line) => line.intent?.card)) {
+    return null;
+  }
+  const text = own.map((line) => line.content).join("\n");
+  if (asksForCheck(text, skill)) {
+    return null;
+  }
+  const language = campaign.gameSettings.tableLanguage ?? "english";
+  const plain = own.map((line) => ({ content: line.content, card: null }));
+  const reading = keptWordReading(campaign, wordsSinceDm(campaignId).map((line) => line.content).join("\n\n"));
+  const deed = reading ? reading.acts || reading.attacks === true : declaresDeedInWords(text, language);
+  if (deed) {
+    return null;
+  }
+  const proposesOrAsks = reading ? reading.asks === true || onlyTalks(plain, language) : onlyTalks(plain, language) || onlyAsked(plain, language === "english", skill);
+  return !beat || proposesOrAsks ? { error: partySwayRefusal(full.name, companion), retry: true } : null;
 }
 
 // A question spends nothing (audit of 2026-12-06, B5): out of a fight, the
@@ -962,6 +1012,20 @@ export async function prepareWordFor(campaign: Campaign, actor: Pick<DmTurn, "ac
     const english = (campaign.gameSettings.tableLanguage ?? "english") === "english";
     if (held && (!english || onlySpoke(held.lines.map((line) => ({ content: line.content, card: null })), true))) {
       await readWords(campaign, held.lines.map((line) => line.content).join("\n\n"));
+    }
+  }
+  // A beat that rolls toward a companion is read for partySwayUnasked's
+  // `asks`, once, kept.
+  if (name === "relationship_beat") {
+    let beatArgs: Record<string, unknown> = {};
+    try {
+      beatArgs = JSON.parse(rawArguments || "{}") as Record<string, unknown>;
+    } catch {
+      // The handler says what is wrong with the arguments.
+    }
+    const lines = wordsSinceDm(campaign.id);
+    if (rollingBeat(beatArgs.beat) && lines.length && !lines.some((line) => line.intent?.card)) {
+      await readWords(campaign, lines.map((line) => line.content).join("\n\n"));
     }
   }
   if ((campaign.gameSettings.tableLanguage ?? "english") === "english") {
