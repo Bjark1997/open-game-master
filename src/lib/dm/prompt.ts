@@ -10,7 +10,7 @@ import { sceneIds } from "@/lib/ambience/catalog";
 import type { CampaignMessage } from "@/lib/db/messages";
 import type { StoredRoll } from "@/lib/db/rolls";
 import type { CharacterSheet } from "@/lib/schemas/sheet";
-import { ADVENTURE_BEGINS_NOTE, haltedTurnPrefix, LEAD_NOTE_PREFIX, openingSceneCue, type CampaignMember } from "@/lib/campaign-types";
+import { ADVENTURE_BEGINS_NOTE, haltedTurnPrefix, LEAD_NOTE_PREFIX, openingSceneCue, RECAP_PREFIX, type CampaignMember } from "@/lib/campaign-types";
 import { heldHandsOf } from "@/lib/dice/held-rolls";
 import { computeSheetDerived, findClass, findSkill, formatModifier, sheetSize, spellAbilityFor, spellSaveDcFor, speedFor, SRD_SKILLS } from "@/lib/srd";
 import { innateSpellsFor } from "@/lib/srd/racial-grants";
@@ -2338,6 +2338,16 @@ export function turnRulesMessage(state: Omit<TurnRuleState, "encounter">): strin
   return turnAt >= 0 ? dmSystem.slice(0, turnAt).trimEnd() : null;
 }
 
+// What a "Previously, on..." recap (src/lib/dm/recap.ts) is, said where the
+// prompt carries it. It is a summary written for the returning players, and
+// it stands right before the next player line: a recap that closed on the
+// party waiting for the fighter to search the dead guards, which he never
+// did, was carried on by the narrator as the search (r63). Its sentences are
+// in the second person and the past, so no cut by their opening can tell an
+// invented deed from one played; the recap is framed instead.
+const RECAP_FRAME =
+  "(A recap of earlier play for the returning table. It settles nothing now: a player's character does only what their player says next, and anything it says they are doing, about to do or awaited for is not done.)";
+
 export function buildDmMessages(
   state: DmGameState,
   history: CampaignMessage[],
@@ -2388,7 +2398,9 @@ export function buildDmMessages(
               ? `[An offer was settled by the player's own answer; authoritative, and never to be offered or asked again] ${message.content.slice(OFFER_NOTE_PREFIX.length)}`
               : message.content === ADVENTURE_BEGINS_NOTE
                 ? `[Table note] ${ADVENTURE_BEGINS_NOTE} ${openingSceneCue(logHoldsQuest)}`
-                : `[Table note] ${message.content}`
+                : message.content.startsWith(RECAP_PREFIX)
+                  ? `[Table note] ${RECAP_FRAME} ${message.content}`
+                  : `[Table note] ${message.content}`
           : saidAloud(message.content) || message.content.startsWith("(ooc)")
             ? `[${name}] ${message.content}`
             : `[${name} | attempt] ${inWorldAttempt}`;

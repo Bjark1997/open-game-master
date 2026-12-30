@@ -58,9 +58,12 @@ export type FactLike = {
 // herbalist's whispered "someone cast a spell here", taken back a turn later,
 // came out as "a magical encounter" in the facts on file, and a stopped mill
 // wheel nobody looked behind came out as sabotage. Each such call carries
-// this rule.
+// this rule. Its last sentence is for the players' characters (r63): a recap
+// that closed on "Ihr wartet darauf, dass der Kämpfer die toten Wachen
+// durchsucht", after the player had only asked whether they should, stood
+// right before the next turn's line, and the narrator told the search.
 export const SAID_IS_NOT_SHOWN =
-  'Keep what happened apart from what was said: only what the narration shows happening is what happened. What a character says, guesses, suspects or claims stays theirs and is told as theirs ("she guessed it was a spell"), never as something that happened; leave out a guess its speaker took back or that play disproved, and add no cause, motive or explanation that play did not show.';
+  'Keep what happened apart from what was said: only what the narration shows happening is what happened. What a character says, guesses, suspects or claims stays theirs and is told as theirs ("she guessed it was a spell"), never as something that happened; leave out a guess its speaker took back or that play disproved, and add no cause, motive or explanation that play did not show. A player\'s character did only what the narration shows them doing: an act their player only proposed, asked about or was offered, and a choice still open, is told as still open ("whether to search the guards is not decided yet"), never as done, under way or about to happen, and nobody is waiting for it.';
 
 // The same rule for the calls that judge from play whether a planned thing
 // has happened (the beat and waypoint judges, the arc's refresh): a guess
