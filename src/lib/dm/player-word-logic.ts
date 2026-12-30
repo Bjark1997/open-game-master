@@ -542,14 +542,48 @@ const HEDGE = String.raw`(?<!\p{L})(?:vielleicht|maybe|perhaps|peut-être|quiz[a
 const PROPOSAL_MARKER = new RegExp([...FIRM_PROPOSAL, HEDGE].join("|"), "iu");
 const FIRM_MARKER = new RegExp(FIRM_PROPOSAL.join("|"), "iu");
 const HEDGE_MARKER = new RegExp(HEDGE, "iu");
-// The party or a modal or conditional beside a maybe, in every table language.
+// The party or a modal or conditional beside a maybe, in every table
+// language, read only in the clause that holds the maybe (JOINED_CLAUSE): the
+// party's own verb endings in Spanish, Italian and Russian ("entramos",
+// "vediamo", "вставим").
 const HEDGE_WITH = new RegExp(
-  String.raw`(?<!\p{L})(?:wir|uns|sollten|könnten|würden|sollen|we|us|should|could|might|shall|nous|on|pourrait|devrait|pourrions|devrions|nosotros|podemos|podríamos|deberíamos|noi|possiamo|potremmo|dovremmo|мы|нам|нас|стоит|можем|могли|надо|следует)(?!\p{L})|\p{L}{2,}(?:amos|emos|imos|iamo)(?!\p{L})`,
+  String.raw`(?<!\p{L})(?:wir|uns|sollten|könnten|würden|sollen|we|us|should|could|might|shall|nous|on|pourrait|devrait|pourrions|devrions|nosotros|podemos|podríamos|deberíamos|noi|possiamo|potremmo|dovremmo|мы|нам|нас|стоит|можем|могли|надо|следует)(?!\p{L})|\p{L}{2,}(?:amos|emos|imos|iamo)(?!\p{L})|\p{Script=Cyrillic}{2,}(?:ем|им|ём)(?!\p{L})`,
   "iu",
 );
+// Where one clause of a sentence ends and the next begins: a mark, or a word
+// that joins two clauses ("Quizás abro la puerta y los demás esperamos").
+const JOINED_CLAUSE = /\s*[,;:–—]+\s*|\s+(?:und|and|et|y|e|и|oder|or|ou|o|aber|but|mais|pero|ma|но|dann|then|puis|luego|poi|потом)\s+/iu;
 // The speaker's own first person singular, and the proposals said in it,
-// which are no deed of theirs.
-const FIRST_SINGULAR = /(?<!\p{L})(?:ich|i|je|j['’]|moi|yo|io|я)(?!\p{L})/iu;
+// which are no deed of theirs. English "I" is a capital; written small it is
+// read everywhere but at an Italian table, where "i" is an article ("prendere
+// i soldi").
+const FIRST_SINGULAR = /(?<!\p{L})(?:ich|je|moi|yo|io|я)(?!\p{L})|(?<!\p{L})j['’](?=\p{L})/iu;
+const CAPITAL_I = /(?<!\p{L})I(?!\p{L})/u;
+const SMALL_I = /(?<!\p{L})i(?!\p{L})/u;
+// Spanish, Italian and Portuguese leave the pronoun out: a clause that opens
+// on a verb in the first person singular ("abro", "apro") after a party's word
+// ("Vamos, abro la puerta") is the speaker's deed. The words that also end in
+// -o and open a clause are left out, and so are the party's -mo endings and
+// the verbs of saying or thinking.
+const DROPPED_LANGUAGES = new Set(["spanish", "italian", "portuguese"]);
+const NOT_A_FIRST_PERSON = new Set([
+  "como", "todo", "pero", "luego", "cuando", "algo", "esto", "eso", "solo", "sólo", "dentro", "poco", "mucho", "tanto", "cuanto", "primero", "claro", "bueno", "vamo",
+  "questo", "quello", "dopo", "quando", "molto", "tutto", "allo", "dello", "nello", "sullo", "dallo", "ecco", "certo", "proprio",
+  "isso", "disso", "nisso", "muito", "tudo", "pouco", "também",
+  "creo", "digo", "supongo", "propongo", "pienso", "credo", "penso", "dico", "acho",
+]);
+// An -o of three letters or more, not the party's -mo.
+const FIRST_PERSON_ENDING = /^\p{L}{2,}(?<!m)o$/u;
+function droppedFirstPerson(sentence: string, language: string): boolean {
+  if (!DROPPED_LANGUAGES.has(language)) {
+    return false;
+  }
+  return sentence.split(JOINED_CLAUSE).some((clause) => {
+    const opening = clause.replace(new RegExp(String.raw`^[\s¿¡"“”«»]*(?:(?:${[...FIRM_PROPOSAL, HEDGE].join("|")})[\s,]*)*`, "iu"), "");
+    const word = textKey(opening.match(/^\p{L}+/u)?.[0] ?? "");
+    return FIRST_PERSON_ENDING.test(word) && !NOT_A_FIRST_PERSON.has(word);
+  });
+}
 const OWN_PROPOSAL = /(?<!\p{L})(?:ich\s+würde\s+(?:sagen|vorschlagen|meinen)|ich\s+schlage\s+vor|i\s+(?:would|['’]?d)\s+say|i\s+(?:suggest|propose)|je\s+(?:propose|dirais)|propongo|yo\s+dir[ií]a|direi|предлагаю)(?!\p{L})/giu;
 
 // Whether every sentence the players wrote since the GM spoke is a proposal
@@ -572,8 +606,9 @@ export function onlyProposes(lines: readonly Pick<WordLine, "content" | "card">[
 }
 
 // Whether every line only talks, by the server's own words, in every table
-// language. Said aloud inside quotes is left out (a proposal quoted beside a
-// deed: '"Wir sollten gehen", sage ich und gehe zur Tür'). One sentence of it
+// language. Said aloud inside quotes is left out when more than a speech tag
+// stands beside it (a proposal quoted beside a deed: '"Wir sollten gehen",
+// sage ich und gehe zur Tür'). One sentence of it
 // puts a plan forward and every sentence does so, asks, or is a word or two
 // beside them ("Okay.", "Kael"). A sentence puts a plan forward when the
 // marker stands before the end of its first clause of more than two words, a
@@ -590,17 +625,34 @@ export function onlyProposes(lines: readonly Pick<WordLine, "content" | "card">[
 // Only the soft directive of a turn rests on this (player-word.ts
 // talkTurnCue), never a send-back or a cut; a Hand card or no line is not
 // this.
-export function onlyTalks(lines: readonly Pick<WordLine, "content" | "card">[]): boolean {
-  const short = (part: string) => part.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length <= 2;
+export function onlyTalks(lines: readonly Pick<WordLine, "content" | "card">[], language = "english"): boolean {
+  const words = (part: string) => part.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+  const short = (part: string) => words(part) <= 2;
   const clausesOf = (sentence: string) => sentence.split(/[,;:–—]+/).map((clause) => clause.trim()).filter((clause) => /[\p{L}\p{N}]/u.test(clause));
+  const firstSingular = (sentence: string) => {
+    const own = sentence.replace(OWN_PROPOSAL, " ");
+    return FIRST_SINGULAR.test(own) || (language !== "italian" && (CAPITAL_I.test(own) || SMALL_I.test(own))) || droppedFirstPerson(own, language);
+  };
+  // The clause that holds the maybe, with the next when it is only a word or
+  // two ("может быть, вставим кольцо ...").
+  const hedgeClause = (sentence: string) => {
+    const parts = sentence.split(JOINED_CLAUSE).filter((part) => /[\p{L}\p{N}]/u.test(part));
+    const at = parts.findIndex((part) => HEDGE_MARKER.test(part));
+    return at < 0 ? "" : short(parts[at]) ? parts.slice(at, at + 2).join(" ") : parts[at];
+  };
   const proposes = (sentence: string) => {
     const clauses = clausesOf(sentence);
     const lead = clauses.findIndex((clause) => !short(clause));
-    if (lead < 0 || FIRST_SINGULAR.test(sentence.replace(OWN_PROPOSAL, " "))) {
+    if (lead < 0 || firstSingular(sentence)) {
       return false;
     }
+    // A question that puts a plan forward anywhere in it ("what do you think,
+    // Kael, shall we try the ring?", "Was meinst du, sollen wir ...?").
+    if (FIRM_MARKER.test(sentence) && sentenceKinds(sentence, false, false)[0] === "question") {
+      return true;
+    }
     const head = clauses.slice(0, lead + 1).join(", ");
-    return FIRM_MARKER.test(head) || (HEDGE_MARKER.test(head) && HEDGE_WITH.test(sentence));
+    return FIRM_MARKER.test(head) || (HEDGE_MARKER.test(head) && HEDGE_WITH.test(hedgeClause(sentence)));
   };
   const asks = (sentence: string) => {
     if (sentenceKinds(sentence, false, false)[0] !== "question") {
@@ -616,8 +668,12 @@ export function onlyTalks(lines: readonly Pick<WordLine, "content" | "card">[]):
       if (line.card) {
         return false;
       }
-      const sentences = line.content
-        .replace(QUOTED_SPAN, " ")
+      // Quoted speech is left out when more than a speech tag stands beside
+      // it; a Say-box line is wholly quoted (speech.ts spokenLine) and is read
+      // inside its marks.
+      const unquoted = line.content.replace(QUOTED_SPAN, " ");
+      const text = words(unquoted) > 3 ? unquoted : line.content.replace(/["“”«»„]/g, " ");
+      const sentences = text
         .split(/(?<=[.!?…。！？؟\n])\s*/)
         .map((part) => part.trim())
         .filter((part) => /[\p{L}\p{N}]/u.test(part));

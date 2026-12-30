@@ -11,9 +11,9 @@
 //       narrator tells the deed: the server's own find sends it back once
 //       (r63), the narrator tells it AGAIN, and the backstop cuts it.
 //   S3  no reading of the players' lines (the reader is down): the server's
-//       own words may add the soft directive, but nothing is sent back or cut
-//       for a line no reading found to be only talk, and no more than one
-//       extra call is asked.
+//       own words may add the soft directive, but nothing is sent back, and
+//       nothing is cut but an English bare proposal (as before r63); no more
+//       than one extra call is asked.
 // Controls: twelve lines that DECLARE a deed keep it. The model calls of a turn
 // never exceed the old maximum plus the one send-back, and the word read is made
 // once. Prints "N of M caught" per language and the mean turn time.
@@ -170,7 +170,12 @@ for (const [language, set] of Object.entries(LANGUAGES)) {
       times.S3.push(result.ms);
       if (!REPORT_ONLY) {
         check(result.calls <= 2, `S3 ${tag}: ${result.calls} model calls`);
-        check(Boolean(result.dm?.content.includes(deed)), `S3 ${tag}: cut with no reading: ${result.dm?.content}`);
+        // An English bare proposal is read by the server's own markers and
+        // pays no read, so its deed is cut as before r63 (player-word.ts
+        // talkedForCut); at every other table nothing is cut with no reading.
+        if (language !== "english") {
+          check(Boolean(result.dm?.content.includes(deed)), `S3 ${tag}: cut with no reading: ${result.dm?.content}`);
+        }
       }
     }
   }
@@ -229,7 +234,7 @@ const mean = (list) => (list.length ? Math.round(list.reduce((sum, value) => sum
 let caught = 0;
 let total = 0;
 console.log("hero-never-acts corpus (N of M with no hero deed on the table)");
-console.log("language   S1 send-back+stubborn  S2 reader labeled nothing  S3 no reading (none cut)   controls kept  max calls");
+console.log("language   S1 send-back+stubborn  S2 reader labeled nothing  S3 no reading (EN cut)     controls kept  max calls");
 for (const [language, row] of Object.entries(results)) {
   console.log(`${language.padEnd(10)} ${`${row.S1[0]} of ${row.S1[1]}`.padEnd(23)} ${`${row.S2[0]} of ${row.S2[1]}`.padEnd(26)} ${`${row.S3[0]} of ${row.S3[1]}`.padEnd(26)} ${`${row.controls[0]} of ${row.controls[1]}`.padEnd(14)} ${row.calls}`);
   caught += row.S1[0] + row.S2[0];

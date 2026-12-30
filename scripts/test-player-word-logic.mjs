@@ -541,17 +541,34 @@ for (const [text, ends] of [
 // ---- only talks: proposals and questions, every table language ----
 // What tells the turn's first call that the players only talked when the
 // reading of their lines is not in yet (player-word.ts talkTurnCue, r63).
-for (const [text, talks] of [
+for (const [text, talks, language] of [
   ["ich würde sagen wir schauen erstmal ob die wachen einen schlüssel haben, oder?", true],
   ["vielleicht sollten wir den ring mal in den mechanismus stecken? was meinst du, Kael?", true],
   ["Okay. Lass uns warten.", true],
+  ["what do you think, Kael, shall we try the ring?", true],
   ["Kael, shall we try the ring? What do you think?", true],
+  ["Was meinst du, sollen wir die Tür eintreten?", true],
   ["What do I see?", false],
   ["Kann ich die Truhe öffnen?", false],
   ["et si on mettait l'anneau dans le mécanisme ?", true],
   ["¿y si ponemos el anillo en el mecanismo? ¿qué opinas?", true],
   ["forse dovremmo mettere l'anello nel meccanismo, che ne pensi?", true],
+  ["может быть, вставим кольцо в механизм? что скажешь?", true],
   ["может быть, нам вставить кольцо в механизм? что скажешь?", true],
+  // A Say-box line comes wrapped in quotes (speech.ts spokenLine): the words
+  // inside are read when nothing but them was written.
+  ['"Wir sollten die Leiche durchsuchen."', true],
+  ['"Let\'s go to the market."', true],
+  ['"ich würde sagen wir schauen erstmal ob die wachen einen schlüssel haben, oder?"', true],
+  // The Italian article "i" is no first person, a j' before a verb is.
+  ["Forse dovremmo prendere i soldi.", true, "italian"],
+  ["Dovremmo cercare i goblin.", true, "italian"],
+  ["Allons-y, j'ouvre la porte.", false],
+  // The first person singular a verb's ending says, beside a party's word.
+  ["Vamos, abro la puerta.", false, "spanish"],
+  ["Forse apro la porta, poi vediamo.", false, "italian"],
+  // A party's ending counts only in the clause that holds the maybe.
+  ["Quizás abro la puerta y los demás esperamos.", false, "spanish"],
   // The same first person plural put forward in every language, and the
   // questions that suggest (review of r63).
   ["Allons voir la porte.", true],
@@ -592,7 +609,7 @@ for (const [text, talks] of [
   ["Die Wachen sehen müde aus.", false],
   ["", false],
 ]) {
-  assert.equal(onlyTalks([line(text)]), talks, text);
+  assert.equal(onlyTalks([line(text)], language), talks, text);
 }
 assert.equal(onlyTalks([line("Lass uns warten.", undefined, { kind: "card" })]), false, "a Hand card declares");
 assert.equal(onlyTalks([]), false);

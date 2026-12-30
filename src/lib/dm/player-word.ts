@@ -770,7 +770,7 @@ export function talkTurnCue(campaignId: string): string {
   }
   // No reading (the reader down, or slower than the wait): a line that only
   // proposes or asks, by the server's own words, in every table language.
-  return onlyTalks(found.lines.map((line) => ({ content: line.content, card: null }))) ? TALK_ONLY_CUE : "";
+  return onlyTalks(found.lines.map((line) => ({ content: line.content, card: null })), found.campaign.gameSettings.tableLanguage ?? "english") ? TALK_ONLY_CUE : "";
 }
 
 // Whether a cut of the hero's deed may rest on the players only talking: the
