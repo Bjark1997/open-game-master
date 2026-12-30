@@ -195,23 +195,24 @@ export function swayUnasked(campaignId: string, actor: Pick<DmTurn, "actor"> | n
 // A roll for a player's character to sway a companion of their own party
 // (r63 bench: 32 of 65 German talk turns rolled "Bjark · Persuasion toward
 // Kael" for a plan put to Kael or his opinion asked, and Kael's answer then
-// went against the dice). A companion has their own opinion and answers in
-// their own voice, so the AI narrator's roll is refused, rolling nothing,
-// while the character's own lines since the GM spoke only talk: no Hand card,
-// no ask for the check (its skill named or a roll asked for, asksForCheck),
-// and no deed declared toward them (the kept reading's acts or attacks; with
-// no reading, the server's own deed words). `beat` is a relationship beat that
-// rolls (a gift, a flirt): it is refused only when the words only propose or
-// ask (the reading's asks; with no reading, onlyTalks or onlyAsked), so a
-// flirt or a compliment still lands. A player who wrote nothing is not this,
-// nor the console, nor a hero the AI plays.
+// went against the dice). A companion has their own opinion of a plan and
+// answers it in their own voice, so the AI narrator's roll, by social_check,
+// a relationship beat that rolls or a request_roll to sway that names them,
+// is refused, rolling nothing, while the character's own lines since the GM
+// spoke only put a plan forward or ask: the reading's asks, or the server's
+// own words for a proposal or a question (onlyTalks, onlyAsked). A player
+// who presses, argues, bargains, lies or uses force is making the attempt,
+// as with anyone (askedSwayRefusal), and so is one with a Hand card, one who
+// asks for the check (asksForCheck) or one whose reading says they act. The
+// reading is of the whole table's lines, so it counts only when they are all
+// this character's: another player's deed is not theirs. A player who wrote
+// nothing is not this, nor the console, nor a hero the AI plays.
 export function partySwayUnasked(
   campaignId: string,
   actor: Pick<DmTurn, "actor"> | null,
   sheet: Pick<CharacterSheet, "id" | "name">,
   companion: string,
   skill: string | undefined,
-  { beat = false }: { beat?: boolean } = {},
 ): ToolError | null {
   if (actor?.actor !== "ai") {
     return null;
@@ -231,13 +232,13 @@ export function partySwayUnasked(
   }
   const language = campaign.gameSettings.tableLanguage ?? "english";
   const plain = own.map((line) => ({ content: line.content, card: null }));
-  const reading = keptWordReading(campaign, wordsSinceDm(campaignId).map((line) => line.content).join("\n\n"));
-  const deed = reading ? reading.acts || reading.attacks === true : declaresDeedInWords(text, language);
-  if (deed) {
+  const table = wordsSinceDm(campaignId);
+  const reading = table.every((line) => line.characterId === sheet.id) ? keptWordReading(campaign, table.map((line) => line.content).join("\n\n")) : null;
+  if (reading && (reading.acts || reading.attacks === true)) {
     return null;
   }
-  const proposesOrAsks = reading ? reading.asks === true || onlyTalks(plain, language) : onlyTalks(plain, language) || onlyAsked(plain, language === "english", skill);
-  return !beat || proposesOrAsks ? { error: partySwayRefusal(full.name, companion), retry: true } : null;
+  const proposesOrAsks = (reading?.asks === true && !reading.acts) || onlyTalks(plain, language) || onlyAsked(plain, language === "english", skill);
+  return proposesOrAsks ? { error: partySwayRefusal(full.name, companion), retry: true } : null;
 }
 
 // A question spends nothing (audit of 2026-12-06, B5): out of a fight, the

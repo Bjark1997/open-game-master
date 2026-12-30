@@ -72,7 +72,7 @@ import { moteAfterRoll, moteOf } from "@/lib/dm/authored-mote";
 import { applyRollGates, throwGatedContest } from "@/lib/dm/roll-gates";
 import { afterRollDeadline, armAfterRollKeep } from "@/lib/dm/after-roll-timer";
 import { badArguments, invalidArguments, toolError, type ToolResult } from "@/lib/dm/tool-errors";
-import { deedUnasked, swayUnasked } from "@/lib/dm/player-word";
+import { deedUnasked, partySwayUnasked, swayUnasked } from "@/lib/dm/player-word";
 import { companionCheckRefusal } from "@/lib/dm/companion-question";
 import { deedCheck, swaySkill } from "@/lib/dm/player-word-logic";
 import { rollPetCheck } from "@/lib/dm/pet-check-roll";
@@ -182,6 +182,15 @@ export function handleRequestRoll(
     const unasked = swayUnasked(campaignId, turn, sheet, args.skill);
     if (unasked) {
       return unasked;
+    }
+    // One whose reason names a companion of the party is held to the
+    // companion's rule (player-word.ts partySwayUnasked): a plan put to them
+    // or a question is answered in their own voice.
+    const said = textKey(typeof args.reason === "string" ? args.reason : "").split(" ");
+    const named = sheets.find((entry) => entry.isCompanion && entry.id !== sheet.id && said.includes(textKey(entry.name.trim().split(/\s+/)[0] ?? "")));
+    const talked = named ? partySwayUnasked(campaignId, turn, sheet, named.name, args.skill) : null;
+    if (talked) {
+      return talked;
     }
   }
   // So does a deed's check (a climb, a sneak) when no one at the table chose

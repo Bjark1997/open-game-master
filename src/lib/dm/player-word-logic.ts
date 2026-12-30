@@ -900,9 +900,10 @@ export function swaySkill(skill: string | undefined): boolean {
 // The answer to a roll for a player's character to sway a companion of their
 // own party when the player only talked with them (r63 bench: "Bjark ·
 // Persuasion toward Kael" after a plan put to Kael, and Kael's answer then
-// went against the dice). A companion's answer is their own.
+// went against the dice). A companion's answer to a plan is their own; a
+// player who presses, argues or lies is making the attempt.
 export function partySwayRefusal(name: string, companion: string): string {
-  return `${companion} travels with ${name}'s party, and ${name}'s player only talked with them, so nothing was rolled: a companion's answer is their own, never the dice's. Let ${companion} answer in their own voice, from who they are and what they make of it (agree, object, bargain or ask back), and narrate no check. A check is made only when the player asks for one or does something to ${companion}.`;
+  return `${companion} travels with ${name}'s party, and ${name}'s player only put a plan to them or asked them, so nothing was rolled: a companion's answer is their own, never the dice's. Let ${companion} answer in their own voice, from who they are and what they make of it (agree, object, bargain or ask back), and narrate no check. A check is made only when the player asks for one or does something to ${companion}.`;
 }
 
 export function askedSwayRefusal(name: string): string {

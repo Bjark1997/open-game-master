@@ -49,7 +49,7 @@ const resolved = (out) => {
   assert.equal(out.result?.error, undefined, out.result?.error);
   return out.result;
 };
-const PARTY = /travels with Bjark's party, and Bjark's player only talked with them, so nothing was rolled/;
+const PARTY = /travels with Bjark's party, and Bjark's player only put a plan to them or asked them, so nothing was rolled/;
 
 function scene(lines, language = "german", reading = null) {
   updateGameSettings(world.campaignId, { tableLanguage: language });
@@ -76,7 +76,7 @@ for (const line of BENCH) {
       scene([line], "german", reading);
       const before = rolls();
       // A question is held by swayUnasked first; either way nothing rolls.
-      assert.match(errorOf(await persuade()), /only asked a question or listened|only talked with them/);
+      assert.match(errorOf(await persuade()), /only asked a question or listened|only put a plan to them or asked them/);
       scene([line], "german", reading);
       assert.match(errorOf(await beat("gift")), PARTY);
       assert.equal(rolls(), before, "a refusal rolled dice");
@@ -84,14 +84,61 @@ for (const line of BENCH) {
   }
 }
 
-// Talk that presses a companion is still talk: he answers by who he is.
-await test("Pressing Kael in words alone rolls nothing either: social_check is refused at a German and an English table.", async () => {
-  scene(["Komm schon, Kael, du schuldest mir was. Mach einfach mit."]);
+// Pressing, arguing or lying to a companion is an attempt, as it is with
+// anyone (askedSwayRefusal: "If the player then presses, argues or
+// bargains, that attempt is the roll"), and so is force; only a plan put to
+// them or a question rolls nothing (review of 2c6fb5cbf).
+for (const [language, line, approach, reading] of [
+  ["german", "Komm schon, Kael, du schuldest mir was. Mach einfach mit.", "persuade", null],
+  ["english", "Come on, Kael, you owe me one. Just do it.", "persuade", null],
+  ["english", "I try to persuade Kael to stay.", "persuade", null],
+  ["english", "I lie to Kael about the gold.", "deceive", null],
+  ["french", "Je tente de convaincre Kael.", "persuade", null],
+  ["spanish", "Intento convencer a Kael.", "persuade", null],
+  ["english", "I grab Kael by the collar and growl at him.", "intimidate", null],
+  ["german", "Ich packe Kael am Kragen.", "intimidate", null],
+  ["german", "Komm schon, Kael, du schuldest mir was.", "persuade", TALK],
+]) {
+  await test(`${language}: an attempt on Kael rolls (${reading ? "a reading" : "no reading"}): ${line}`, async () => {
+    scene([line], language, reading);
+    world.dice(14);
+    const out = await persuade("Kael", approach);
+    world.clearDice();
+    resolved(out);
+  });
+}
+
+// Another player's deed is not this hero's: Mira's player acts, Bjark's only
+// asks, and Bjark's roll toward Kael is still refused (the reading is of the
+// whole table's lines, so it is read only when they are all this hero's).
+const mira = world.addHero({ name: "Mira", class: "wizard", level: 3 });
+await test("Another player's deed does not make Bjark's plan an attempt on Kael.", async () => {
+  updateGameSettings(world.campaignId, { tableLanguage: "german" });
+  world.say("dm", "Das Tor ist verschlossen. Kael lehnt an der Mauer und wartet.");
+  world.say("player", "Ich breche das Schloss auf.", mira);
+  world.say("player", "sollen wir uns als wachen verkleiden?", bjark);
+  model.words([{ ...TALK, acts: true, speaks: false }]);
+  ai.fresh();
   const before = rolls();
-  assert.match(errorOf(await persuade()), PARTY);
-  scene(["Come on, Kael, you owe me one. Just do it."], "english");
-  assert.match(errorOf(await persuade()), PARTY);
+  assert.match(errorOf(await beat("gift")), PARTY);
   assert.equal(rolls(), before, "a refusal rolled dice");
+});
+
+// request_roll for a roll to sway that names Kael is held the same way.
+await test("A Persuasion request_roll whose reason names Kael is refused after a plan put to him, and rolls when it names a stranger.", async () => {
+  scene(["Kael, ich würde sagen wir schauen erstmal ob die Wachen einen Schlüssel haben, oder?"]);
+  const before = rolls();
+  const out = await ai.invoke("request_roll", { characterId: bjark.id, kind: "skill_check", skill: "persuasion", difficulty: "moderate", reason: "Bjark will Kael von seinem Plan überzeugen." });
+  assert.match(errorOf(out), /only asked a question or listened|only put a plan to them or asked them/);
+  scene(["Wir sollten Kael überreden, das ist der Plan."]);
+  const named = await ai.invoke("request_roll", { characterId: bjark.id, kind: "skill_check", skill: "persuasion", difficulty: "moderate", reason: "Bjark will Kael von seinem Plan überzeugen." });
+  assert.match(errorOf(named), PARTY);
+  assert.equal(rolls(), before, "a refusal rolled dice");
+  scene(["Kommt schon, Tamsin, ich zahle euch das Doppelte."]);
+  world.dice(14);
+  const stranger = await ai.invoke("request_roll", { characterId: bjark.id, kind: "skill_check", skill: "persuasion", difficulty: "moderate", reason: "Bjark überredet Händlerin Tamsin." });
+  world.clearDice();
+  assert.equal(typeof resolved(stranger).total, "number");
 });
 
 for (const [language, line] of [

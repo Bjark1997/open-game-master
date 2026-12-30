@@ -317,7 +317,7 @@ export function handleRelationshipBeat(
   // a question the player only talked through with them, is no roll: they
   // answer in their own voice (player-word.ts partySwayUnasked).
   if (spec.skill && subject.kind === "companion") {
-    const talked = partySwayUnasked(campaign.id, turn, sheet, subject.name, spec.skill, { beat: true });
+    const talked = partySwayUnasked(campaign.id, turn, sheet, subject.name, spec.skill);
     if (talked) {
       return talked;
     }
