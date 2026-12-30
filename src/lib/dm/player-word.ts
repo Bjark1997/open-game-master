@@ -30,7 +30,7 @@ import type { CharacterSheet } from "@/lib/schemas/sheet";
 import type { ToolError } from "@/lib/dm/tool-errors";
 import type { Campaign } from "@/lib/db/campaigns";
 import { listEnemies } from "@/lib/db/encounters";
-import { englishAttacks, movedUnstatedRefusal, statesNoGoing, askedBuyRefusal, boughtAlreadyRefusal, askedCloseRefusal, lookedOnlyRefusal, lookedGiftRefusal, lookedLootRefusal, onlyLooks, onlyLooksNotAsks, onlyProposes, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, speechNoDeedRefusal, unaskedRefusal, weaponNamedElsewhereRefusal, type PlayerWord } from "@/lib/dm/player-word-logic";
+import { englishAttacks, movedUnstatedRefusal, statesNoGoing, askedBuyRefusal, boughtAlreadyRefusal, askedCloseRefusal, lookedOnlyRefusal, lookedGiftRefusal, lookedLootRefusal, onlyLooks, onlyLooksNotAsks, onlyProposes, onlyTalks, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, speechNoDeedRefusal, unaskedRefusal, weaponNamedElsewhereRefusal, type PlayerWord } from "@/lib/dm/player-word-logic";
 import { keptWordReading, readWords } from "@/lib/dm/player-word-read";
 import { matchWeapon } from "@/lib/srd/weapons";
 import { contentName } from "@/lib/content/names";
@@ -714,20 +714,34 @@ const EARLY_READ_CHARS = 700;
 export function startTalkRead(campaignId: string): Promise<unknown> {
   const found = talkLines(campaignId);
   // A bare English proposal is found by the server's own markers
-  // (onlyProposes) and pays no model call; any other English line is read like
-  // every other language's, since English questions and agreements have no
-  // marker list either.
+  // (onlyTalks, whose first clause must carry the marker: "I search the body,
+  // maybe ..." is read) and pays no model call; any other English line is read
+  // like every other language's, since English agreements have no marker list.
   // Nor on an agent program, whose every call runs on the admin's plan and
   // takes far longer than a few seconds: the turn is told nothing there.
-  if (!found || found.text.length > EARLY_READ_CHARS || utilityOnAgentProgram(found.campaign.settings) || (english(found.campaign) && onlyProposes(found.lines.map((line) => ({ content: line.content, card: null }))))) {
+  if (!found || found.text.length > EARLY_READ_CHARS || utilityOnAgentProgram(found.campaign.settings) || (english(found.campaign) && bareProposal(found.lines))) {
     return Promise.resolve(null);
   }
   return readWords(found.campaign, found.text).catch(() => null);
 }
 
+// A line that only puts a plan forward, every sentence of it, by the server's
+// own markers and with the marker in its first clause (onlyTalks, less its
+// questions, which an English table still has read).
+function bareProposal(lines: readonly { content: string }[]): boolean {
+  const said = lines.map((line) => ({ content: line.content, card: null }));
+  return onlyProposes(said) && onlyTalks(said.map((line) => ({ ...line, content: line.content.replace(/[?？؟]/g, ".") })));
+}
+
+// How long the first call waits for that read. On real tables the reader's
+// slot is often busy with the turn's other reads and took 4 to 12 s (r63): at
+// 3 s the directive reached the narrator in none of 23 turns that only
+// talked. A read that is done sooner ends the wait at once.
+export const TALK_READ_WAIT_MS = 15_000;
+
 // Waits for that read, but never longer than `ms`: a reader that is slow or
-// down leaves the turn as it was, with no directive.
-export async function awaitTalkRead(read: Promise<unknown>, ms = 3000): Promise<void> {
+// down leaves the turn to the server's own words (talkTurnCue).
+export async function awaitTalkRead(read: Promise<unknown>, ms = TALK_READ_WAIT_MS): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([read, new Promise((resolve) => (timer = setTimeout(resolve, ms)))]);
   clearTimeout(timer);
@@ -754,7 +768,9 @@ export function talkTurnCue(campaignId: string): string {
   if (reading) {
     return declaresNoDeed(reading) ? TALK_ONLY_CUE : "";
   }
-  return english(found.campaign) && onlyProposes(found.lines.map((line) => ({ content: line.content, card: null }))) ? TALK_ONLY_CUE : "";
+  // No reading (the reader down, or slower than the wait): a line that only
+  // proposes or asks, by the server's own words, in every table language.
+  return onlyTalks(found.lines.map((line) => ({ content: line.content, card: null }))) ? TALK_ONLY_CUE : "";
 }
 
 // Whether the players only talked, reading their lines now when no reading is

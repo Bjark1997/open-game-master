@@ -75,13 +75,51 @@ await test("english: a bare proposal is found by the server's markers and pays n
   assert.ok(!model.requests.some(cueIn));
 });
 
-await test("a declared deed gets no directive, and neither does a missing reading", async () => {
+await test("a declared deed gets no directive, and neither does a missing reading of a line that is no proposal or question", async () => {
   scene("german", [DO]);
   await model.turn(world, `Ich durchsuche die Taschen des Wächters. #${n}`, hero.id, hero.userId);
   assert.ok(!model.requests.some(cueIn), "a deed is told as before");
   scene("german", []);
-  await model.turn(world, `wir könnten die Wachen fragen, was meinst du? #${n}`, hero.id, hero.userId);
-  assert.ok(!model.requests.some(cueIn), "no reading, no directive");
+  await model.turn(world, `Ich durchsuche die Leiche, vielleicht hat sie einen Schlüssel. #${n}`, hero.id, hero.userId);
+  assert.ok(!model.requests.some(cueIn), "no reading and a deed beside a maybe: no directive");
+  scene("german", []);
+  await model.turn(world, `Ich trete die Tür ein, oder? #${n}`, hero.id, hero.userId);
+  assert.ok(!model.requests.some(cueIn), "no reading and a deed with a tag question: no directive");
+});
+
+// Real runs (r63): the reader's slot was busy with background reads and the
+// reading took 4 to 12 s, past the 3 s the first call waited, so in 23 of 23
+// turns that only talked the cue never reached the narrator.
+await test("a reading that comes after several seconds still reaches the first call", async () => {
+  scene("german", [{ after: 4500, reading: TALK }]);
+  await model.turn(world, `vielleicht sollten wir den ring mal in den mechanismus stecken was meinst du kael #${n}`, hero.id, hero.userId);
+  assert.ok(lastOf(model.requests[0]).includes(TALK_ONLY_CUE), lastOf(model.requests[0]));
+  assert.equal(model.wordRequests.length, 1, "still one word read for the turn");
+});
+
+// With no reading at all (the reader down or slower still), the server's own
+// words for a proposal or a question find the talk in every table language.
+for (const [language, line] of [
+  ["german", "ich würde sagen wir schauen erstmal ob die wachen einen schlüssel haben, oder?"],
+  ["german", "vielleicht sollten wir den ring mal in den mechanismus stecken? was meinst du, Kael?"],
+  ["english", "what do you think, Kael, could the ring fit the mechanism?"],
+  ["french", "et si on mettait l'anneau dans le mécanisme ? qu'en penses-tu ?"],
+  ["spanish", "¿y si ponemos el anillo en el mecanismo? ¿qué opinas?"],
+  ["italian", "forse dovremmo mettere l'anello nel meccanismo, che ne pensi?"],
+  ["russian", "может быть, вставим кольцо в механизм? что скажешь?"],
+]) {
+  await test(`${language}: no reading, and a line that only proposes or asks still gets the directive (${line.slice(0, 24)})`, async () => {
+    scene(language, []);
+    await model.turn(world, `${line} #${n}`, hero.id, hero.userId);
+    assert.ok(lastOf(model.requests[0]).includes(TALK_ONLY_CUE), lastOf(model.requests[0]));
+  });
+}
+
+await test("english: a deed beside a maybe is no bare proposal, and its reading decides", async () => {
+  scene("english", [DO]);
+  await model.turn(world, `I search the body, maybe there's a key on it. #${n}`, hero.id, hero.userId);
+  assert.ok(!model.requests.some(cueIn), "a deed is told as before");
+  assert.equal(model.wordRequests.length, 1, "the line is read");
 });
 
 await test("a look-only reading gets no talk directive (the look gate owns it)", async () => {

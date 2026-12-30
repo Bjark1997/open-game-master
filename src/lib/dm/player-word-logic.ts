@@ -525,12 +525,12 @@ export function onlyAsked(lines: readonly Pick<WordLine, "content" | "card">[], 
 const PROPOSAL_MARKER = new RegExp(
   [
     String.raw`(?<!\p{L})(?:lass|laß|lasst|laßt)\s+uns(?!\p{L})`,
-    String.raw`(?<!\p{L})(?:wir\s+(?:könnten|sollten|würden)|wollen\s+wir|sollen\s+wir|vielleicht)(?!\p{L})`,
-    String.raw`(?<!\p{L})(?:let['’]?s|let\s+us|we\s+(?:could|should|might)|how\s+about|what\s+if|why\s+don['’]t\s+we|shall\s+we|maybe|perhaps)(?!\p{L})`,
-    String.raw`(?<!\p{L})(?:on\s+(?:pourrait|devrait)|nous\s+(?:pourrions|devrions)|et\s+si|peut-être|cherchons|essayons)(?!\p{L})`,
-    String.raw`(?<!\p{L})(?:podr[ií]amos|deber[ií]amos|tendr[ií]amos\s+que|y\s+si|quiz[aá]s?|tal\s+vez|busquemos|intentemos)(?!\p{L})`,
-    String.raw`(?<!\p{L})(?:potremmo|dovremmo|e\s+se|forse|magari|cerchiamo|proviamo)(?!\p{L})`,
-    String.raw`(?<!\p{L})(?:давай(?:те)?|мы\s+могли\s+бы|нам\s+(?:стоит|следует|надо)|может\s+быть|а\s+если|наверное|попробуем|поищем)(?!\p{L})`,
+    String.raw`(?<!\p{L})(?:wir\s+(?:könnten|sollten|würden)|wollen\s+wir|sollen\s+wir|vielleicht|ich\s+würde\s+(?:sagen|vorschlagen|meinen)|ich\s+schlage\s+vor|wie\s+wäre\s+es)(?!\p{L})`,
+    String.raw`(?<!\p{L})(?:let['’]?s|let\s+us|we\s+(?:could|should|might)|how\s+about|what\s+if|why\s+don['’]t\s+we|shall\s+we|maybe|perhaps|i\s+(?:would|['’]?d)\s+say|i\s+(?:suggest|propose))(?!\p{L})`,
+    String.raw`(?<!\p{L})(?:on\s+(?:pourrait|devrait)|nous\s+(?:pourrions|devrions)|et\s+si|peut-être|cherchons|essayons|je\s+(?:propose|dirais))(?!\p{L})`,
+    String.raw`(?<!\p{L})(?:podr[ií]amos|deber[ií]amos|tendr[ií]amos\s+que|y\s+si|quiz[aá]s?|tal\s+vez|busquemos|intentemos|propongo|yo\s+dir[ií]a)(?!\p{L})`,
+    String.raw`(?<!\p{L})(?:potremmo|dovremmo|e\s+se|forse|magari|cerchiamo|proviamo|propongo|direi)(?!\p{L})`,
+    String.raw`(?<!\p{L})(?:давай(?:те)?|мы\s+могли\s+бы|нам\s+(?:стоит|следует|надо)|может\s+быть|а\s+если|наверное|попробуем|поищем|предлагаю)(?!\p{L})`,
   ].join("|"),
   "iu",
 );
@@ -550,6 +550,38 @@ export function onlyProposes(lines: readonly Pick<WordLine, "content" | "card">[
       }
       const sentences = line.content.split(/[.!?…\n]+/).map((part) => part.trim()).filter(Boolean);
       return sentences.length > 0 && sentences.some((part) => PROPOSAL_MARKER.test(part)) && sentences.every((part) => PROPOSAL_MARKER.test(part) || part.split(/\s+/).length <= 2);
+    })
+  );
+}
+
+// Whether every line only talks, by the server's own words, in every table
+// language: each sentence puts a plan forward (PROPOSAL_MARKER) or asks
+// (a question mark, but not a deed with a tag question: "Ich trete die Tür
+// ein, oder?"), or is a word or two beside them ("Okay.", "Kael"). Stricter
+// than onlyProposes where a sentence has more than one clause: the first
+// clause of more than two words must carry the marker, so "I search the body,
+// maybe there's a key" and "Ich durchsuche die Leiche, vielleicht ..." are
+// the deed they start with. The turn's first call is told the players only
+// talked by this when the one reading of their lines is not in
+// (player-word.ts talkTurnCue); a Hand card or no line is not this.
+export function onlyTalks(lines: readonly Pick<WordLine, "content" | "card">[]): boolean {
+  const short = (part: string) => part.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length <= 2;
+  const proposes = (sentence: string) => {
+    const lead = sentence.split(/[,;:–—]+/).map((clause) => clause.trim()).find((clause) => !short(clause));
+    return Boolean(lead && PROPOSAL_MARKER.test(lead));
+  };
+  return (
+    lines.length > 0 &&
+    lines.every((line) => {
+      if (line.card) {
+        return false;
+      }
+      const sentences = line.content
+        .split(/(?<=[.!?…。！？؟\n])\s*/)
+        .map((part) => part.trim())
+        .filter((part) => /[\p{L}\p{N}]/u.test(part));
+      const talks = sentences.map((part) => proposes(part) || sentenceKinds(part, false, false)[0] === "question");
+      return talks.some(Boolean) && sentences.every((part, at) => talks[at] || short(part));
     })
   );
 }

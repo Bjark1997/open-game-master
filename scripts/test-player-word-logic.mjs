@@ -9,7 +9,7 @@ import { register } from "node:module";
 
 register("./lib/register-alias.mjs", import.meta.url);
 
-const { englishHold, englishActs, englishDeclines, heldOff, heldOffRefusal, onlyAsks, onlyAsksOrListens, onlyAsked, onlySpoke, spokenDeedRefusal, askedSwayRefusal, readPlayerWord, unaskedRefusal, heldRefusal } = await import("../src/lib/dm/player-word-logic.ts");
+const { onlyTalks, englishHold, englishActs, englishDeclines, heldOff, heldOffRefusal, onlyAsks, onlyAsksOrListens, onlyAsked, onlySpoke, spokenDeedRefusal, askedSwayRefusal, readPlayerWord, unaskedRefusal, heldRefusal } = await import("../src/lib/dm/player-word-logic.ts");
 const { parseWordReading } = await import("../src/lib/dm/player-word-read.ts");
 
 const FIGHT = "2026-11-08T12:00:00.000Z";
@@ -537,5 +537,31 @@ for (const [text, ends] of [
 ]) {
   assert.equal(englishEndsTurn(text, ["Vyrrath Stormclaw", "Vyrrath", "Tamsin"]), ends, text);
 }
+
+// ---- only talks: proposals and questions, every table language ----
+// What tells the turn's first call that the players only talked when the
+// reading of their lines is not in yet (player-word.ts talkTurnCue, r63).
+for (const [text, talks] of [
+  ["ich würde sagen wir schauen erstmal ob die wachen einen schlüssel haben, oder?", true],
+  ["vielleicht sollten wir den ring mal in den mechanismus stecken? was meinst du, Kael?", true],
+  ["Okay. Lass uns warten.", true],
+  ["what do you think, Kael?", true],
+  ["et si on mettait l'anneau dans le mécanisme ?", true],
+  ["¿y si ponemos el anillo en el mecanismo? ¿qué opinas?", true],
+  ["forse dovremmo mettere l'anello nel meccanismo, che ne pensi?", true],
+  ["может быть, вставим кольцо в механизм? что скажешь?", true],
+  ["Ich durchsuche die Leiche, vielleicht hat sie einen Schlüssel.", false],
+  ["I search the body, maybe there's a key on it.", false],
+  ["Ich trete die Tür ein, oder?", false],
+  ["I climb the wall, ok?", false],
+  ["Ich durchsuche die Leiche.", false],
+  ["Je fouille le corps.", false],
+  ["Die Wachen sehen müde aus.", false],
+  ["", false],
+]) {
+  assert.equal(onlyTalks([line(text)]), talks, text);
+}
+assert.equal(onlyTalks([line("Lass uns warten.", undefined, { kind: "card" })]), false, "a Hand card declares");
+assert.equal(onlyTalks([]), false);
 
 console.log("test-player-word-logic: ok");

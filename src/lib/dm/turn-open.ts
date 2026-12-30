@@ -179,9 +179,11 @@ export async function openTurn(
   // this prompt or below this narration.
   opening.stage = "searching_lore";
   setJobStage("searching_lore");
-  // The word read the turn's start began is awaited beside it (at most ~3 s,
-  // normally done long before): its result tells the narrator what kind of
-  // turn this is (TALK_ONLY_CUE below), so it must be in before the prompt.
+  // The word read the turn's start began is awaited beside it (at most
+  // TALK_READ_WAIT_MS, ended at once when it is in): its result tells the
+  // narrator what kind of turn this is (TALK_ONLY_CUE below), so it must be in
+  // before the prompt. A turn with no such read (a fight, a deed in English,
+  // a long post) has a settled promise here and waits for nothing.
   const [retrieval] = await Promise.all([
     (async () =>
       isStageEnabled(stages, "retrieval")

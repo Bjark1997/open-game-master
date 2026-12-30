@@ -397,8 +397,16 @@ export async function fakeModel({ slots = 0, counts = null, strict = true, noSlo
           return;
         }
         wordRequests.push(body);
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(wordScript.shift()) } }] }));
+        // An entry given as { after, reading } answers that reading only
+        // after `after` ms: a reader whose slot is busy with other reads.
+        const entry = wordScript.shift();
+        const late = typeof entry?.after === "number" && entry.reading;
+        const answer = () => {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(late ? entry.reading : entry) } }] }));
+        };
+        if (late) setTimeout(answer, entry.after);
+        else answer();
         return;
       }
       // The read of a player's words for a cast nothing paid for: not asked
@@ -571,7 +579,8 @@ export async function fakeModel({ slots = 0, counts = null, strict = true, noSlo
       globalThis.__odmItemLooks?.clear();
     },
     // What the read of a player's words answers, one per read:
-    // { acts, holds, declines, ends } (player-word-read.ts), and the reads
+    // { acts, holds, declines, ends } (player-word-read.ts), or
+    // { after: ms, reading } for one that comes late, and the reads
     // it was sent. A reading is kept by its words, so a test words each
     // line it wants read afresh differently.
     wordRequests,

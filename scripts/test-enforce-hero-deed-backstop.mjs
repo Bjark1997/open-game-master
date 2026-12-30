@@ -68,12 +68,22 @@ await test("a declared deed is told as before", async () => {
   assert.ok(dm.content.includes(deed), dm.content);
 });
 
-await test("no reading, no cut", async () => {
-  const line = scene([]);
+await test("no reading and a line that is no bare proposal or question: no cut", async () => {
+  scene([]);
   const deed = "Bjark greift nach dem Ring und schiebt ihn in den Mechanismus";
   model.script([reply({ text: `${deed}. Es klickt.` })]);
-  const dm = await model.turn(world, spokenLine(line), hero.id, hero.userId);
+  const dm = await model.turn(world, spokenLine(`Ich nehme den Ring, vielleicht passt er in den Mechanismus. (${n})`), hero.id, hero.userId);
   assert.ok(dm.content.includes(deed), dm.content);
+});
+
+// r63: the reading came after the first call's wait in 23 of 23 real turns;
+// a line that only proposes or asks is then known by the server's own words.
+await test("no reading, and a line that only proposes and asks: the deed is still cut", async () => {
+  const line = scene([]);
+  const deed = "Bjark greift nach dem Ring und schiebt ihn in den Mechanismus";
+  model.script([reply({ text: `${deed}. Kael runzelt die Stirn: \"Bist du sicher?\"` })]);
+  const dm = await model.turn(world, spokenLine(line), hero.id, hero.userId);
+  assert.ok(!dm.content.includes(deed), dm.content);
 });
 
 await test("the talk line is plain English, a catalog key", () => {
