@@ -18,7 +18,7 @@ import {
 } from "@/lib/model-client";
 import { requestHarnessMessage } from "@/lib/harness/bridge";
 import { harnessConfig, harnessContextTokens } from "@/lib/harness/status";
-import { raceJobStop, withJobStage } from "@/lib/dm/job-control";
+import { currentJobSignal, raceJobStop, withJobStage } from "@/lib/dm/job-control";
 import { MODEL_STAGE_GRACE_MS } from "@/lib/dm/job-stage-logic";
 import { paidAiAllowedForCampaign, paidAiAllowedNow, paidAiRefusalResponse } from "@/lib/shared-host";
 import { storyConfigured } from "@/lib/capabilities";
@@ -541,7 +541,7 @@ async function attempt(
     });
   let waited = 0;
   if (background) {
-    waited = await waitForInteractive(route.key);
+    waited = await waitForInteractive(route.key, undefined, currentJobSignal());
   }
   if (upkeep) {
     waited += await waitForPictures(host);

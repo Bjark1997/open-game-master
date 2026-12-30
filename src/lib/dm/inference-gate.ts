@@ -38,10 +38,12 @@ export async function asInteractive<T>(key: string, run: () => Promise<T>): Prom
   }
 }
 
-// Resolves with how long the call waited.
-export async function waitForInteractive(key: string, maxWaitMs = MAX_BACKGROUND_WAIT_MS): Promise<number> {
+// Resolves with how long the call waited. A call stopped while it waits
+// (the job or the upkeep it runs in, src/lib/dm/job-control.ts) waits no
+// longer: it goes on to be refused as stopped.
+export async function waitForInteractive(key: string, maxWaitMs = MAX_BACKGROUND_WAIT_MS, signal?: AbortSignal): Promise<number> {
   const started = Date.now();
-  while (interactiveInFlight(key) > 0 && Date.now() - started < maxWaitMs) {
+  while (interactiveInFlight(key) > 0 && Date.now() - started < maxWaitMs && !signal?.aborted) {
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
   }
   return Date.now() - started;

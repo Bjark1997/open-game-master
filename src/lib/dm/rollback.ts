@@ -13,6 +13,7 @@ import {
 } from "@/lib/db/snapshots";
 import { rollbackWarnings, type RollbackScope } from "@/lib/dm/rollback-logic";
 import { resetChapterMemory } from "@/lib/dm/chapter-close";
+import { forgetCompactionOwed } from "@/lib/dm/compaction";
 import { floorWithoutDeparted } from "@/lib/dm/departed-floor";
 import { requestDmTurn } from "@/lib/dm/loop";
 import { lineAwaitsGm } from "@/lib/dm/ooc-question";
@@ -279,6 +280,7 @@ function rollbackNow(
 
   deleteBoundarySnapshotsAfter(campaignId, targetChapterIndex);
   resetChapterMemory(campaignId);
+  forgetCompactionOwed(campaignId);
   tableWaitRewound(campaignId);
   setDmStatus(campaignId, "idle");
 

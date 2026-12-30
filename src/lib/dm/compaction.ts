@@ -28,6 +28,8 @@ import { utilityContextTokens } from "@/lib/model-client";
 import { estimateTokens } from "@/lib/dm/context-budget";
 import { transcriptBudgetTokens } from "@/lib/dm/chapter-summary-logic";
 import { textKey } from "@/lib/language/text-logic";
+import { currentJobSignal, runAsUpkeep } from "@/lib/dm/job-control";
+import { dmQueueDepth, watchDmQueue } from "@/lib/dm/queue";
 
 // Rolling-summary compaction, mirroring the solo narrator: once the log
 // grows past a threshold, fold the oldest passages into the campaign summary.
@@ -115,9 +117,40 @@ function milestoneBlock(campaignId: string, coveredThroughSeq: number): string {
 // campaign at a time, and a run that failed is not tried again for
 // COMPACT_RETRY_MS, because every later turn would otherwise start it
 // afresh and pay the same wait.
+//
+// Beside the queue, though, it shared the model with the table (bench r64,
+// turn 56): asked for after every job, in a fight it started in the middle
+// of a player's turn with the next jobs queued, ran beside the GM's calls and
+// halved their prefill, and its facts read pushed the readers' prompts out of
+// the server's cache, so the next turn's first read took 39 seconds instead
+// of 4. So a compaction asked for while the queue has work waits until the
+// queue runs dry; a job that starts while one runs stops it (its model call
+// ends at once, src/lib/dm/job-control.ts runAsUpkeep), and it runs again at
+// the next quiet moment. A stopped run is no failure: the mark only moves
+// once a summary is written, and a facts read that was stopped is read again
+// before the next fold. One that gave way MAX_YIELDS times in a row, or that
+// has more lines left out than one run folds, runs through the next job
+// rather than wait for ever.
 const COMPACT_RETRY_MS = Number(process.env.DM_COMPACT_RETRY_MS || 10 * 60_000);
+const MAX_YIELDS = 3;
+const YIELD_REASON = "the history's compaction gave way to the table's next job.";
 
-type CompactionState = { inFlight: boolean; failedAt: number };
+type CompactRun = (campaignId: string, options?: { evicted?: number }) => Promise<boolean>;
+
+type CompactionState = {
+  inFlight: boolean;
+  failedAt: number;
+  // Asked for while the queue had work, or stopped by a job: run when the
+  // queue next runs dry.
+  pending: { evicted?: number } | null;
+  // Stops the run in flight; null when it runs through (or none runs).
+  stop: AbortController | null;
+  // Runs stopped by a job since the last one that finished.
+  yielded: number;
+  run: CompactRun;
+  // A facts read a job stopped, after its summary was written.
+  owedFacts: { transcript: string; batch: ChunkableMessage[] } | null;
+};
 
 declare global {
   var __odmCompaction: Map<string, CompactionState> | undefined;
@@ -127,48 +160,120 @@ function compactionState(campaignId: string): CompactionState {
   const map = (globalThis.__odmCompaction ??= new Map<string, CompactionState>());
   let state = map.get(campaignId);
   if (!state) {
-    state = { inFlight: false, failedAt: 0 };
+    state = { inFlight: false, failedAt: 0, pending: null, stop: null, yielded: 0, run: maybeCompactHistory, owedFacts: null };
     map.set(campaignId, state);
   }
   return state;
 }
 
-// Starts a compaction for the campaign unless one is running or the last
-// one failed too recently. Returns whether a run was started. `run` and
-// `now` are injectable for scripts/test-compaction-background.mjs.
+function merged(a: { evicted?: number } | null, b: { evicted?: number }): { evicted?: number } {
+  const evicted = Math.max(a?.evicted ?? 0, b.evicted ?? 0);
+  return evicted ? { evicted } : {};
+}
+
+// Starts a compaction for the campaign unless one is running, the last one
+// failed too recently, or the campaign's queue has work: then it waits for
+// the queue to run dry. Returns whether a run was started. `run` and `now`
+// are injectable for scripts/test-compaction-background.mjs.
 export function compactHistoryInBackground(
   campaignId: string,
-  run: (campaignId: string, options?: { evicted?: number }) => Promise<boolean> = maybeCompactHistory,
+  run: CompactRun = maybeCompactHistory,
   now = Date.now(),
   // Uncovered lines the latest turn's prompt left out (ContextTrace.historyEvicted).
   options: { evicted?: number } = {},
 ): boolean {
   const state = compactionState(campaignId);
+  state.run = run;
+  if (dmQueueDepth(campaignId) > 0) {
+    state.pending = merged(state.pending, options);
+    return false;
+  }
   if (state.inFlight || now - state.failedAt < COMPACT_RETRY_MS) {
     return false;
   }
+  const asked = merged(state.pending, options);
+  state.pending = null;
   state.inFlight = true;
-  void run(campaignId, options)
+  const stop = new AbortController();
+  const firm = state.yielded >= MAX_YIELDS || (asked.evicted ?? 0) >= COMPACT_BATCH_MAX;
+  state.stop = firm ? null : stop;
+  const gaveWay = () => {
+    state.yielded += 1;
+    state.pending = merged(state.pending, asked);
+    console.log(`[compaction] campaign ${campaignId}: gave way to the table's next job; it runs again once the queue is quiet`);
+  };
+  let work: Promise<boolean>;
+  try {
+    work = runAsUpkeep(stop.signal, YIELD_REASON, () => run(campaignId, asked));
+  } catch (error) {
+    work = Promise.reject(error);
+  }
+  void work
     .then((ok) => {
+      if (stop.signal.aborted) {
+        gaveWay();
+        return;
+      }
+      state.yielded = 0;
       state.failedAt = ok ? 0 : Date.now();
     })
     .catch((error) => {
+      if (stop.signal.aborted) {
+        gaveWay();
+        return;
+      }
       console.error(`[compaction] failed for campaign ${campaignId}:`, error);
       state.failedAt = Date.now();
     })
     .finally(() => {
       state.inFlight = false;
+      state.stop = null;
+      // Stopped while the queue had already run dry again (its model call
+      // ended after the job did): the quiet moment is now.
+      if (state.pending && dmQueueDepth(campaignId) === 0) {
+        compactHistoryInBackground(campaignId, state.run, Date.now(), state.pending);
+      }
     });
   return true;
 }
 
+// A rewind takes the passages a stopped facts read was reading with it.
+export function forgetCompactionOwed(campaignId: string): void {
+  const state = globalThis.__odmCompaction?.get(campaignId);
+  if (state) {
+    state.owedFacts = null;
+  }
+}
+
+watchDmQueue("compaction", {
+  started: (campaignId) => {
+    globalThis.__odmCompaction?.get(campaignId)?.stop?.abort();
+  },
+  drained: (campaignId) => {
+    const state = globalThis.__odmCompaction?.get(campaignId);
+    if (state?.pending && !state.inFlight) {
+      compactHistoryInBackground(campaignId, state.run, Date.now(), state.pending);
+    }
+  },
+});
+
 // Folds the oldest uncovered passages into the summary when the log is
-// long enough. False only when the model gave nothing back; a log that is
-// still short is not a failure.
+// long enough. False only when the model gave nothing back, or the run was
+// stopped by the table's next job (compactHistoryInBackground tells the two
+// apart); a log that is still short is not a failure.
 export async function maybeCompactHistory(campaignId: string, options: { evicted?: number } = {}): Promise<boolean> {
   const campaign = getCampaignById(campaignId);
   if (!campaign) {
     return true;
+  }
+  // A facts read a job stopped is read before anything new is folded.
+  const state = compactionState(campaignId);
+  const owed = state.owedFacts;
+  if (owed) {
+    if (!(await extractCharacterEvents(campaign, owed.transcript, owed.batch))) {
+      return false;
+    }
+    state.owedFacts = null;
   }
   const total = countMessages(campaignId);
   const { summary, coveredCount } = getCampaignSummaryState(campaignId);
@@ -259,7 +364,10 @@ export async function maybeCompactHistory(campaignId: string, options: { evicted
     const block = milestoneBlock(campaignId, batch[batch.length - 1]?.seq ?? 0);
     const body = updated.slice(0, Math.max(0, SUMMARY_MAX_CHARS - block.length));
     setCampaignSummaryState(campaignId, `${body}${block}`, coveredCount + batch.length);
-    await extractCharacterEvents(campaign, transcript, batch);
+    if (!(await extractCharacterEvents(campaign, transcript, batch))) {
+      state.owedFacts = { transcript, batch };
+      return false;
+    }
   }
   return true;
 }
@@ -269,10 +377,13 @@ export async function maybeCompactHistory(campaignId: string, options: { evicted
 // durable world-state facts. This is the fallback fact extractor for the
 // stretch before a campaign's first chapter closes (chapter close is the
 // primary heartbeat and usually fires well before the compaction threshold).
-async function extractCharacterEvents(campaign: Campaign, transcript: string, batch: ChunkableMessage[]) {
+// False only when the read was stopped before it answered (the table's next
+// job, compactHistoryInBackground): nothing of it was written, and it is
+// read again. A read that failed or could not be parsed is done with.
+async function extractCharacterEvents(campaign: Campaign, transcript: string, batch: ChunkableMessage[]): Promise<boolean> {
   const sheets = listSheets(campaign.id);
   if (!sheets.length) {
-    return;
+    return true;
   }
   const onFile = await factsOnFileFor(campaign.id, batch);
   const { message, error } = await trackUtilityCall(campaign.id, "compaction", () =>
@@ -299,7 +410,7 @@ async function extractCharacterEvents(campaign: Campaign, transcript: string, ba
     ),
   );
   if (error) {
-    return;
+    return !currentJobSignal()?.aborted;
   }
   const raw = stripReasoningArtifacts(
     typeof message?.content === "string" ? message.content : "",
@@ -329,10 +440,10 @@ async function extractCharacterEvents(campaign: Campaign, transcript: string, ba
       parsed = JSON.parse(raw.slice(arrStart, end + 1));
     }
   } catch {
-    return;
+    return true;
   }
   if (!Array.isArray(parsed)) {
-    return;
+    return true;
   }
   const candidates = factEntries
     .slice(0, 6)
@@ -377,4 +488,5 @@ async function extractCharacterEvents(campaign: Campaign, transcript: string, ba
       summary,
     });
   }
+  return true;
 }

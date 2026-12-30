@@ -46,6 +46,29 @@ export function onDmQueueDrained(listener: (campaignId: string) => void): void {
   globalThis.__odmDmDrained = listener;
 }
 
+// Work beside the queue that follows it (the history's compaction,
+// src/lib/dm/compaction.ts): told when a campaign's job starts and when its
+// queue runs dry. Keyed by name, so a module loaded again replaces its own.
+type DmQueueWatcher = { started?: (campaignId: string) => void; drained?: (campaignId: string) => void };
+
+declare global {
+  var __odmDmQueueWatchers: Map<string, DmQueueWatcher> | undefined;
+}
+
+export function watchDmQueue(name: string, watcher: DmQueueWatcher): void {
+  (globalThis.__odmDmQueueWatchers ??= new Map<string, DmQueueWatcher>()).set(name, watcher);
+}
+
+function tellWatchers(campaignId: string, event: keyof DmQueueWatcher) {
+  for (const [name, watcher] of globalThis.__odmDmQueueWatchers ?? []) {
+    try {
+      watcher[event]?.(campaignId);
+    } catch (error) {
+      console.error(`[dm] campaign ${campaignId}: ${name} could not be told the queue ${event === "started" ? "started a job" : "ran dry"}`, error);
+    }
+  }
+}
+
 function queues() {
   return (globalThis.__odmDmQueues ??= new Map<string, Promise<void>>());
 }
@@ -276,6 +299,7 @@ function leaveQueue(campaignId: string) {
     } catch (error) {
       console.error(`[dm] campaign ${campaignId}: could not read the table after the queue ran dry`, error);
     }
+    tellWatchers(campaignId, "drained");
   }
 }
 
@@ -296,6 +320,7 @@ async function runJob(campaignId: string, job: () => Promise<void>, kind: DmJobK
   runningDone().set(campaignId, settled);
   publishJob(campaignId);
   ensureWatchdog();
+  tellWatchers(campaignId, "started");
   try {
     await Promise.race([runInDmJob(control, job), abandoned]);
   } finally {

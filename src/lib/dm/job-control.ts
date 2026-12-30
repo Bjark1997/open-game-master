@@ -261,8 +261,28 @@ export function currentDmJob(): DmJobControl | undefined {
   return storage().getStore();
 }
 
+// Upkeep that runs beside the queue, not on it (the history compaction,
+// src/lib/dm/compaction.ts): it gives way when the table's next job starts.
+// Its model calls hear that through the same signal a stopped job's do, so
+// the request ends at once and comes back as stopped, not as a failure.
+type UpkeepScope = { signal: AbortSignal; reason: string };
+
+declare global {
+  var __odmUpkeepStorage: AsyncLocalStorage<UpkeepScope> | undefined;
+}
+
+function upkeepStorage() {
+  return (globalThis.__odmUpkeepStorage ??= new AsyncLocalStorage<UpkeepScope>());
+}
+
+// Runs fn as upkeep that ends when signal aborts, outside any DM job or turn
+// it was started from.
+export function runAsUpkeep<T>(signal: AbortSignal, reason: string, fn: () => T): T {
+  return detachFromTurn(() => upkeepStorage().run({ signal, reason }, fn));
+}
+
 export function currentJobSignal(): AbortSignal | undefined {
-  return currentDmJob()?.controller.signal;
+  return currentDmJob()?.controller.signal ?? upkeepStorage().getStore()?.signal;
 }
 
 export function jobStage(control: DmJobControl): DmJobStage {
@@ -356,7 +376,11 @@ export function bindJobTurn(turnId: string): string[] {
 // Why the current job was stopped, or null while it runs on.
 export function jobStopReason(): string | null {
   const control = currentDmJob();
-  return control?.stopReason ?? null;
+  if (control) {
+    return control.stopReason ?? null;
+  }
+  const upkeep = upkeepStorage().getStore();
+  return upkeep?.signal.aborted ? upkeep.reason : null;
 }
 
 export function jobAbandoned(): boolean {
