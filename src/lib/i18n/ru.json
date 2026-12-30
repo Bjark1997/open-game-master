@@ -2643,6 +2643,8 @@
     "Could not change the password.": "Не удалось изменить пароль.",
     "Could not change the setting.": "Не удалось изменить настройку.",
     "Could not change who commands them.": "Не удалось изменить того, кто управляет спутником.",
+    "Could not change their gender.": "Не удалось изменить пол.",
+    "Pick Female, Male or Nonbinary.": "Выберите: женский, мужской или небинарный.",
     "Could not change who plays them.": "Не удалось передать управление персонажем.",
     "Could not change your dice.": "Не удалось изменить ваши кости.",
     "Could not change your ready state.": "Не удалось изменить статус готовности.",

@@ -6,7 +6,9 @@ import { allocateSeq, campaignSeats } from "@/lib/db/campaigns";
 import { activePublicEncounter } from "@/lib/db/encounter-view";
 import { getActiveEncounter } from "@/lib/db/encounters";
 import { insertCampaignMessage } from "@/lib/db/messages";
-import { getSheetById, listSheets, setCompanionCommander } from "@/lib/db/sheets";
+import { getSheetById, listSheets, setCompanionCommander, setCompanionGender } from "@/lib/db/sheets";
+import { GENDERS } from "@/lib/gender";
+import { requestT } from "@/lib/request-locale";
 import { commandable, commandingPlayers } from "@/lib/dm/companion-command";
 import { sheetForViewer } from "@/lib/dm/sheet-view";
 import { dismissCompanion } from "@/lib/dm/companion-dismissal";
@@ -66,10 +68,11 @@ export async function DELETE(
 }
 
 const commandSchema = z.object({ commandedBy: z.string().trim().min(1).max(120).nullable() });
+const genderSchema = z.object({ gender: z.enum(GENDERS) });
 
 // Who takes this companion's turns in a fight (src/lib/dm/companion-command.ts):
-// a player at the table, or null for the DM. Whoever runs the story decides,
-// as they recruit and dismiss. Out of fights the DM plays the companion
+// a player at the table, or null for the DM; or, with `gender`, their gender.
+// Whoever runs the story decides, as they recruit and dismiss. Out of fights the DM plays the companion
 // whatever this says. Changed on the companion's own turn, the floor follows
 // at once, and a turn handed back to the DM is played.
 export async function PATCH(
@@ -81,13 +84,34 @@ export async function PATCH(
   if (isErrorResponse(context)) {
     return context;
   }
-  const parsed = commandSchema.safeParse(await request.json().catch(() => ({})));
+  const body = await request.json().catch(() => ({}));
+  const sheet = getSheetById(characterId);
+  const notCompanion = () => Response.json({ error: "That is not a companion at this table." }, { status: 404 });
+  // Their gender, as whoever runs the story picks it on the companion's card
+  // (owner's ask: every companion says man or woman, so the narrator never
+  // guesses). The next prompt reads the stored sheet.
+  if (body && typeof body === "object" && "gender" in body) {
+    if (!sheet || sheet.campaignId !== campaignId || !commandable(sheet)) {
+      return notCompanion();
+    }
+    const t = requestT(request);
+    const told = genderSchema.safeParse(body);
+    if (!told.success) {
+      return Response.json({ error: t("Pick Female, Male or Nonbinary.") }, { status: 400 });
+    }
+    const updated = setCompanionGender(sheet.id, told.data.gender);
+    if (!updated) {
+      return Response.json({ error: t("Could not change their gender.") }, { status: 500 });
+    }
+    publishPersisted(campaignId, "sheet_updated", { sheet: updated });
+    return Response.json({ sheet: sheetForViewer(updated, campaignSeats(context.campaign), context.user.id) });
+  }
+  const parsed = commandSchema.safeParse(body);
   if (!parsed.success) {
     return Response.json({ error: "Say who commands them in fights: a player, or nobody for the GM." }, { status: 400 });
   }
-  const sheet = getSheetById(characterId);
   if (!sheet || sheet.campaignId !== campaignId || !commandable(sheet)) {
-    return Response.json({ error: "That is not a companion at this table." }, { status: 404 });
+    return notCompanion();
   }
   const commander = parsed.data.commandedBy;
   if (commander && !commandingPlayers(context.campaign).includes(commander)) {

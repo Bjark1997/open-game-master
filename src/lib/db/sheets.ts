@@ -348,6 +348,20 @@ export function setCompanionCommander(sheetId: string, userId: string | null): C
   return getSheetById(sheetId);
 }
 
+// A companion's gender as the party lead picks it on their card (owner's ask:
+// every companion says man or woman), over whatever the server or the story
+// set; the Cast row behind them follows, so the voice cast and their face read
+// the same. Never a player's hero: only a companion's row is written.
+export function setCompanionGender(sheetId: string, gender: "Female" | "Male" | "Nonbinary"): CharacterSheet | null {
+  const db = getDatabase();
+  const at = nowIso();
+  const changed = db.prepare(`UPDATE character_sheets SET gender = ?, updated_at = ? WHERE id = ? AND is_companion = 1`).run(gender, at, sheetId);
+  if (changed.changes) {
+    db.prepare(`UPDATE npcs SET gender = ?, updated_at = ? WHERE companion_sheet_id = ?`).run(gender, at, sheetId);
+  }
+  return getSheetById(sheetId);
+}
+
 // The player standing in for a character's own player (issue 997,
 // src/lib/lent-character-logic.ts), or null to give it back. Kept out of patchSheet
 // like the commander: no sheet edit hands a character to somebody. Never an

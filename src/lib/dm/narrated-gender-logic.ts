@@ -69,9 +69,50 @@ export function narrationWords(texts: readonly string[], language: string): Narr
   return { language, sentences };
 }
 
+// The possessives that tell the possessor's gender, in the table languages
+// whose possessives agree with the one who owns (German, English; French,
+// Spanish, Italian and Portuguese agree with the thing owned, Dutch "zijn" is
+// also "to be", Russian takes "свой" for the subject's own). German "sein" is
+// also "to be", so it counts only before a noun; English "her" is also the
+// object, so it counts only before a word that is not an article or another
+// determiner. German "ihr" (you, to her) is left out.
+const POSSESSIVES: Record<string, Subjects> = {
+  english: { female: ["her", "hers", "herself"], male: ["his", "himself"] },
+  german: { female: ["ihre", "ihren", "ihrem", "ihres"], male: ["sein", "seine", "seinen", "seinem", "seiner", "seines"] },
+};
+const NOT_AFTER_HER = new Set([...ARTICLES.english, "his", "her", "their", "my", "your", "our", "its", "this", "that", "these", "those", "to", "and", "or", "with", "up", "down", "away", "back", "out", "in", "on", "at", "for", "from", "into"]);
+
 // "Female" or "Male" when the narration settled it for `name`, else null.
 // `others`: the other names of the cast, which keep a sentence from counting.
 export function narratedGender(name: string, narration: NarrationWords, others: readonly string[] = []): "Female" | "Male" | null {
+  const told = toldCounts(name, narration, others, false);
+  return told ? majority(told, 3, 3) : null;
+}
+
+// The gender the narration so far gives an AI party companion whose sheet
+// sets none, read once to store it (narrated-gender.ts settleNarratedGenders,
+// owner's ask: every companion says man or woman): the strict reading above,
+// and beside it the possessives in a sentence that opens with the name and
+// names no one else of the cast ("Kael zieht seinen Dolch", the r63 Kael was
+// "er" for 54 turns in sentences the strict reading never counts). A clear
+// majority settles it: at least two, and twice the other; else null, and the
+// caller picks.
+export function companionNarratedGender(name: string, narration: NarrationWords, others: readonly string[] = []): "Female" | "Male" | null {
+  const told = toldCounts(name, narration, others, true);
+  return told ? majority(told, 2, 2) : null;
+}
+
+function majority({ she, he }: { she: number; he: number }, least: number, times: number): "Female" | "Male" | null {
+  if (she >= least && she >= he * times) {
+    return "Female";
+  }
+  if (he >= least && he >= she * times) {
+    return "Male";
+  }
+  return null;
+}
+
+function toldCounts(name: string, narration: NarrationWords, others: readonly string[], possessives: boolean): { she: number; he: number } | null {
   const subjects = SUBJECTS[narration.language];
   const written = name.match(WORD) ?? [];
   const first = written[0] ?? "";
@@ -97,7 +138,28 @@ export function narratedGender(name: string, narration: NarrationWords, others: 
   };
   let she = 0;
   let he = 0;
+  const owned = possessives ? POSSESSIVES[narration.language] : undefined;
+  const ownedFemale = new Set(owned?.female ?? []);
+  const ownedMale = new Set(owned?.male ?? []);
   narration.sentences.forEach(({ words, keys }, at) => {
+    // The possessives of a sentence that opens on the name and names no one
+    // else of the cast.
+    if (owned && !opening.some((word, index) => words[index] !== word) && !words.slice(opening.length).some((word) => cast.has(word))) {
+      keys.forEach((key, index) => {
+        if (index < opening.length) {
+          return;
+        }
+        const after = keys[index + 1];
+        if (narration.language === "german" && key === "sein" && !/^\p{Lu}/u.test(words[index + 1] ?? "")) {
+          return;
+        }
+        if (narration.language === "english" && key === "her" && (!after || NOT_AFTER_HER.has(after))) {
+          return;
+        }
+        she += ownedFemale.has(key) ? 1 : 0;
+        he += ownedMale.has(key) ? 1 : 0;
+      });
+    }
     const next = narration.sentences[at + 1];
     if (!next || !aboutAlone(words, keys)) {
       return;
@@ -110,26 +172,18 @@ export function narratedGender(name: string, narration: NarrationWords, others: 
     she += female.has(opener) ? 1 : 0;
     he += male.has(opener) ? 1 : 0;
   });
-  if (she >= 3 && she >= he * 3) {
-    return "Female";
-  }
-  if (he >= 3 && he >= she * 3) {
-    return "Male";
-  }
-  return null;
+  return { she, he };
 }
 
 // How the sheet's line says a gender the sheet does not set: the narration's,
-// to keep; for an AI party companion with none yet the ask to set one with
-// set_npc before narrating them (review of 4edf344e2: Kael drifted within the
-// first turn, before any reading could settle it; narrated-gender.ts
-// settleCompanionGender); for any other companion the ask to keep one.
-export function unsetGenderWords(narrated: "Female" | "Male" | null | undefined, companion: boolean, sets: string | null = null): string {
+// to keep; for a companion the ask to keep one once the story shows it. An AI
+// party companion never reads this: the server stores theirs when the turn
+// opens (narrated-gender.ts settleNarratedGenders), so their line says it
+// plainly; the ask to call set_npc for it is retired (r63: the narrator
+// ignored it for 60 turns).
+export function unsetGenderWords(narrated: "Female" | "Male" | null | undefined, companion: boolean): string {
   if (narrated) {
     return `Gender: not set; the story so far tells them as ${narrated === "Female" ? "female (she/her)" : "male (he/him)"}, keep it`;
-  }
-  if (sets) {
-    return `Gender: not set; before narrating them, call set_npc with name ${JSON.stringify(sets)} and their gender (Female, Male or Nonbinary) once, then keep it`;
   }
   return companion ? "Gender: not set; once the story shows it, keep it" : "";
 }

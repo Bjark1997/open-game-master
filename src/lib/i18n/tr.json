@@ -3684,6 +3684,8 @@
     "{who} takes {name}'s turns in fights. Out of fights the GM plays {name}.": "Çatışmalarda {name} sıralarını {who} oynar. Çatışma dışında {name} karakterini Oyun Yöneticisi oynar.",
     "The GM plays {name}'s turns in fights, as everywhere else.": "Oyun Yöneticisi, her yerde olduğu gibi çatışmalarda da {name} sıralarını oynar.",
     "Could not change who commands them.": "Onları kimin yönettiği değiştirilemedi.",
+    "Could not change their gender.": "Cinsiyeti değiştirilemedi.",
+    "Pick Female, Male or Nonbinary.": "Kadın, Erkek veya İkili cinsiyet sistemi dışında seçeneğini seçin.",
     "Save to my characters": "Karakterlerime kaydet",
     "Keep {name} in your characters, to bring to another campaign. Their level, gear and spells are saved; saving again updates them.": "{name} karakterini başka bir kampanyaya getirmek için karakterlerinizde tutun. Seviyesi, ekipmanı ve büyüleri kaydedilir; yeniden kaydetmek onları günceller.",
     "Gear and notes saved; your library keeps level {level}.": "Ekipman ve notlar kaydedildi; kütüphaneniz {level}. seviyeyi koruyor.",

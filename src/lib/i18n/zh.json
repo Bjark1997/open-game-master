@@ -2748,6 +2748,8 @@
     "{who} takes {name}'s turns in fights. Out of fights the GM plays {name}.": "战斗中由 {who} 操控 {name} 的回合。战斗之外由 GM 扮演 {name}。",
     "The GM plays {name}'s turns in fights, as everywhere else.": "{name} 在战斗中的回合和其他时候一样，由 GM 扮演。",
     "Could not change who commands them.": "无法更改由谁操控他们。",
+    "Could not change their gender.": "无法更改性别。",
+    "Pick Female, Male or Nonbinary.": "请选择女性、男性或非二元。",
     "Save to my characters": "保存到我的角色",
     "Keep {name} in your characters, to bring to another campaign. Their level, gear and spells are saved; saving again updates them.": "把 {name} 保存在你的角色中，以便带到其他战役。他们的等级、装备和法术都会保存；再次保存会更新。",
     "Gear and notes saved; your library keeps level {level}.": "装备和笔记已保存；你的角色库保留 {level} 级。",

@@ -3,14 +3,17 @@
 import { useState, type CSSProperties } from "react";
 import type { CampaignMember } from "@/lib/campaign-types";
 import { cn } from "@/lib/cn";
-import { useT } from "@/lib/locale";
+import { GENDERS, genderLabel, type Gender } from "@/lib/gender";
+import { useLocale, useT } from "@/lib/locale";
 import type { CharacterSheet } from "@/lib/schemas/sheet";
 
 // Who takes an AI companion's turns in a fight (src/lib/dm/companion-command.ts),
 // on the companion's own card: the DM, or a player at the table. Out of fights
 // the DM always plays them. Whoever runs the story picks; everyone else reads
 // who it is. A sliding pill marks the pick (src/lib/motion/pill.ts), as the
-// board's move modes do.
+// board's move modes do. Beneath it their gender (owner's ask: every companion
+// says man or woman, so the narrator never guesses): the server sets one when
+// it is missing, whoever runs the story changes it here, and everyone reads it.
 export function CompanionCommand({
   campaignId,
   sheet,
@@ -30,7 +33,9 @@ export function CompanionCommand({
 }) {
   const [sending, setSending] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [genderSending, setGenderSending] = useState<Gender | null>(null);
   const t = useT();
+  const locale = useLocale();
   // The players who could command: everyone at the table with a character of
   // their own (the DM seats hold none).
   const players = members.filter((member) => sheets.some((entry) => !entry.isCompanion && entry.userId === member.userId));
@@ -70,6 +75,29 @@ export function CompanionCommand({
     }
   }
 
+  async function chooseGender(next: Exclude<Gender, "">) {
+    if (next === sheet.gender || genderSending !== null) {
+      return;
+    }
+    setGenderSending(next);
+    setError("");
+    try {
+      const response = await fetch(`/api/campaigns/${campaignId}/companions/${sheet.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ gender: next }),
+      });
+      if (!response.ok) {
+        const data = (await response.json().catch(() => ({}))) as { error?: string };
+        setError(data.error || t("Could not change their gender."));
+      }
+    } catch {
+      setError(t("Could not reach the server.", { context: "table.unreachable" }));
+    } finally {
+      setGenderSending(null);
+    }
+  }
+
   return (
     <div className="reveal mt-2 space-y-1" data-companion-command={sheet.id}>
       {canChoose ? (
@@ -106,6 +134,36 @@ export function CompanionCommand({
       <p key={commander ?? "dm"} className="animate-fade-up text-[11px] leading-4 text-stone-400">
         {hint}
       </p>
+      {canChoose ? (
+        <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label={t("Gender")} data-pill-group="" data-companion-gender={sheet.id}>
+          <span className="text-[10px] uppercase tracking-[0.14em] text-stone-500">{t("Gender")}</span>
+          {GENDERS.map((gender, index) => {
+            const on = gender === sheet.gender;
+            return (
+              <button
+                key={gender}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                data-on={on ? "" : undefined}
+                disabled={genderSending !== null}
+                style={{ "--i": index } as CSSProperties}
+                onClick={() => void chooseGender(gender)}
+                className={cn(
+                  "hand-option motion-press motion-pop inline-flex min-h-10 items-center rounded-full border px-2.5 text-[11px] disabled:opacity-60 sm:min-h-8",
+                  on ? "border-amber-400/70 bg-amber-500/20 text-amber-100" : "border-stone-700 text-stone-400 hover:border-amber-500/60",
+                )}
+              >
+                {genderLabel(gender, locale)}
+              </button>
+            );
+          })}
+        </div>
+      ) : sheet.gender ? (
+        <p className="text-[11px] leading-4 text-stone-400" data-companion-gender={sheet.id}>
+          {t("Gender: {gender}", { gender: genderLabel(sheet.gender, locale) })}
+        </p>
+      ) : null}
       {error ? (
         <p role="alert" className="motion-shake text-[11px] text-red-400">
           {error}

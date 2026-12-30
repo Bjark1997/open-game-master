@@ -2713,6 +2713,8 @@
     "{who} takes {name}'s turns in fights. Out of fights the GM plays {name}.": "{who} juega los turnos de {name} en combate. Fuera de combate, el GM juega a {name}.",
     "The GM plays {name}'s turns in fights, as everywhere else.": "El GM juega los turnos de {name} en combate, como en todo lo demás.",
     "Could not change who commands them.": "No se pudo cambiar quién lo controla.",
+    "Could not change their gender.": "No se pudo cambiar su género.",
+    "Pick Female, Male or Nonbinary.": "Elige Femenino, Masculino o No binario.",
     "Save to my characters": "Guardar en mis personajes",
     "Keep {name} in your characters, to bring to another campaign. Their level, gear and spells are saved; saving again updates them.": "Conserva a {name} en tus personajes, para llevarlo a otra campaña. Su nivel, equipo y conjuros se guardan; guardar de nuevo los actualiza.",
     "Gear and notes saved; your library keeps level {level}.": "Equipo y notas guardados; tu biblioteca mantiene el nivel {level}.",

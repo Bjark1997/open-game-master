@@ -61,7 +61,7 @@ import { conscienceSetting, consciousCompanions, souredLeaving } from "@/lib/dm/
 import type { SouredLeaving } from "@/lib/dm/relationship-logic";
 import { conscienceRules } from "@/lib/dm/conscience-logic";
 import { DEED_KINDS } from "@/lib/dm/companion-values-logic";
-import { aiPlaysSheet, commanderOf } from "@/lib/dm/companion-command";
+import { commanderOf } from "@/lib/dm/companion-command";
 import { describeInstant, normalizeClock } from "@/lib/dm/calendar";
 import { skyMomentOf, sunLight } from "@/lib/dm/sun-logic";
 import { describeWeather } from "@/lib/srd/weather";
@@ -729,7 +729,7 @@ export function describeSheet(
   return sheetLines(sheet, playedBy, options).map((line) => line.text).join("\n");
 }
 
-type DescribeSheetOptions = { encumbrance?: boolean; ownerUserId?: string; authors?: string[]; compact?: boolean; romance?: boolean; advances?: boolean; narratedGender?: "Female" | "Male"; setsGender?: boolean };
+type DescribeSheetOptions = { encumbrance?: boolean; ownerUserId?: string; authors?: string[]; compact?: boolean; romance?: boolean; advances?: boolean; narratedGender?: "Female" | "Male" };
 
 // The same sheet in two parts, for a narrator whose server keeps the prompt
 // it read (buildGameStateBlock sheetsApart): who they are and what they can
@@ -1072,7 +1072,7 @@ function sheetLines(sheet: CharacterSheet, playedBy: string, options: DescribeSh
   const identity = [
     // With none set, how the narration told them, to keep (r63: Kael was
     // "er" and "sie" in one turn).
-    sheet.gender ? `Gender: ${sheet.gender}` : unsetGenderWords(options.narratedGender, Boolean(sheet.isCompanion), options.setsGender ? sheet.name : null),
+    sheet.gender ? `Gender: ${sheet.gender}` : unsetGenderWords(options.narratedGender, Boolean(sheet.isCompanion)),
     drawn ? `Drawn to: ${drawn}` : "",
     // Romance is exclusive unless they are open to more (issue 642).
     options.romance && openToMore(sheet.attraction) ? "Open to more than one partner" : "",
@@ -1788,8 +1788,6 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
             compact: Boolean(state.ruleContext),
             romance: romanceOn,
             narratedGender: state.narratedGenders?.get(sheet.id),
-            // An AI party companion with no gender sets one (set_npc).
-            setsGender: sheet.isCompanion && !sheet.summon && sheet.companionKind !== "guest" && aiPlaysSheet(state.campaign, sheet),
           },
         ] as const;
         const apart = sheetsApart ? describeSheetApart(...described) : null;

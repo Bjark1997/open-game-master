@@ -7,7 +7,9 @@
 //     stored once read (narrated-gender.ts), so it never flips with the
 //     history window; a player's hero is only read, and its line says how the
 //     narration told them, to keep;
-//   - a companion with neither is told to settle one and keep it;
+//   - an AI party companion with neither gets one from the server as the turn
+//     opens (test-companion-gender.mjs); any other companion is told to keep
+//     the one the story shows;
 //   - the advice prompt ("Speak as ...") carries the same gender.
 // The reading is conservative (review of 5d4a8ab88): only a subject pronoun
 // opening the sentence after one whose subject is the name and that holds no
@@ -164,30 +166,22 @@ async function narratorPrompt({ language, gender, narration, line, say = false, 
   }
 }
 {
-  // An AI party companion with no gender is told to set one before
-  // narrating them (review of 4edf344e2: the drift came in the first turn,
-  // before any reading could settle it), with the tool that sets it.
+  // An AI party companion with no gender is never asked to set one any more
+  // (r63: the narrator ignored the set_npc ask for 60 turns): the server
+  // stores one as the turn opens (test-companion-gender.mjs), here the
+  // gender on their own Cast row, and the line says it plainly. set_npc stays
+  // harmless: it never overwrites the stored gender.
   const { requests, kael, world } = await narratorPrompt({ language: "german", gender: "Unknown", narration: ["Das Tor ist zu."], line: "Ich schaue mich um.", keep: true });
   try {
-    assert.match(
-      systemOf(requests[0]),
-      /- Kael[\s\S]*Gender: not set; before narrating them, call set_npc with name "Kael" and their gender \(Female, Male or Nonbinary\) once, then keep it/,
-    );
+    assert.doesNotMatch(systemOf(requests[0]), /call set_npc with name "Kael"/);
+    assert.equal(getSheetById(kael.id).gender, "Female", "the server stored the gender of Kael's Cast row");
+    assert.match(systemOf(requests[0]), /- Kael[\s\S]*Gender: Female/, "said as the sheet's own line");
     const unknown = await world.invoke("set_npc", { name: "Kael", gender: "Unknown" });
     assert.equal(unknown.ok, true, unknown.error);
-    assert.equal(getSheetById(kael.id).gender, "", "Unknown sets nothing");
-    const set = await world.invoke("set_npc", { name: "Kael", gender: "Female" });
-    assert.equal(set.ok, true, set.error);
-    assert.equal(getSheetById(kael.id).gender, "Female", "set_npc sets the companion's gender");
     await world.invoke("set_npc", { name: "Kael", gender: "Male" });
     assert.equal(getSheetById(kael.id).gender, "Female", "once: a stored gender is never overwritten this way");
     await world.invoke("set_npc", { name: "Bjark", gender: "Female" });
     assert.equal(world.sheets().find((sheet) => sheet.name === "Bjark").gender, "Male", "a player's hero is never written");
-    model.words([]);
-    model.script([reply({ text: "Der Wind dreht." })]);
-    const before = model.requests.length;
-    await model.turn(world, "Ich warte.", world.sheets().find((sheet) => sheet.name === "Bjark").id, world.owner.id);
-    assert.match(systemOf(model.requests[before]), /- Kael[\s\S]*Gender: Female/, "once stored it is the sheet's own line");
   } finally {
     world.close();
   }
