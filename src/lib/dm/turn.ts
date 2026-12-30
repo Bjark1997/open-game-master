@@ -1425,7 +1425,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // another send-back asked for (a fight in words, a repeat, a plan aloud)
     // is held to it too (r63: the deed came in the second answer).
     const heroActed = async (): Promise<{ name: string; quote: string } | null> => {
-      if (finalCall || !toolsLeft || heroActNudged || inEncounter || !keptProse() || !rewriteFits(turn.createdAt)) {
+      if (turn.actor !== "ai" || finalCall || !toolsLeft || heroActNudged || inEncounter || !keptProse() || !rewriteFits(turn.createdAt)) {
         return null;
       }
       const claim = read ? claims.find((found): found is Extract<NarrationClaim, { kind: "hero_acts" }> => found.kind === "hero_acts") : undefined;
