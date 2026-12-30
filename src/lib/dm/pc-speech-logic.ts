@@ -606,17 +606,27 @@ const OFFER_WORDS: Record<string, readonly string[]> = {
 // hearing, feeling, smelling, noticing. That is the GM's voice telling the
 // scene, never a deed (review of r63: "Ihr hört Schritte hinter der Tür" was
 // sent back on a turn of talk). The second person and the third, as the
-// sentence tells them.
+// sentence tells them. A find is no mere perception ("Du entdeckst eine
+// Falltür", "You spot a key"): it is what an undeclared search would yield,
+// so the verbs of discovering are not here, and neither is a look at a thing
+// that may be an examination ("observas"). Only a sentence of that one verb is
+// spared: a second deed joined to it ("You feel along the wall and find a
+// lever") or looking around ("Bjark sieht sich im Raum um") is the hero's.
 const PERCEIVE_WORDS: Record<string, readonly string[]> = {
-  english: ["see", "sees", "saw", "hear", "hears", "heard", "feel", "feels", "felt", "notice", "notices", "noticed", "smell", "smells", "sense", "senses", "spot", "spots", "spotted", "taste", "tastes"],
-  german: ["siehst", "seht", "sieht", "hörst", "hört", "spürst", "spürt", "fühlst", "fühlt", "riechst", "riecht", "bemerkst", "bemerkt", "merkst", "merkt", "erkennst", "erkennt", "erblickst", "erblickt", "lauschst", "lauscht", "schmeckst", "schmeckt", "entdeckst", "entdeckt"],
-  french: ["vois", "voit", "voyez", "entends", "entend", "entendez", "sens", "sent", "sentez", "remarques", "remarque", "remarquez", "aperçois", "aperçoit", "apercevez", "perçois", "perçoit", "percevez", "distingues", "distingue", "distinguez"],
-  spanish: ["ves", "ve", "veis", "ven", "oyes", "oye", "oís", "sientes", "siente", "sentís", "notas", "nota", "notáis", "hueles", "huele", "fijas", "fija", "percibes", "percibe", "escuchas", "escucha", "observas", "observa"],
-  italian: ["vedi", "vede", "vedete", "senti", "sente", "sentite", "noti", "nota", "notate", "avverti", "avverte", "scorgi", "scorge", "odi", "ode", "osservi", "osserva"],
+  english: ["see", "sees", "saw", "hear", "hears", "heard", "feel", "feels", "felt", "notice", "notices", "noticed", "smell", "smells", "sense", "senses", "taste", "tastes"],
+  german: ["siehst", "seht", "sieht", "hörst", "hört", "spürst", "spürt", "fühlst", "fühlt", "riechst", "riecht", "bemerkst", "bemerkt", "merkst", "merkt", "lauschst", "lauscht", "schmeckst", "schmeckt"],
+  french: ["vois", "voit", "voyez", "entends", "entend", "entendez", "sens", "sent", "sentez", "remarques", "remarque", "remarquez"],
+  spanish: ["ves", "ve", "veis", "ven", "oyes", "oye", "oís", "sientes", "siente", "sentís", "notas", "nota", "notáis", "hueles", "huele", "fijas", "fija", "percibes", "percibe", "escuchas", "escucha"],
+  italian: ["vedi", "vede", "vedete", "senti", "sente", "sentite", "noti", "nota", "notate", "avverti", "avverte", "odi", "ode"],
   portuguese: ["vês", "vê", "veem", "ouves", "ouve", "sentes", "sente", "notas", "nota", "reparas", "repara"],
   russian: ["видишь", "видит", "видите", "слышишь", "слышит", "слышите", "чувствуешь", "чувствует", "чувствуете", "замечаешь", "замечает", "замечаете", "ощущаешь", "ощущает", "чуешь", "чует"],
   dutch: ["ziet", "zie", "zien", "hoort", "hoor", "horen", "voelt", "voel", "ruikt", "merkt"],
 };
+
+// The words that make a perception the hero's deed after all: one that joins
+// a second verb to it, and a reflexive right after the verb (looking around).
+const JOINS_DEED = /(?<!\p{L})(?:und|and|et|y|e|и|then|dann|puis|luego|poi|затем)(?!\p{L})/iu;
+const REFLEXIVE = new Set(["sich", "dich", "euch", "mich", "yourself", "yourselves", "himself", "herself", "toi", "te", "vous", "se", "ti", "vi", "si", "себя"]);
 
 // The verbs of a gesture the hero makes: a nod, a smile, a shrug, a sigh. It is
 // still theirs and cut at the turn's end, but asks no retelling of its own.
@@ -699,7 +709,8 @@ export function heroDeedSentences(
       }
       // The verb right after the subject; a Spanish or Italian clitic's own.
       const verb = bare(tokens[clitic?.clitics.includes(first) ? 1 : at] ?? "").toLowerCase();
-      if (perceives.has(verb) || gestured.has(verb)) {
+      const after = bare(tokens[(clitic?.clitics.includes(first) ? 1 : at) + 1] ?? "").toLowerCase();
+      if ((perceives.has(verb) && !JOINS_DEED.test(sentence) && !REFLEXIVE.has(after)) || gestured.has(verb)) {
         continue;
       }
       found.push(sentence);

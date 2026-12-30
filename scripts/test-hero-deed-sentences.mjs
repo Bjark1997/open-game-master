@@ -84,6 +84,21 @@ for (const [language, text] of [
   const names = language === "russian" ? [{ name: "Бьярк" }] : BJARK;
   assert.deepEqual(cut(language, text, names), [], `${language}: ${text}`);
 }
+// A find is no mere perception, a second deed joined to the look is the
+// hero's, and so is looking around (second review of r63).
+for (const [language, text] of [
+  ["german", "Du entdeckst eine Falltür unter dem Teppich."],
+  ["german", "Ihr entdeckt in den Taschen der Wachen einen Schlüssel."],
+  ["german", "Bjark sieht sich im Raum um."],
+  ["german", "Du siehst dich um."],
+  ["english", "You spot a key in the guard's pocket."],
+  ["english", "You feel along the wall and find a lever."],
+  ["spanish", "Tú observas el mecanismo y lo desarmas."],
+  ["french", "Tu aperçois une clé dans la poche du garde."],
+  ["italian", "Tu scorgi una chiave nella tasca della guardia."],
+]) {
+  assert.equal(cut(language, text).length, 1, `${language}: a find or a deed: ${text}`);
+}
 for (const [language, text] of [
   ["german", "Bjark nickt langsam."],
   ["english", "Bjark nods."],
