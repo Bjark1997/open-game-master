@@ -1421,14 +1421,33 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
         heroActQuotes.push(claim.quote);
       }
     }
-    const heroActed = async () => {
-      const claim =
-        !finalCall && toolsLeft && !heroActNudged && !inEncounter && read && keptProse() && rewriteFits(turn.createdAt)
-          ? claims.find((found): found is Extract<NarrationClaim, { kind: "hero_acts" }> => found.kind === "hero_acts")
-          : undefined;
+    // Asked of every reply while the one send-back is unspent, so a retelling
+    // another send-back asked for (a fight in words, a repeat, a plan aloud)
+    // is held to it too (r63: the deed came in the second answer).
+    const heroActed = async (): Promise<{ name: string; quote: string } | null> => {
+      if (finalCall || !toolsLeft || heroActNudged || inEncounter || !keptProse() || !rewriteFits(turn.createdAt)) {
+        return null;
+      }
+      const claim = read ? claims.find((found): found is Extract<NarrationClaim, { kind: "hero_acts" }> => found.kind === "hero_acts") : undefined;
       // The reading of the players' lines decides, read here when the early
       // read did not run (kept per text, so a turn reads it once).
-      return claim && (await talkedOnce()) ? claim : null;
+      if (claim) {
+        return (await talkedOnce()) ? claim : null;
+      }
+      // A deed sentence the claims reader did not label (or no read was made
+      // of this reply) is found by its opening, as the cut at the turn's end
+      // finds it (pc-speech-logic.ts heroDeedSentences): sent back once, the
+      // narrator tells the moment again without the deed and without what came
+      // of it, where the cut alone left "Das Holz knarrt und splittert".
+      const heroes = sheets.filter((sheet) => !sheet.isCompanion && !aiPlaysSheet(campaign, sheet));
+      const told = heroDeedSentences([narration], heroes.map((sheet) => ({ name: sheet.name })), campaign.gameSettings.tableLanguage);
+      if (!told.length || !(talkTurnCue(campaignId) !== "" || (await talkedOnce()))) {
+        return null;
+      }
+      const opens = textKey(told[0].split(/\s+/)[0] ?? "");
+      const named = heroes.find((sheet) => textKey(sheet.name.split(/\s+/)[0] ?? "") === opens);
+      // A sentence in the second person ("Ihr tretet durch die Tür") tells the party.
+      return { name: named?.name ?? "the party", quote: told[0].replace(/[.!…]+$/u, "") };
     };
     // The checks the players asked for by name that nothing this turn has
     // rolled (issue 1219), counting the calls this reply sends that have not

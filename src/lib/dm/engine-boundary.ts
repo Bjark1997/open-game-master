@@ -1147,7 +1147,7 @@ export function unmovedArrival(claims: readonly NarrationClaim[]): Extract<Narra
 // never a roll or a move made for the player.
 export function talkedOnlyPrompt(who: string, quote: string): string {
   const said = quote.length > 140 ? `${quote.slice(0, 137)}...` : quote;
-  return `[System] Your narration has ${who} do something ("${said}"), but their player only talked, asked, suggested or agreed: no player line says it is done, so nothing is rolled, moved or struck for them. Tell the moment again without it: let the companions answer in their own voices, with their own opinion (they may disagree), and the world react. Narrate no companion pushing, pulling or carrying them either. Then end by asking what the player decides.`;
+  return `[System] Your narration has ${who} do something ("${said}"), but their player only talked, asked, suggested or agreed: no player line says it is done, so nothing is rolled, moved or struck for them. Tell the moment again without it and without anything that came of it (nothing opens, breaks, burns, clicks, is found or is felt in their hands because of it): let the companions answer in their own voices, with their own opinion (they may disagree), and the world react. Narrate no companion pushing, pulling or carrying them either. Then end by asking what the player decides.`;
 }
 
 export function unmovedArrivalPrompt(

@@ -4,6 +4,9 @@
 // Lauf 5 #9 the walk after a refused move, #13 the blow with no tool, #75 the
 // swing against the machine), and when nothing is left the table is asked what
 // the player decides. A declared deed, a companion's sentence and a scene stand.
+// Since r63 such a sentence is first sent back once, by the server's own find,
+// to be told without the deed and what came of it; the cut takes what the
+// retelling still holds.
 import assert from "node:assert/strict";
 import { openWorld } from "./lib/enforce-world.mjs";
 import { suite } from "./lib/enforce-harness.mjs";
@@ -36,7 +39,9 @@ const scene = (words) => {
 await test("a deed sentence the claims reader never labeled is cut, the companion's sentences stay", async () => {
   const line = scene([TALK]);
   const deed = "Bjark schwingt sein Langschwert gegen eine der Verbindungen";
-  model.script([reply({ text: `Kael tritt neben die Maschine. ${deed}. Funken sprühen über den Boden. Kael pfeift leise: \"Das war laut.\"` })]);
+  // Told twice: the one send-back's retelling keeps the deed, so it is cut.
+  const told = `Kael tritt neben die Maschine. ${deed}. Funken sprühen über den Boden. Kael pfeift leise: \"Das war laut.\"`;
+  model.script([reply({ text: told }), reply({ text: told })]);
   const dm = await model.turn(world, spokenLine(line), hero.id, hero.userId);
   assert.ok(dm, "a narration was posted");
   assert.ok(!dm.content.includes(deed), dm.content);
@@ -45,7 +50,8 @@ await test("a deed sentence the claims reader never labeled is cut, the companio
 
 await test("the second person's deed is cut too, and what the companions say stays", async () => {
   const line = scene([TALK]);
-  model.script([reply({ text: "Kael nickt den Wachen zu. Ihr bewegt euch leise hinter eine Ladewand. Kael flüstert: \"Hier sieht uns keiner, oder?\" Die Wachen reden weiter." })]);
+  const told = "Kael nickt den Wachen zu. Ihr bewegt euch leise hinter eine Ladewand. Kael flüstert: \"Hier sieht uns keiner, oder?\" Die Wachen reden weiter.";
+  model.script([reply({ text: told }), reply({ text: told })]);
   const dm = await model.turn(world, spokenLine(line), hero.id, hero.userId);
   assert.ok(!dm.content.includes("Ladewand"), dm.content);
   assert.ok(dm.content.includes("Hier sieht uns keiner"), dm.content);
@@ -53,7 +59,8 @@ await test("the second person's deed is cut too, and what the companions say sta
 
 await test("when the whole telling was the hero's deed the table is asked what the player decides", async () => {
   const line = scene([TALK]);
-  model.script([reply({ text: "Bjark reißt eine Fackel von der Wand. Er schleudert sie auf die Kisten." })]);
+  const told = "Bjark reißt eine Fackel von der Wand. Er schleudert sie auf die Kisten.";
+  model.script([reply({ text: told }), reply({ text: told })]);
   const dm = await model.turn(world, spokenLine(line), hero.id, hero.userId);
   assert.ok(dm, "the turn still answers");
   assert.ok(!dm.content.includes("fackel") && !dm.content.includes("Fackel"), dm.content);
@@ -84,6 +91,58 @@ await test("no reading, and a line that only proposes and asks: the deed is stil
   model.script([reply({ text: `${deed}. Kael runzelt die Stirn: \"Bist du sicher?\"` })]);
   const dm = await model.turn(world, spokenLine(line), hero.id, hero.userId);
   assert.ok(!dm.content.includes(deed), dm.content);
+});
+
+// r63: the cut alone left what came of the deed ("Das Holz knarrt und
+// splittert, aber das Schloss hält", "Das Metall ist kalt und schwer ..."). A
+// deed sentence the claims reader never labeled is now sent back once, to be
+// told again without it and without what came of it; only a retelling that
+// keeps a deed is cut.
+await test("a deed the claims reader never labeled is sent back once to be told without it and what came of it", async () => {
+  const line = scene([TALK]);
+  const companion = 'Kael mustert die Tür: "Massiv. Willst du es wirklich versuchen, Bjark?"';
+  model.script([
+    reply({ text: "Bjark tritt mit voller Wucht gegen die Tür. Das Holz knarrt und splittert, aber das Schloss hält." }),
+    reply({ text: companion }),
+  ]);
+  const dm = await model.turn(world, spokenLine(line), hero.id, hero.userId);
+  assert.ok(!dm.content.includes("knarrt") && !dm.content.includes("tritt"), dm.content);
+  assert.ok(dm.content.includes("Massiv"), dm.content);
+  assert.equal(model.requests.length, 2, "one extra call");
+  const sentBack = model.requests[1].messages.map((message) => String(message.content ?? "")).join("\n");
+  assert.match(sentBack, /without anything that came of it/, sentBack);
+});
+
+await test("a retelling after another send-back is checked for the hero's deed again", async () => {
+  const line = scene([TALK]);
+  model.script([
+    reply({ text: "Kael nickt den Wachen zu. [waypoint=3]" }),
+    reply({ text: "Bjark kniet nieder und steckt den Ring ins Schloss. Es klickt leise." }),
+    reply({ text: 'Kael hebt eine Braue: "Der Ring? Ins Schloss? Deine Entscheidung, Bjark."' }),
+  ]);
+  const dm = await model.turn(world, spokenLine(line), hero.id, hero.userId);
+  assert.ok(!dm.content.includes("Ring ins Schloss") && !dm.content.includes("klickt"), dm.content);
+  assert.ok(dm.content.includes("Deine Entscheidung"), dm.content);
+});
+
+await test("a retelling that still tells the deed is cut, and an empty one asks what the player decides", async () => {
+  const line = scene([TALK]);
+  model.script([
+    reply({ text: "Bjark tritt gegen die Tür." }),
+    reply({ text: "Bjark tritt erneut gegen die Tür." }),
+  ]);
+  const dm = await model.turn(world, spokenLine(line), hero.id, hero.userId);
+  assert.ok(!dm.content.includes("tritt"), dm.content);
+  assert.ok(dm.content.includes(TALKED_TURN_LINE), dm.content);
+  assert.equal(model.requests.length, 2, "one extra call, no more");
+});
+
+await test("a declared deed is not sent back", async () => {
+  scene([DO]);
+  model.script([reply({ text: "Bjark tritt gegen die Tür. Das Holz splittert." })]);
+  const dm = await model.turn(world, spokenLine(`Ich trete gegen die Tür. (${n})`), hero.id, hero.userId);
+  assert.ok(dm.content.includes("Das Holz splittert"), dm.content);
+  assert.equal(model.requests.length, 1);
 });
 
 await test("the talk line is plain English, a catalog key", () => {

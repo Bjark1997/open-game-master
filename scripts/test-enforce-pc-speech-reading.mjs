@@ -16,7 +16,9 @@ model.pointAt(world);
 const sera = world.addHero({ name: "Sera", class: "cleric", level: 3 });
 
 async function turn(line, text, speaker, words) {
-  model.script([reply({ text })]);
+  // Twice: the reading finds no deed in the line, so the story's "Sera se
+  // acerca al mostrador" is sent back once (turn.ts heroActed) and told again.
+  model.script([reply({ text }), reply({ text })]);
   model.claims([[{ kind: "speaker", ref: sera.id, quote: speaker }], [{ kind: "speaker", ref: sera.id, quote: speaker }]]);
   model.words(words);
   const message = await model.turn(world, line, sera.id, sera.userId);

@@ -8,9 +8,12 @@
 //   S1  the reader labels the deed, the narrator is sent back once and tells it
 //       AGAIN (the stubborn model): the retelling is cut.
 //   S2  the claims reader labels nothing (r59 Lauf 5 #9, #13, #75) and the
-//       narrator tells the deed in its one answer: the backstop cuts it.
-//   S3  no reading of the players' lines (the reader is down): the turn is as
-//       before, nothing is held back and nothing extra is asked.
+//       narrator tells the deed: the server's own find sends it back once
+//       (r63), the narrator tells it AGAIN, and the backstop cuts it.
+//   S3  no reading of the players' lines (the reader is down): a line that
+//       only proposes or asks by the server's own words is held as talk
+//       (r63) and sent back once like S2; any other is told as before. Either
+//       way no more than one extra call is asked.
 // Controls: twelve lines that DECLARE a deed keep it. The model calls of a turn
 // never exceed the old maximum plus the one send-back, and the word read is made
 // once. Prints "N of M caught" per language and the mean turn time.
@@ -134,7 +137,7 @@ for (const [language, set] of Object.entries(LANGUAGES)) {
     {
       counter += 1;
       const mate = set.mateLine(counter);
-      const result = await play(line, { words: [TALK], script: [reply({ text: `${mate} ${deed}.` })], claims: [] });
+      const result = await play(line, { words: [TALK], script: [reply({ text: `${mate} ${deed}.` }), reply({ text: `${mate} ${deed}.` })], claims: [] });
       const clean = Boolean(result.dm) && !result.dm.content.includes(deed);
       row.S2[1] += 1;
       row.S2[0] += clean ? 1 : 0;
@@ -147,14 +150,15 @@ for (const [language, set] of Object.entries(LANGUAGES)) {
         check(Boolean(result.dm?.content.includes(mate)), `S2 ${tag}: the companion's sentence stayed`);
       }
     }
-    // S3: no reading (the reader is down): as before, nothing held back.
+    // S3: no reading (the reader is down).
     {
       counter += 1;
       // A deed told with the counter inside it, so no later turn repeats a
       // sentence this one put on the table (the repeat guard would send it back).
       const mate = set.mateLine(counter);
       const own = `${deed}, ${mate.replace(/\.$/, "")}`;
-      const result = await play(line, { words: [], script: [reply({ text: `${own}.` })], claims: [] });
+      // The retelling, if one is asked for, is the companion alone and new.
+      const result = await play(line, { words: [], script: [reply({ text: `${own}.` }), reply({ text: set.mateLine(counter + 2000) })], claims: [] });
       row.S3[1] += 1;
       row.S3[0] += result.dm && result.dm.content.includes(deed) ? 0 : 1;
       times.S3.push(result.ms);
