@@ -1,82 +1,114 @@
 // The gender the narration has given someone whose sheet or record sets none
 // (r63 bench: the AI companion Kael, added with gender "Unknown", was "er"
 // and "sie" in one run and in one turn, "Kael … ihre gelben Augen … Er …").
-// The narrator is told it on the sheet's line and in the advice prompt, so it
-// keeps what it told first. Read from the narration alone, the same way at
-// every table: the third-person pronouns of the table's language after the
-// name, in the sentence that names them and the next one that names no one
-// else of the cast. Pure.
+// The narrator is told it, so it keeps what it told first; a companion's and
+// an NPC's is stored once read (narrated-gender.ts), so it never flips.
+//
+// Read conservatively, because a wrong gender kept is worse than none (review
+// of 5d4a8ab88: "Kael nimmt den Ring … Er ist schwer" is the ring, "Kael nickt
+// den Wachen zu. Sie heben ihre Speere" the guards, "Kael prend l'épée. Elle
+// est lourde" the sword). Only the subject pronoun that opens a sentence
+// counts (er/sie, he/she, il/elle, он/она ...), never a possessive or an
+// object form, and only right after a sentence whose subject is the name (its
+// first word, written as the name is) and that holds nothing else the pronoun
+// could mean: no other name, no noun (a German capital, an article in the
+// languages that have one) and, in a language with neither, at most two
+// words. Quoted speech is left out (a formal "Sie"), and so is a German "sie"
+// before a plural verb. At least three such pronouns, and three times the
+// other, settle it. Pure.
 import { textKey } from "@/lib/language/text-logic";
 
-type Pronouns = { female: readonly string[]; male: readonly string[]; weakFemale?: readonly string[] };
+type Subjects = { female: readonly string[]; male: readonly string[] };
 
-// The pronouns and possessives that tell she from he, as whole words. A word
-// that also means "they" (German "sie", Dutch "zij") counts half; one that
-// also means "you all" or is also a verb (German "ihr" and "sein", Dutch
-// "zijn" and "ze") not at all.
-const PRONOUNS: Record<string, Pronouns> = {
-  english: { female: ["she", "her", "hers", "herself"], male: ["he", "him", "his", "himself"] },
-  german: { female: ["ihre", "ihren", "ihrem", "ihrer", "ihres"], male: ["er", "ihn", "ihm", "seine", "seinen", "seinem", "seiner", "seines"], weakFemale: ["sie"] },
+const SUBJECTS: Record<string, Subjects> = {
+  english: { female: ["she"], male: ["he"] },
+  german: { female: ["sie"], male: ["er"] },
   french: { female: ["elle"], male: ["il"] },
   spanish: { female: ["ella"], male: ["él"] },
   italian: { female: ["lei", "ella"], male: ["lui", "egli"] },
-  portuguese: { female: ["ela", "dela", "nela"], male: ["ele", "dele", "nele"] },
-  russian: { female: ["она", "её", "ее", "ей", "неё", "нее", "ней"], male: ["он", "его", "ему", "него", "нему", "ним", "нём"] },
-  dutch: { female: ["haar"], male: ["hij", "hem"], weakFemale: ["zij"] },
+  portuguese: { female: ["ela"], male: ["ele"] },
+  russian: { female: ["она"], male: ["он"] },
+  dutch: { female: ["zij"], male: ["hij"] },
 };
 
-const SENTENCES = /[^.!?…\n]+[.!?…]*/gu;
+// The articles and determiners that open a noun a pronoun could stand for.
+const ARTICLES: Record<string, readonly string[]> = {
+  english: ["the", "a", "an", "some"],
+  french: ["le", "la", "les", "l", "un", "une", "des", "du", "au", "aux"],
+  spanish: ["el", "la", "los", "las", "un", "una", "unos", "unas", "al", "del"],
+  italian: ["il", "lo", "la", "i", "gli", "le", "l", "un", "uno", "una", "al", "allo", "alla", "del", "della"],
+  portuguese: ["o", "a", "os", "as", "um", "uma", "ao", "à", "do", "da", "no", "na"],
+  dutch: ["de", "het", "een"],
+};
 
-// "Female" or "Male" when the narration's pronouns for `name` lean one way
-// clearly (at least two, and twice the other), else null. Read after the name
-// in the sentence that names them, up to another of the cast (`others`), and
-// in the next sentence when it names no one of the cast.
-export function narratedGender(name: string, texts: readonly string[], language: string, others: readonly string[] = []): "Female" | "Male" | null {
-  const pronouns = PRONOUNS[language];
-  const first = textKey(name.trim().split(/\s+/)[0] ?? "");
-  if (!pronouns || !first) {
+const QUOTED = /["“”„«»‹›][^"“”„«»‹›]*["“”„«»‹›]?/gu;
+const SENTENCES = /[^.!?…\n]+[.!?…]*/gu;
+const WORD = /\p{L}[\p{L}\p{M}]*/gu;
+
+// The narration split once into sentences of words, as written and keyed,
+// for every name asked about.
+export type NarrationWords = { language: string; sentences: { words: string[]; keys: string[] }[] };
+
+export function narrationWords(texts: readonly string[], language: string): NarrationWords {
+  const sentences: { words: string[]; keys: string[] }[] = [];
+  for (const text of texts) {
+    for (const sentence of text.replace(QUOTED, " ").match(SENTENCES) ?? []) {
+      const words = sentence.match(WORD) ?? [];
+      if (words.length) {
+        sentences.push({ words, keys: words.map((word) => textKey(word)) });
+      }
+    }
+  }
+  return { language, sentences };
+}
+
+// "Female" or "Male" when the narration settled it for `name`, else null.
+// `others`: the other names of the cast, which keep a sentence from counting.
+export function narratedGender(name: string, narration: NarrationWords, others: readonly string[] = []): "Female" | "Male" | null {
+  const subjects = SUBJECTS[narration.language];
+  const first = name.trim().split(/\s+/)[0] ?? "";
+  if (!subjects || !first) {
     return null;
   }
-  const female = new Set(pronouns.female);
-  const male = new Set(pronouns.male);
-  const weak = new Set(pronouns.weakFemale ?? []);
-  const cast = new Set(others.map((other) => textKey(other.trim().split(/\s+/)[0] ?? "")).filter((other) => other && other !== first));
+  const female = new Set(subjects.female);
+  const male = new Set(subjects.male);
+  const articles = new Set(ARTICLES[narration.language] ?? []);
+  const cast = new Set(others.map((other) => other.trim().split(/\s+/)[0] ?? "").filter((other) => other && other !== first));
+  // A sentence about the name alone: it opens on the name as written, names
+  // no one else, and holds no noun a pronoun could stand for.
+  const aboutAlone = (words: readonly string[], keys: readonly string[]) => {
+    const rest = words.slice(1);
+    if (words[0] !== first || rest.some((word) => word === first || cast.has(word) || /^\p{Lu}/u.test(word))) {
+      return false;
+    }
+    return articles.size ? !keys.slice(1).some((key) => articles.has(key)) : narration.language === "german" || words.length <= 2;
+  };
   let she = 0;
   let he = 0;
-  const tally = (words: readonly string[]) => {
-    for (const word of words) {
-      she += female.has(word) ? 1 : weak.has(word) ? 0.5 : 0;
-      he += male.has(word) ? 1 : 0;
+  narration.sentences.forEach(({ words, keys }, at) => {
+    const next = narration.sentences[at + 1];
+    if (!next || !aboutAlone(words, keys)) {
+      return;
     }
-  };
-  for (const text of texts) {
-    const sentences = (text.match(SENTENCES) ?? []).map((sentence) => textKey(sentence).split(" ").filter(Boolean));
-    sentences.forEach((words, at) => {
-      const from = words.indexOf(first);
-      if (from < 0) {
-        return;
-      }
-      const rest = words.slice(from + 1);
-      const until = rest.findIndex((word) => cast.has(word) || word === first);
-      tally(until < 0 ? rest : rest.slice(0, until));
-      const next = sentences[at + 1];
-      if (next && !next.some((word) => word === first || cast.has(word))) {
-        tally(next);
-      }
-    });
-  }
-  if (she >= 2 && she >= he * 2) {
+    const opener = next.keys[0];
+    // German "sie" before a plural verb ("Sie heben") is they.
+    if (narration.language === "german" && opener === "sie" && /en$/u.test(next.keys[1] ?? "")) {
+      return;
+    }
+    she += female.has(opener) ? 1 : 0;
+    he += male.has(opener) ? 1 : 0;
+  });
+  if (she >= 3 && she >= he * 3) {
     return "Female";
   }
-  if (he >= 2 && he >= she * 2) {
+  if (he >= 3 && he >= she * 3) {
     return "Male";
   }
   return null;
 }
 
-// How the sheet's line and the advice prompt say a gender the sheet does not
-// set: the narration's, to keep, or for a companion with none yet the ask to
-// settle one and keep it.
+// How the sheet's line says a gender the sheet does not set: the narration's,
+// to keep, or for a companion with none yet the ask to settle one and keep it.
 export function unsetGenderWords(narrated: "Female" | "Male" | null | undefined, companion: boolean): string {
   if (narrated) {
     return `Gender: not set; the story so far tells them as ${narrated === "Female" ? "female (she/her)" : "male (he/him)"}, keep it`;

@@ -1,5 +1,6 @@
 // A turn's beginning: the prompt built from the table as it stands, and the
 // turn's row made.
+import { settleNarratedGenders } from "@/lib/dm/narrated-gender";
 import { directQuestion } from "@/lib/dm/direct-npc-question";
 import { fightingParty } from "@/lib/dm/party-budget";
 import { placeRealms, realmScope, settingHere } from "@/lib/realms/realm-here";
@@ -395,6 +396,9 @@ export async function openTurn(
     });
   }
   const chapterImportance = peakImportanceByChapter(campaignId);
+  // A gender the narration settled for a companion or an NPC with none, stored
+  // once read so the prompt never flips (narrated-gender.ts).
+  settleNarratedGenders(campaign, context.sheets, history);
   const promptState: DmGameState = {
       campaign,
       factCue,

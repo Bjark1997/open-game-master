@@ -3,43 +3,68 @@
 // turn, "Kael … ihre gelben Augen … Er …"). The gender reached the narrator
 // only as "Gender: <value>" on a sheet that set one. Now:
 //   - a sheet with a gender says it on its line, as before;
-//   - a sheet without one says how the narration so far told them, read from
-//     the narration's own pronouns (narrated-gender-logic.ts), to keep;
+//   - an AI companion's or a tracked NPC's gender the narration settled is
+//     stored once read (narrated-gender.ts), so it never flips with the
+//     history window; a player's hero is only read, and its line says how the
+//     narration told them, to keep;
 //   - a companion with neither is told to settle one and keep it;
 //   - the advice prompt ("Speak as ...") carries the same gender.
-// In every table language whose pronouns tell she from he.
+// The reading is conservative (review of 5d4a8ab88): only a subject pronoun
+// opening the sentence after one whose subject is the name and that holds no
+// other name or noun, quoted speech left out, three of them and three times
+// the other. In every table language whose pronouns tell she from he.
 import assert from "node:assert/strict";
 import { openWorld } from "./lib/enforce-world.mjs";
 import { fakeModel, reply, settleQueue } from "./lib/enforce-narrator.mjs";
 import { call } from "./lib/enforce-campaign.mjs";
 
-const { narratedGender } = await import("../src/lib/dm/narrated-gender-logic.ts");
+const { narratedGender, narrationWords } = await import("../src/lib/dm/narrated-gender-logic.ts");
+const { getNpcByName } = await import("../src/lib/db/npcs.ts");
+const { getSheetById } = await import("../src/lib/db/sheets.ts");
 
+const thrice = (text) => [text, text, text];
 // ---- the reading ----
 for (const [language, texts, expected] of [
-  ["german", ["Kael tritt vor. Sie hebt ihre Klinge.", "Kael nickt, ihre gelben Augen funkeln."], "Female"],
-  ["german", ["Kael tritt vor und zieht seinen Dolch. Er grinst."], "Male"],
-  ["german", ["Kael nickt, ihre gelben Augen funkeln. Er grinst."], null],
-  ["german", ["Kael sieht Mira an, ihre Augen sind kalt. Ihre Stimme zittert."], null],
-  ["english", ["Kael steps forward. She draws her blade."], "Female"],
-  ["english", ["Kael shrugs. He pockets his dice."], "Male"],
-  ["french", ["Kael avance. Elle sourit, puis elle se tait."], "Female"],
-  ["spanish", ["Kael avanza. Él sonríe y él calla."], "Male"],
-  ["russian", ["Каэл кивает. Она улыбается, её глаза блестят."], "Female"],
+  ["german", thrice("Kael nickt. Sie lächelt."), "Female"],
+  ["german", thrice("Kael tritt vor. Er grinst."), "Male"],
+  ["english", thrice("Kael steps forward. She grins."), "Female"],
+  ["english", thrice("Kael shrugs. He grins."), "Male"],
+  ["french", thrice("Kael avance. Elle sourit."), "Female"],
+  ["spanish", thrice("Kael avanza. Él sonríe."), "Male"],
+  ["russian", thrice("Каэл кивает. Она улыбается."), "Female"],
+  // Two are not enough, and a mix is no answer.
+  ["german", ["Kael nickt. Sie lächelt.", "Kael nickt. Sie lächelt."], null],
+  ["german", [...thrice("Kael nickt. Sie lächelt."), "Kael nickt. Er grinst.", "Kael nickt. Er grinst."], null],
+  // What a pronoun may mean besides the name (review of 5d4a8ab88).
+  ["german", thrice("Kael nimmt den Ring und steckt ihn ein. Kael hebt den Schild, er ist schwer. Er glänzt."), null],
+  ["german", thrice("Kael nickt den Wachen zu. Sie heben ihre Speere. Kael sieht zu, wie die Wachen ihre Waffen senken."), null],
+  ["german", thrice("Kael nickt. Sie heben die Speere."), null],
+  ["german", thrice("Kael nickt, ihre gelben Augen funkeln. Ihre Hand zittert."), null],
+  ["german", thrice("Kael sieht Bjark an. Er grinst."), null],
+  ["german", thrice("Kael verbeugt sich. „Sie sind sehr freundlich“, sagt er."), null],
+  ["german", thrice("Kael nickt der Wirtin zu. Sie lächelt."), null],
+  ["french", thrice("Kael prend l'épée. Elle est lourde. Kael pousse la porte; elle grince."), null],
+  ["russian", thrice("Каэл берёт книгу. Она тяжёлая. Каэл открывает дверь, она скрипит."), null],
+  ["english", thrice("Kael looks at the innkeeper. She smiles."), null],
+  // A name that is also a word counts only as the name, capitalised.
+  ["english", thrice("The rose wilts. She sighs."), null],
   ["english", ["The door is shut."], null],
 ]) {
-  const name = language === "russian" ? "Каэл" : "Kael";
-  assert.equal(narratedGender(name, texts, language, ["Mira", "Bjark"]), expected, `${language}: ${texts.join(" | ")}`);
+  const name = language === "russian" ? "Каэл" : language === "english" && texts[0].includes("rose") ? "Rose" : "Kael";
+  assert.equal(narratedGender(name, narrationWords(texts, language), ["Mira", "Bjark"]), expected, `${language}: ${texts.join(" | ")}`);
 }
 
 // ---- the prompt ----
 const model = await fakeModel();
 const systemOf = (request) => request.messages.map((message) => (typeof message.content === "string" ? message.content : JSON.stringify(message.content))).join("\n");
 
-async function narratorPrompt({ language, gender, narration, line, say = false }) {
+async function narratorPrompt({ language, gender, narration, line, say = false, keep = false, heroGender = "Male", npc = null }) {
   const world = await openWorld({ gameSettings: { tableLanguage: language, ttsEnabled: false } });
   try {
-    const hero = world.addHero({ name: "Bjark", class: "fighter", level: 1 });
+    const hero = world.addHero({ name: "Bjark", class: "fighter", level: 1, gender: heroGender });
+    if (npc) {
+      await world.invoke("set_npc", { name: npc, gender: "Unknown" });
+    }
     const added = await world.invoke("add_companion", { name: "Kael", class: "rogue", race: "human", level: 1, kind: "party", gender, personality: "Dry." });
     assert.equal(added.ok, true, added.error);
     for (const text of narration) {
@@ -58,9 +83,12 @@ async function narratorPrompt({ language, gender, narration, line, say = false }
     } else {
       await model.turn(world, line, hero.id, hero.userId);
     }
-    return model.requests.slice(before);
+    const requests = model.requests.slice(before);
+    return keep ? { requests, world, hero, kael: world.sheets().find((sheet) => sheet.name === "Kael") } : requests;
   } finally {
-    world.close();
+    if (!keep) {
+      world.close();
+    }
   }
 }
 
@@ -68,12 +96,45 @@ async function narratorPrompt({ language, gender, narration, line, say = false }
   const requests = await narratorPrompt({ language: "german", gender: "Female", narration: ["Das Tor ist zu."], line: "Ich schaue mich um." });
   assert.match(systemOf(requests[0]), /Gender: Female/, "a gender set on the sheet is said");
 }
-for (const [language, narration, line, told] of [
-  ["german", ["Kael tritt vor. Sie hebt ihre Klinge.", "Kael lehnt an der Mauer, ihre gelben Augen funkeln."], "Ich schaue mich um.", /Gender: not set; the story so far tells them as female \(she\/her\), keep it/],
-  ["english", ["Kael shrugs. He pockets his dice.", "Kael grins; his eyes stay on the gate."], "I look around.", /Gender: not set; the story so far tells them as male \(he\/him\), keep it/],
-]) {
-  const requests = await narratorPrompt({ language, gender: "Unknown", narration, line });
-  assert.match(systemOf(requests[0]), told, `${language}: the narration's gender is kept`);
+{
+  // A companion's settled gender is stored, and said as the sheet's own.
+  const { requests, kael, world } = await narratorPrompt({ language: "german", gender: "Unknown", narration: thrice("Kael gähnt. Sie lächelt."), line: "Ich schaue mich um.", keep: true });
+  try {
+    assert.equal(getSheetById(kael.id).gender, "Female", "the narration's gender is stored on the companion");
+    assert.match(systemOf(requests[0]), /Gender: Female/, "and said on the companion's line");
+    // Later narration that drifts changes nothing stored.
+    for (const text of ["Kael nickt. Er grinst.", "Kael nickt. Er grinst.", "Kael nickt. Er grinst.", "Kael nickt. Er grinst."]) {
+      world.say("dm", text);
+    }
+    model.words([]);
+    model.script([reply({ text: "Der Wind dreht." })]);
+    const before = model.requests.length;
+    await model.turn(world, "Ich warte.", world.sheets().find((sheet) => sheet.name === "Bjark").id, world.owner.id);
+    assert.equal(getSheetById(kael.id).gender, "Female", "a stored gender never flips");
+    assert.match(systemOf(model.requests[before]), /- Kael[\s\S]*Gender: Female/);
+  } finally {
+    world.close();
+  }
+}
+{
+  // A player's own hero is never written: their line says how the story
+  // told them, to keep.
+  const { requests, hero, world } = await narratorPrompt({ language: "english", gender: "Male", narration: thrice("Bjark shrugs. He grins."), line: "I look around.", keep: true, heroGender: "" });
+  try {
+    assert.equal(getSheetById(hero.id).gender, "", "a player's hero keeps the gender their player set");
+    assert.match(systemOf(requests[0]), /Gender: not set; the story so far tells them as male \(he\/him\), keep it/);
+  } finally {
+    world.close();
+  }
+}
+{
+  // A tracked NPC with no gender is stored the same way.
+  const { world } = await narratorPrompt({ language: "german", gender: "Male", narration: thrice("Tamsin nickt. Sie lächelt."), line: "Ich schaue mich um.", keep: true, npc: "Tamsin" });
+  try {
+    assert.equal(getNpcByName(world.campaignId, "Tamsin").gender, "Female", "the narration's gender is stored on the NPC");
+  } finally {
+    world.close();
+  }
 }
 {
   const requests = await narratorPrompt({ language: "german", gender: "Unknown", narration: ["Das Tor ist zu."], line: "Ich schaue mich um." });
@@ -82,7 +143,7 @@ for (const [language, narration, line, told] of [
 
 // ---- the advice prompt ----
 for (const [language, gender, narration, line, expected] of [
-  ["german", "Unknown", ["Kael tritt vor. Sie hebt ihre Klinge.", "Kael lehnt an der Mauer, ihre gelben Augen funkeln."], "Kael, sollen wir erst Elsa fragen oder gleich zum Ufer gehen?", "female"],
+  ["german", "Unknown", thrice("Kael gähnt. Sie lächelt."), "Kael, sollen wir erst Elsa fragen oder gleich zum Ufer gehen?", "female"],
   ["english", "Male", ["The gate is shut."], "Kael, should we ask Elsa first or go to the bank?", "male"],
 ]) {
   const requests = await narratorPrompt({ language, gender, narration, line, say: true });

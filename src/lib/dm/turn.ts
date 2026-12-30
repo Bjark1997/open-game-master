@@ -1,4 +1,4 @@
-import { narratedGender } from "@/lib/dm/narrated-gender-logic";
+import { narratedGender, narrationWords } from "@/lib/dm/narrated-gender-logic";
 import { FIGHT_BEGUN_NOTE } from "@/lib/prompt-boundary";
 import { dialogueAnswer, dialogueFallback, partyDialogueAnswers, type DirectQuestion } from "@/lib/dm/direct-npc-question";
 import { keptWordReading, readWords } from "@/lib/dm/player-word-read";
@@ -757,9 +757,10 @@ async function runDialogueQuestion(context: TurnContext, turn: DmTurn, question:
   }
   // Who speaks keeps the gender the sheet sets or the narration told (r63:
   // Kael was "er" and "sie" in one run), for the words that agree with it.
-  const narration = party?.some(({ id }) => !context.sheetsById.get(id)?.gender)
-    ? listRecentMessages(campaign.id, 40).filter((message) => message.authorType === "dm").map((message) => message.content)
-    : [];
+  const narration = narrationWords(
+    party?.some(({ id }) => !context.sheetsById.get(id)?.gender) ? listRecentMessages(campaign.id, 40).filter((message) => message.authorType === "dm").map((message) => message.content) : [],
+    language ?? "english",
+  );
   const cast = [...context.sheetsById.values()].map((sheet) => sheet.name);
   const advisers = party?.map(({ id, name }) => {
     const sheet = context.sheetsById.get(id);
@@ -767,7 +768,7 @@ async function runDialogueQuestion(context: TurnContext, turn: DmTurn, question:
       ? ([sheet.persona?.trait, sheet.persona?.ideal, sheet.persona?.flaw].filter(Boolean).join("; ") || sheet.personality).slice(0, 220)
       : "";
     const previousReply = lastOpinions.get(id);
-    const gender = textKey(sheet?.gender || narratedGender(name, narration, language ?? "english", cast) || "");
+    const gender = textKey(sheet?.gender || narratedGender(name, narration, cast) || "");
     return { name, ...(gender ? { gender } : {}), ...(voice ? { voice } : {}), ...(previousReply ? { previousReply } : {}) };
   });
   const singleAdvice = party?.length === 1;
