@@ -166,7 +166,7 @@ import { handleSearchLore } from "@/lib/dm/lore-search";
 import { handleReadCard } from "@/lib/dm/prep-card-tool";
 import { handleWriteCampaignNote } from "@/lib/dm/note-tools";
 import { compactionEvicted } from "@/lib/dm/context-budget";
-import { maybeCloseChapter } from "@/lib/dm/chapter-close";
+import { queueChapterClose } from "@/lib/dm/chapter-close";
 import { getCurrentLocation } from "@/lib/db/locations";
 import { compactHistoryInBackground } from "@/lib/dm/compaction";
 import { createDeltaBatcher } from "@/lib/dm/delta-buffer";
@@ -2988,20 +2988,26 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
   finalize(context, turn, failed, spoken);
   if (!failed) {
     giveCardsBack(campaignId, unresolved, callsMade);
-    setJobStage("closing_chapter");
-    await maybeCloseChapter(campaignId, { beatCompleted, beatGated, beatClaimed, askedOnly: () => snapshotAsksOnly(campaign, wordsBefore) });
-    if (isStageEnabled(context.campaign.gameSettings.stages, "compaction")) {
-      compactHistoryInBackground(campaignId, undefined, Date.now(), { evicted: compactionEvicted(turn.contextTrace) });
-    }
-    // The world-simulation heartbeat: pure dice, sparks land in the NEXT
-    // turn's prompt, so background clocks never trigger model calls. A turn
-    // that moved the story restarts the stall clock, and one that ended a
-    // fight or settled a beat lets the win land (issue #1330).
-    const markAfter = storyMarkFor(campaignId);
-    tickWorldState(campaignId, { moved: storyMoved(markBefore, markAfter), peaked: storyPeaked(markBefore, markAfter) });
-    // NPC advances (issue 501) count AI turns whether or not world
-    // simulation is on, and roll beside the world tick, not inside it.
-    tickAdvances(context.campaign, bumpAiTurns(campaignId), turn.narrationParts.join("\n\n"));
+    // The chapter check runs after this job, on one of its own: the table
+    // is free once the narration is saved (chapter-close.ts
+    // queueChapterClose). The world ticks wait for it, as they read where
+    // the story stands once a judged beat has landed, and so does the
+    // history's compaction, which would otherwise share the model with it.
+    const narrated = turn.narrationParts.join("\n\n");
+    await queueChapterClose(campaignId, { beatCompleted, beatGated, beatClaimed, askedOnly: () => snapshotAsksOnly(campaign, wordsBefore) }, () => {
+      // The world-simulation heartbeat: pure dice, sparks land in the NEXT
+      // turn's prompt, so background clocks never trigger model calls. A
+      // turn that moved the story restarts the stall clock, and one that
+      // ended a fight or settled a beat lets the win land (issue #1330).
+      const markAfter = storyMarkFor(campaignId);
+      tickWorldState(campaignId, { moved: storyMoved(markBefore, markAfter), peaked: storyPeaked(markBefore, markAfter) });
+      // NPC advances (issue 501) count AI turns whether or not world
+      // simulation is on, and roll beside the world tick, not inside it.
+      tickAdvances(context.campaign, bumpAiTurns(campaignId), narrated);
+      if (isStageEnabled(context.campaign.gameSettings.stages, "compaction")) {
+        compactHistoryInBackground(campaignId, undefined, Date.now(), { evicted: compactionEvicted(turn.contextTrace) });
+      }
+    });
   }
 }
 

@@ -28,6 +28,7 @@ const { getDatabase } = await import("../src/lib/db/core.ts");
 const { listRecentMessages } = await import("../src/lib/db/messages.ts");
 const { setDmMode, getFloor } = await import("../src/lib/db/campaigns.ts");
 const { getDmStatus } = await import("../src/lib/dm/status.ts");
+const { runningDmJob } = await import("../src/lib/dm/queue.ts");
 const { subscribe } = await import("../src/lib/events.ts");
 const { lineAwaitsGm } = await import("../src/lib/dm/ooc-question.ts");
 const { performRollback } = await import("../src/lib/dm/rollback.ts");
@@ -86,6 +87,8 @@ async function table({ second = false, gameSettings = {} } = {}) {
 
 // The move that closes the chapter, with the close's summary held: returns
 // once the GM is writing the chapter, and the release that lets it finish.
+// The close runs on a job of its own after the turn, with the table idle
+// (chapter-close.ts queueChapterClose).
 async function closingChapter({ world, model, karaUser, bramUser }, after = [reply({ text: ANSWER })]) {
   const summary = held(SUMMARY);
   model.script([reply({ text: "The abbey gate stands open. What do you do?" }), summary.entry, NO_PLAN, NO_PLAN, ...after]);
@@ -93,7 +96,8 @@ async function closingChapter({ world, model, karaUser, bramUser }, after = [rep
   if (bramUser) {
     assert.equal((await act(world, bramUser, "I follow Kara in.")).status, 202);
   }
-  await until("the chapter to start closing", () => model.requests.length === 2 && getDmStatus(world.campaignId) === "writing_chapter");
+  await until("the chapter to start closing", () => model.requests.length === 2 && runningDmJob(world.campaignId)?.kind === "upkeep");
+  assert.equal(getDmStatus(world.campaignId), "idle", "the table is not held while the chapter closes");
   return summary.release;
 }
 
@@ -161,21 +165,36 @@ await test("At a table of two, a line said while the chapter closes starts the w
   const leave = [subscribe(world.campaignId, () => {}, karaUser.id), subscribe(world.campaignId, () => {}, bramUser.id)];
   const release = await closingChapter(setup);
   assert.equal((await act(world, karaUser, LINE, "say")).status, 202);
-  // Nobody is being answered while the chapter closes, so a pass is refused
-  // for that reason, not for a narration under way.
-  const pass = await call(world, bramUser, "campaigns/[campaignId]/pass", "POST");
-  assert.equal(pass.status, 409);
-  assert.match(pass.json.error, /closing the chapter/);
-  release();
-  await settleQueue(world.campaignId);
-  assert.equal(model.served(), CLOSE_CALLS, "one answer of two woke the GM");
+  // The table is idle while the chapter closes: the wait starts at once.
   const wait = globalThis.__odmTableWait.get(world.campaignId);
   assert.ok(wait.timer, "no clock was armed for the line, so nothing would ever answer it if Bram said nothing");
   assert.deepEqual(JSON.parse(wait.published).waitingOn.map((seat) => seat.name), ["Bram"], "every seat is told who the GM waits on");
+  release();
+  await settleQueue(world.campaignId);
+  assert.equal(model.served(), CLOSE_CALLS, "one answer of two woke the GM");
   assert.equal((await act(world, bramUser, "I keep an eye on the door.")).status, 202);
   await settleQueue(world.campaignId);
   assert.equal(answerAfter(world, LINE)?.content, ANSWER);
   assert.match(JSON.stringify(model.requests.at(-1).messages), /tell me what you found[^]*keep an eye on the door/);
+  leave.forEach((off) => off());
+  model.close();
+});
+
+await test("At a table of two, a pass while the chapter closes is taken, and the turn it asks for waits for the close.", async () => {
+  const setup = await table({ second: true });
+  const { world, model, karaUser, bramUser } = setup;
+  const leave = [subscribe(world.campaignId, () => {}, karaUser.id), subscribe(world.campaignId, () => {}, bramUser.id)];
+  const release = await closingChapter(setup);
+  assert.equal((await act(world, karaUser, LINE, "say")).status, 202);
+  const pass = await call(world, bramUser, "campaigns/[campaignId]/pass", "POST");
+  assert.equal(pass.status, 200, JSON.stringify(pass.json));
+  assert.equal(model.served(), 2, "nothing is answered before the chapter has closed");
+  release();
+  await settleQueue(world.campaignId);
+  const answer = answerAfter(world, LINE);
+  assert.equal(answer?.content, ANSWER);
+  const divider = lines(world).find((message) => message.authorType === "system" && /comes to a close/.test(message.content));
+  assert.ok(divider.seq < answer.seq, "the answer comes after the close");
   leave.forEach((off) => off());
   model.close();
 });
@@ -238,7 +257,10 @@ await test("A break taken while the chapter closes holds the line until Resume, 
   assert.equal((await act(world, karaUser, LINE, "say")).status, 202);
   assert.equal((await call(world, karaUser, "campaigns/[campaignId]/table-break", "POST")).status, 200);
   release();
-  await settleQueue(world.campaignId);
+  // The close finishes; the line's turn, asked for while the table was
+  // idle, waits on the break's pause, so the queue is not empty.
+  await until("the close to end", () => runningDmJob(world.campaignId) === null && model.served() >= CLOSE_CALLS);
+  await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal(model.served(), CLOSE_CALLS, "the line was answered during the break");
   assert.equal((await call(world, karaUser, "campaigns/[campaignId]/table-break", "DELETE")).status, 200);
   await settleQueue(world.campaignId);

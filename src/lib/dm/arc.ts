@@ -670,7 +670,7 @@ You are given the beat and the most recent play. Reply with ONLY the word NO if 
 // `sinceSeq` bounds what the judge may read: play after the previous beat
 // landed, inside the open chapter. Reading further back let the scene that
 // finished one beat be credited for the next (issue #31).
-export async function judgeBeatCompleted(campaignId: string, sinceSeq: number): Promise<boolean> {
+export async function judgeBeatCompleted(campaignId: string, sinceSeq: number, untilSeq?: number): Promise<boolean> {
   try {
     const campaign = getCampaignById(campaignId);
     if (!campaign?.storyArc) {
@@ -681,7 +681,7 @@ export async function judgeBeatCompleted(campaignId: string, sinceSeq: number): 
       return false;
     }
     const beat = campaign.storyArc.beats[active - 1];
-    const shown = listMessagesInSeqRange(campaignId, sinceSeq, latestSeq(campaignId))
+    const shown = listMessagesInSeqRange(campaignId, sinceSeq, untilSeq ?? latestSeq(campaignId))
       .filter((message) => message.authorType !== "system")
       .slice(-8);
     const recent = shown

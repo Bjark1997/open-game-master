@@ -162,7 +162,7 @@ const WAYPOINT_JUDGE_SYSTEM = `You are checking which steps of a D&D story beat 
 // The backstop: one small call that reads the chapter's play since the
 // last beat and ticks whichever open waypoints it shows. Returns the texts
 // ticked. Any failure ticks nothing; the tools and the next cadence remain.
-export async function judgeWaypoints(campaignId: string, sinceSeq: number): Promise<string[]> {
+export async function judgeWaypoints(campaignId: string, sinceSeq: number, untilSeq?: number): Promise<string[]> {
   try {
     const campaign = getCampaignById(campaignId);
     if (!campaign?.storyArc) {
@@ -178,7 +178,7 @@ export async function judgeWaypoints(campaignId: string, sinceSeq: number): Prom
     if (!open.length) {
       return [];
     }
-    const shown = listMessagesInSeqRange(campaignId, sinceSeq, latestSeq(campaignId))
+    const shown = listMessagesInSeqRange(campaignId, sinceSeq, untilSeq ?? latestSeq(campaignId))
       .filter((message) => message.authorType !== "system")
       .slice(-8);
     const narration = shown.filter((message) => message.authorType === "dm").map((message) => message.content);

@@ -11,7 +11,10 @@
 // Dependency-free: the client imports the labels and the stop wording, and
 // scripts/test-turn-watchdog.mjs imports the rest directly.
 
-export type DmJobKind = "turn" | "work";
+// "upkeep" is work that follows a turn and leaves the table idle while it
+// runs (a chapter closing after the turn that closed it): it never sets the
+// status line, so the table shows the job only when a turn waits behind it.
+export type DmJobKind = "turn" | "work" | "upkeep";
 
 export type DmJobStage =
   | "starting"

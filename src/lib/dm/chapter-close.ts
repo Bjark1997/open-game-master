@@ -81,6 +81,8 @@ import { chapterDeedInstructions } from "@/lib/dm/deed-claims";
 import { milestoneXp } from "@/lib/srd/encounter-math";
 import { XP_THRESHOLDS } from "@/lib/srd";
 import { applyDmMutation } from "@/lib/dm/mutations";
+import { currentDmJob, jobAbandoned, setJobStage } from "@/lib/dm/job-control";
+import { enqueueDmJobFirst } from "@/lib/dm/queue";
 
 // Chapter-close milestone XP: each surviving character gains a slice of the
 // XP gap toward their next level.
@@ -273,13 +275,13 @@ async function writeChapterSummary(
   return { reply, parsed: reply ? parseChapterJson(reply, chapter.index) : { title: `Chapter ${chapter.index}`, summary: "", highlights: [], facts: [] } };
 }
 
-function countChapterMessages(campaignId: string, chapter: Chapter): number {
-  return countPlayMessages(campaignId, chapter.seqStart);
+function countChapterMessages(campaignId: string, chapter: Chapter, seqTo?: number): number {
+  return countPlayMessages(campaignId, chapter.seqStart, seqTo);
 }
 
-// Non-system messages from seqFrom to the latest, inclusive.
-function countPlayMessages(campaignId: string, seqFrom: number): number {
-  return listMessagesInSeqRange(campaignId, seqFrom, latestSeq(campaignId)).filter(
+// Non-system messages from seqFrom to seqTo (the latest), inclusive.
+function countPlayMessages(campaignId: string, seqFrom: number, seqTo = latestSeq(campaignId)): number {
+  return listMessagesInSeqRange(campaignId, seqFrom, seqTo).filter(
     (message) => message.authorType !== "system",
   ).length;
 }
@@ -301,6 +303,11 @@ export async function maybeCloseChapter(
     // deed closes it (play test r33).
     askedOnly?: () => Promise<boolean>;
     manual?: boolean;
+    // The last message the closing turn wrote, fixed as it ended: a close
+    // run on its own job after the turn (queueChapterClose) ends the chapter
+    // there, so a line posted meanwhile opens the next one. Unset, the
+    // chapter ends at the latest message.
+    seqEnd?: number;
   },
 ) {
   const campaign = getCampaignById(campaignId);
@@ -308,12 +315,13 @@ export async function maybeCloseChapter(
     return;
   }
   const chapter = ensureOpenChapter(campaignId);
-  const messageCount = countChapterMessages(campaignId, chapter);
+  const upTo = signals.seqEnd ?? latestSeq(campaignId);
+  const messageCount = countChapterMessages(campaignId, chapter, upTo);
   const pacing = pacingFor(campaignId);
   // Play since the arc last advanced in this chapter; null before the
   // first beat (or after a restart, which only widens the window).
   const sinceLastBeat = (): number | null =>
-    pacing.lastBeatSeq === null ? null : countPlayMessages(campaignId, pacing.lastBeatSeq + 1);
+    pacing.lastBeatSeq === null ? null : countPlayMessages(campaignId, pacing.lastBeatSeq + 1, upTo);
   // A beat landing (tool or judge) restarts the spacing window and, when
   // it is far enough from the previous one, counts toward the chapter. A
   // beat that carried waypoints took a stretch of play to reach by
@@ -322,7 +330,7 @@ export async function maybeCloseChapter(
     if (beatCountsToward(sinceLastBeat(), BEAT_SPACING)) {
       pacing.beats += gated ? CHAPTER_BEATS : 1;
     }
-    pacing.lastBeatSeq = latestSeq(campaignId);
+    pacing.lastBeatSeq = upTo;
     pacing.lastJudgedAt = messageCount;
   };
   if (signals.beatCompleted) {
@@ -396,7 +404,7 @@ export async function maybeCloseChapter(
     // scene that landed the previous beat can never be credited twice.
     const judgeFrom = Math.max(chapter.seqStart, (pacing.lastBeatSeq ?? 0) + 1);
     if (gated) {
-      await judgeWaypoints(campaignId, judgeFrom);
+      await judgeWaypoints(campaignId, judgeFrom, upTo);
       // Only a claim the DM made closes the beat here; otherwise the DM
       // calls complete_beat itself now that the checklist is clear.
       if (!signals.beatClaimed) {
@@ -408,7 +416,7 @@ export async function maybeCloseChapter(
       }
       recordBeat(landed.gated);
     } else {
-      if (!(await judgeBeatCompleted(campaignId, judgeFrom))) {
+      if (!(await judgeBeatCompleted(campaignId, judgeFrom, upTo))) {
         return;
       }
       recordBeat(Boolean(current?.beat.waypoints?.length));
@@ -426,7 +434,7 @@ export async function maybeCloseChapter(
     return;
   }
 
-  const seqEnd = latestSeq(campaignId);
+  const seqEnd = upTo;
   // The whole chapter's play, for the passes that read it for names (the
   // witnesses, NPC agency, relationships); the summary is written from
   // budgeted spans of it below.
@@ -665,9 +673,63 @@ export async function maybeCloseChapter(
 
 // Chapter rewind (src/lib/dm/rollback.ts) clears the in-memory pacing
 // record; stale counts would close the reopened chapter on beats from the
-// timeline that no longer happened.
+// timeline that no longer happened. A close still queued for that timeline
+// is let go too (queueChapterClose).
 export function resetChapterMemory(campaignId: string) {
   pacingByCampaign.delete(campaignId);
+  rewinds().set(campaignId, (rewinds().get(campaignId) ?? 0) + 1);
+}
+
+declare global {
+  var __odmChapterRewinds: Map<string, number> | undefined;
+}
+
+function rewinds() {
+  return (globalThis.__odmChapterRewinds ??= new Map<string, number>());
+}
+
+type ChapterSignals = Parameters<typeof maybeCloseChapter>[1];
+
+// The chapter check after a GM turn, on the queue as a job of its own once
+// the turn's job ends (bench r64, turn 57: the narration was saved at 55
+// seconds, then the table waited 63 more on the chapter's summary, the arc
+// refresh and the course check, all inside the turn). The table is idle
+// while it runs: the job never sets the status line (status.ts), and it
+// runs as soon as the turn's job settles, ahead of anything queued, so a
+// turn asked for meanwhile waits behind it: that turn reads the chapter's
+// boundary, its summary and the refreshed arc. The
+// chapter ends where the turn ended it: the last message is fixed here, so
+// the line posted meanwhile opens the next chapter. A rewind before the job
+// starts takes the close with it. `after` runs once the check is done,
+// whatever it decided (the turn's world ticks, which read where the story
+// stands after a judged beat). Outside a queue job (a script driving a turn
+// directly) the check runs in place, as there is no queue to free.
+export function queueChapterClose(
+  campaignId: string,
+  signals: Omit<ChapterSignals, "seqEnd" | "manual">,
+  after?: () => void,
+): Promise<void> | void {
+  const seqEnd = latestSeq(campaignId);
+  const rewound = rewinds().get(campaignId) ?? 0;
+  const close = async () => {
+    try {
+      if ((rewinds().get(campaignId) ?? 0) !== rewound) {
+        return;
+      }
+      setJobStage("closing_chapter");
+      await maybeCloseChapter(campaignId, { ...signals, seqEnd });
+    } finally {
+      if (!jobAbandoned()) {
+        after?.();
+      }
+    }
+  };
+  if (!currentDmJob()) {
+    return close();
+  }
+  // Ahead of what was queued while the turn ran (a line posted during the
+  // narration asked for a turn then), so that turn reads the closed chapter.
+  void enqueueDmJobFirst(campaignId, close, { kind: "upkeep" });
 }
 
 function previousChapterLines(campaignId: string, beforeIndex: number): string {
