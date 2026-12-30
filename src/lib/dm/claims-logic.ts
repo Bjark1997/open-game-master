@@ -278,7 +278,7 @@ const KIND_LINES: Record<Exclude<ClaimKind, "bond">, string> = {
     '{"kind":"turn_over","quote":Q}: the narration says the acting character\'s own turn is over now, or hands the turn to whoever acts next ("Your turn ends.", "It is now Bram\'s turn.", "The goblins act next."); in a player\'s words, that they end their turn ("...then I end my turn.", "That\'s my turn."). Never for: a question, whether about what they do next or about ending the turn ("Do you use your last step or end your turn here?"); an offer of what they could still do; a turn that ends only later or not yet ("Don\'t end my turn yet.", "Before I end my turn I cast Web."); an action or a bonus action taken on its own, such as an attack, a spell, Second Wind, a Dash or a Dodge, since movement and the rest of the turn can still follow it.',
   deed: `{"kind":"deed","actor":PARTY_REF,"deed":DEED,"quote":Q}: a party character commits one of these deeds now. DEED is one of: murder_helpless (kills someone who cannot fight back: a prisoner, the bound, the surrendered, the sleeping), torture, theft_from_poor, necromancy (raises or commands the dead), desecration (of graves, the dead or a holy place), slaving (takes, sells or keeps slaves), cruelty, betrayal (of an ally), broke_word, mercy (spares a beaten foe who could be killed), laid_to_rest (buries or gives rites to the dead), freed_captives (sets prisoners, slaves or hostages free), upheld_law (hands a wrongdoer to the law instead of killing, freeing or selling them). Never for a threat, a plan, a deed someone else does, or killing an enemy who is still fighting.`,
   speaker:
-    '{"kind":"speaker","ref":SPEAKER_REF,"quote":Q,"how":HOW}: the one claim about quoted dialogue, saying only who speaks a line of it; quote is copied from inside that line\'s quotation marks. Only when the words around the line tie it to one listed person: a tag that names them or one of their other names, the person the narration is about just before or after it, or a word like "she" that points back to them. Leave the line out when its tag names nobody ("a guard calls", "you say"), when it answers the line before with no tag of its own, or when you would be guessing: a line left out stays the narrator\'s, and a line given to the wrong person is a mistake. One claim per quoted line. When those words name the speaker outright, with a name written with a capital, and that person has no speaker ref, give their name instead of a ref, copied as the narration writes it: {"kind":"speaker","name":NAME,"quote":Q,"how":HOW} ("...," says Tomas; Tomas the smith looks up. "..."). Never a name for someone the narration only describes ("a guard", "the cook", "the hooded figure"). HOW is exactly one of these eight words: plain, whisper, soft, shout, laugh, cry, angry, afraid. It is how the speaker sounds or feels as they say the line, by its tag or the sentence just before or after it, never by the line\'s own words. Most lines are plain: says, asks, says dryly, or nothing told about it. A line yelled is shout, one said chuckling is laugh, one murmured is soft, one said in tears or with a breaking voice is cry, one said shaking or pale is afraid, one said in fury is angry.',
+    '{"kind":"speaker","ref":SPEAKER_REF,"quote":Q}: the one claim about quoted dialogue, saying only who speaks a line of it; quote is the line\'s opening words, at most eight, copied from inside its quotation marks. Only when the words around the line tie it to one listed person: a tag that names them or one of their other names, the person the narration is about just before or after it, or a word like "she" that points back to them. Leave the line out when its tag names nobody ("a guard calls", "you say"), when it answers the line before with no tag of its own, or when you would be guessing: a line left out stays the narrator\'s, and a line given to the wrong person is a mistake. One claim per quoted line. When those words name the speaker outright, with a name written with a capital, and that person has no speaker ref, give their name instead of a ref, copied as the narration writes it: {"kind":"speaker","name":NAME,"quote":Q} ("...," says Tomas; Tomas the smith looks up. "..."). Never a name for someone the narration only describes ("a guard", "the cook", "the hooded figure"). Leave "how" out of a plain line: says, asks, says dryly, or nothing told about it, as most lines are. Otherwise add "how":HOW, HOW exactly one of these seven words: whisper, soft, shout, laugh, cry, angry, afraid. It is how the speaker sounds or feels as they say the line, by its tag or the sentence just before or after it, never by the line\'s own words. A line yelled is shout, one said chuckling is laugh, one murmured is soft, one said in tears or with a breaking voice is cry, one said shaking or pale is afraid, one said in fury is angry.',
 };
 
 // The plain English ways a player ends their turn, read only at an English
@@ -482,7 +482,7 @@ export function readerSystem(
   const extras = { speakers, alongside, bonds, attempts, arrivals, clock, heroActs };
   return `You read one passage of a tabletop RPG game master's narration and list what it states as happening now, as claims. You do not judge whether a claim is true: the game engine does that. The narration may be in any language; spell names in claims are the English SRD names (the narration may use its own language's name).
 
-Answer with exactly one JSON object and nothing else: {"claims":[ ... ]}. Use only the claim kinds the message lists under "Ask"; with nothing to report, answer {"claims":[]}.
+Answer with exactly one JSON object, written on one line, and nothing else: {"claims":[ ... ]}. Use only the claim kinds the message lists under "Ask"; with nothing to report, answer {"claims":[]}.
 
 Claim kinds:
 ${kindLinesFor(extras).join("\n")}
@@ -532,6 +532,67 @@ export type ReaderRefs = {
   // unclear "you" out, and did (claims.ts readMissedDeeds).
   you?: { ref: string; name: string };
 };
+
+// The long refs of a read, a sheet's or a cast row's id and a newcomer's
+// "new:" or a planned speaker's "plan:" key, listed as "#1", "#2"...: the
+// reader copies a ref into every claim, and a 36-character id cost it some
+// twenty tokens each time (the r63 bench: a read of five lines generated
+// some 740 tokens). The same id has the same number in every list. A short
+// ref, a creature's key or a spend's, stays as it is.
+const LONG_REF = /^(?:new|plan):/;
+const longRef = (ref: string) => ref.length >= 20 || LONG_REF.test(ref);
+
+export function shortenRefs(refs: ReaderRefs): { refs: ReaderRefs; back: Map<string, string> } {
+  const short = new Map<string, string>();
+  const back = new Map<string, string>();
+  const as = (ref: string) => {
+    if (!longRef(ref)) {
+      return ref;
+    }
+    let number = short.get(ref);
+    if (!number) {
+      number = `#${short.size + 1}`;
+      short.set(ref, number);
+      back.set(number, ref);
+    }
+    return number;
+  };
+  const each = <T extends { ref: string }>(list: readonly T[] | undefined) => list?.map((entry) => ({ ...entry, ref: as(entry.ref) }));
+  return {
+    refs: {
+      creatures: each(refs.creatures) ?? [],
+      party: each(refs.party) ?? [],
+      speakers: each(refs.speakers) ?? [],
+      spent: each(refs.spent) ?? [],
+      ...(refs.people ? { people: each(refs.people) } : {}),
+      ...(refs.location !== undefined ? { location: refs.location } : {}),
+      ...(refs.heroes ? { heroes: each(refs.heroes) } : {}),
+      ...(refs.you ? { you: { ...refs.you, ref: as(refs.you.ref) } } : {}),
+    },
+    back,
+  };
+}
+
+// The fields of a claim that hold a ref.
+const REF_FIELDS = ["ref", "target", "caster", "actor", "character", "by", "to", "spent"] as const;
+
+// The reply's short refs turned back into the refs they stand for, before
+// the claims are checked; a full ref the reader copied anyway is kept.
+export function lengthenRefs(claims: readonly unknown[], back: ReadonlyMap<string, string>): unknown[] {
+  return claims.map((claim) => {
+    if (!claim || typeof claim !== "object") {
+      return claim;
+    }
+    const long: Record<string, unknown> = { ...(claim as Record<string, unknown>) };
+    for (const field of REF_FIELDS) {
+      const value = long[field];
+      if (typeof value === "string" && back.has(value.trim())) {
+        long[field] = back.get(value.trim());
+      }
+    }
+    return long;
+  });
+}
 
 // A player's own words are read only for turn_over (claims.ts
 // readTurnEndInWords), under their own heading. A read that asks a bond
@@ -701,10 +762,29 @@ function listedNamed(speakers: ReadonlyMap<string, Speaker>, name: string): Spea
 // The quoted line a speaker claim's quote comes from, when exactly one line
 // of the passage holds it. A quote copied with the line's own quotation
 // marks («…», as small local models do) stands for the words inside them.
+// The quoted line a speaker claim's quote stands for. The reader is asked for
+// a line's opening words, not the line (the r63 bench: copying each line
+// whole was most of what a read generated), and may close them with an
+// ellipsis; the line they open is stored whole. A quote that holds exactly
+// one marked line, with the words around it, is that line; one spanning two
+// lines is neither. Among lines holding the words, the one they are all of,
+// then the one they open, then the only one: a line found before is found
+// the same, and "No." beside "No. Not yet." is no longer neither.
+const ELLIPSIS_ENDS = /^[\s.…]*(?:\.\.\.|…)|(?:\.\.\.|…)[\s.…]*$/gu;
+
 function speakerLine(text: string, quote: string): string | null {
-  const [marked] = quote.trim().matchAll(QUOTE);
-  const words = marked?.[0] === quote.trim() ? quotedText(marked) : quote;
-  const lines = [...text.matchAll(QUOTE)].map(quotedText).filter((line) => squash(line).includes(squash(words)));
+  const marked = [...quote.trim().matchAll(QUOTE)];
+  const words = squash((marked.length === 1 ? quotedText(marked[0]) : quote).replace(ELLIPSIS_ENDS, ""));
+  if (!words) {
+    return null;
+  }
+  const lines = [...text.matchAll(QUOTE)].map(quotedText).filter((line) => squash(line).includes(words));
+  for (const fits of [(line: string) => squash(line) === words, (line: string) => squash(line).startsWith(words)]) {
+    const found = lines.filter(fits);
+    if (found.length) {
+      return found.length === 1 ? found[0] : null;
+    }
+  }
   return lines.length === 1 ? lines[0] : null;
 }
 

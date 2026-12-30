@@ -14,7 +14,7 @@ import { READER_PROMPT_START } from "./lib/claims-reader.mjs";
 const { test, finish } = suite("test-claims");
 const world = await openWorld({ gameSettings: { ttsEnabled: false } });
 
-const { checkClaims, claimKindsFor, englishEndsTurn, englishKeepsTurn, englishOwnTurn, namedSpeakers, parseReaderReply, quoteAsks, readerSystem, renderReaderInput, withoutAsides, withoutSentences } = await import(
+const { checkClaims, claimKindsFor, englishEndsTurn, englishKeepsTurn, englishOwnTurn, lengthenRefs, namedSpeakers, parseReaderReply, quoteAsks, readerSystem, renderReaderInput, shortenRefs, withoutAsides, withoutSentences } = await import(
   "../src/lib/dm/claims-logic.ts"
 );
 const { askedThisTurn, leveledSpellNames, readClaims, ruledFor } = await import("../src/lib/dm/claims.ts");
@@ -629,6 +629,88 @@ await test("A speaker claim acts only on a quoted line, a known ref, and a perso
   }
 });
 
+// The r63 bench: the reader copied every line whole, so a read of five lines
+// generated some 740 tokens and the input box stayed locked while it did. It
+// is asked for a line's opening words, and those find the whole line.
+await test("A speaker claim's quote may be the line's opening words: the whole line is stored, exactly as a whole quote would find it.", () => {
+  const text = "Marla alza lo sguardo. «Sei tornato, finalmente, dopo tutti questi anni lontano da casa», dice. «No.» Marla scuote la testa. «No. Non ancora.»";
+  const ctx = context(text, ALL);
+  const line = (quote) => checkClaims([{ kind: "speaker", ref: "n1", quote }], ctx).map((claim) => claim.line);
+  const whole = "Sei tornato, finalmente, dopo tutti questi anni lontano da casa";
+  assert.deepEqual(line(whole), [whole], "the whole line, as before");
+  assert.deepEqual(line("Sei tornato, finalmente, dopo tutti questi"), [whole], "its first words");
+  assert.deepEqual(line("Sei tornato, finalmente…"), [whole], "its first words with an ellipsis after them");
+  assert.deepEqual(line("Sei tornato, finalmente..."), [whole], "or three dots");
+  assert.deepEqual(line("«Sei tornato, finalmente, dopo»"), [whole], "or with the line's marks around them");
+  assert.deepEqual(line("No."), ["No."], "a line that is all of another's opening is that line");
+  assert.deepEqual(line("No. Non"), ["No. Non ancora."], "and the longer one by more of its words");
+  assert.deepEqual(line("Marla scuote la testa. «No. Non ancora.»"), ["No. Non ancora."], "a quote holding the words before one line is that line");
+  assert.deepEqual(line("Non ancora"), ["No. Non ancora."], "words from inside a line still find it");
+  assert.deepEqual(line("…"), [], "an ellipsis alone is no line");
+});
+
+await test("The reader is asked for a line's opening words, no manner for a plain line, and one line of JSON.", () => {
+  const system = readerSystem([], true);
+  assert.match(system, /"kind":"speaker".*quote is the line's opening words, at most eight, copied from inside its quotation marks/);
+  assert.match(system, /"kind":"speaker".*Leave "how" out of a plain line/);
+  assert.doesNotMatch(system, /"how":HOW\}/, "how is no field every speaker claim carries");
+  assert.match(system, /Answer with exactly one JSON object, written on one line, and nothing else/);
+});
+
+// The same r63 read copied a 36-character id once per claim, about twenty
+// tokens each: the party and the cast are listed by short numbers instead.
+await test("Long refs are listed as short numbers, the same number for the same id in every list, and turned back in the reply.", () => {
+  const sheet = "a75118bc-f44c-4e8b-b49d-8918ec595639";
+  const companion = "ef45017f-2b6a-49d7-99c0-8448465e030b";
+  const { refs, back } = shortenRefs({
+    creatures: [{ ref: "goblin", display: "Goblin 1" }],
+    party: [{ ref: sheet, name: "Bjark" }, { ref: companion, name: "Kael" }],
+    speakers: [{ ref: companion, name: "Kael" }, { ref: "new:Bruno", name: "Bruno" }, { ref: "plan:0f3c2a7e-1111-4222-8333-944455556666", name: "Captain Mira" }],
+    spent: [{ ref: "s1", name: "dash", by: "Bjark" }],
+    people: [{ ref: "n1", name: "Lyra" }],
+    heroes: [{ ref: sheet, name: "Bjark" }],
+    you: { ref: sheet, name: "Bjark" },
+  });
+  assert.deepEqual(refs.party, [{ ref: "#1", name: "Bjark" }, { ref: "#2", name: "Kael" }]);
+  assert.deepEqual(refs.speakers.map((entry) => entry.ref), ["#2", "#3", "#4"]);
+  assert.deepEqual(refs.heroes, [{ ref: "#1", name: "Bjark" }]);
+  assert.deepEqual(refs.you, { ref: "#1", name: "Bjark" });
+  assert.deepEqual(refs.creatures, [{ ref: "goblin", display: "Goblin 1" }], "a short ref stays as it is");
+  assert.deepEqual(refs.spent.map((entry) => entry.ref), ["s1"]);
+  assert.deepEqual(refs.people, [{ ref: "n1", name: "Lyra" }]);
+  const input = renderReaderInput(["speaker", "hero_acts", "bond"], refs, "x");
+  assert.match(input, /^Party refs: "#1" for Bjark, "#2" for Kael$/m);
+  assert.doesNotMatch(input, /a75118bc|ef45017f|plan:|new:/, "no long id is left to copy");
+  assert.deepEqual(
+    lengthenRefs(
+      [
+        { kind: "speaker", ref: "#2", quote: "#1" },
+        { kind: "bond", move: "flirt", by: "#1", to: "#2", quote: "q" },
+        { kind: "hero_acts", actor: "#1", quote: "q" },
+        { kind: "hit", target: "#2", quote: "q" },
+        { kind: "cast", caster: "#1", spell: "Shield", spent: "s1", quote: "q" },
+        { kind: "roll_ask", character: "#1", check: "skill", quote: "q" },
+        { kind: "speaker", ref: companion, quote: "q" },
+        { kind: "speaker", ref: "#9", quote: "q" },
+        "not a claim",
+      ],
+      back,
+    ),
+    [
+      { kind: "speaker", ref: companion, quote: "#1" },
+      { kind: "bond", move: "flirt", by: sheet, to: companion, quote: "q" },
+      { kind: "hero_acts", actor: sheet, quote: "q" },
+      { kind: "hit", target: companion, quote: "q" },
+      { kind: "cast", caster: sheet, spell: "Shield", spent: "s1", quote: "q" },
+      { kind: "roll_ask", character: sheet, check: "skill", quote: "q" },
+      { kind: "speaker", ref: companion, quote: "q" },
+      { kind: "speaker", ref: "#9", quote: "q" },
+      "not a claim",
+    ],
+    "a full id is still read, a quote is never a ref, and an unknown number stays unknown",
+  );
+});
+
 await test("A reply is read once at the boundary: fences and stray prose are tolerated, anything else is unreadable.", () => {
   assert.deepEqual(parseReaderReply('```json\n{"claims":[{"kind":"fight_start","quote":"x"}]}\n```'), [{ kind: "fight_start", quote: "x" }]);
   assert.deepEqual(parseReaderReply('Here you go: {"claims":[]} hope it helps'), []);
@@ -718,7 +800,28 @@ await test("Who speaks is read from the public cast, the party and an NPC the re
     ["Sei tornato.", "Marla Venn", marla.id],
     ["Benvenuti.", "Bruno", ""],
   ]);
-  assert.match(model.readerRequests[0].messages.at(-1).content, new RegExp(`^Speaker refs: "${marla.id}" for Marla Venn, "new:Bruno" for Bruno$`, "m"), "only the people the passage names are listed");
+  const listed = model.readerRequests[0].messages.at(-1).content.match(/^Speaker refs: "(#\d+)" for Marla Venn, "(#\d+)" for Bruno$/m);
+  assert.ok(listed, "only the people the passage names are listed, by short numbers");
+  assert.doesNotMatch(model.readerRequests[0].messages.at(-1).content, new RegExp(`${marla.id}|new:Bruno`), "no long id is offered");
+  // The reader answers with those numbers, and its claims name the same people.
+  model.claims([
+    [
+      { kind: "speaker", ref: listed[1], quote: "Siete in ritardo" },
+      { kind: "speaker", ref: listed[2], quote: "Entrate pure" },
+    ],
+  ]);
+  const short = await readClaims(world.campaign(), {
+    label: "turn test",
+    text: "Marla incrocia le braccia: «Siete in ritardo, come sempre.» Bruno apre la porta: «Entrate pure.»",
+    kinds: ["speaker"],
+    outcomes,
+    sheets: world.sheets(),
+    registering: ["Bruno"],
+  });
+  assert.deepEqual(short.map((claim) => [claim.line, claim.speaker.name, claim.speaker.id]), [
+    ["Siete in ritardo, come sempre.", "Marla Venn", marla.id],
+    ["Entrate pure.", "Bruno", ""],
+  ]);
   // A passage that quotes someone and names nobody listed is still read, for
   // a newcomer the narrator named and never registered (issue 1027); the
   // name stays only proposed until the prose confirms it (speech-lines.ts).

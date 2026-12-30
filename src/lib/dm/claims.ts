@@ -38,12 +38,14 @@ import {
   englishEndsTurn,
   englishKeepsTurn,
   englishOnlyDeclares,
+  lengthenRefs,
   namedSpeakers,
   parseReaderReply,
   readerAdditions,
   readerSystem,
   renderReaderInput,
   renderReaderQuestion,
+  shortenRefs,
   type ClaimKind,
   type NarrationClaim,
   type PartRead,
@@ -445,7 +447,7 @@ export async function readClaims(
     heroActs: kinds.includes("hero_acts"),
   };
   const heroIds = new Set(input.heroes ?? []);
-  const refs = {
+  const { refs, back } = shortenRefs({
     creatures: [...targets].map(([ref, display]) => ({ ref, display })),
     party: [...party].map(([ref, name]) => ({ ref, name })),
     speakers: [...named].map(([ref, speaker]) => ({ ref, name: speaker.name, aliases: speaker.aliases })),
@@ -454,7 +456,7 @@ export async function readClaims(
     location: input.location,
     heroes: [...party].filter(([ref]) => heroIds.has(ref)).map(([ref, name]) => ({ ref, name })),
     ...(input.you && party.has(input.you) ? { you: { ref: input.you, name: party.get(input.you) as string } } : {}),
-  };
+  });
   const heading = input.heading ?? "Narration";
   const words = bonds?.words ?? "";
   const reading = messagesForReader(campaign.settings, {
@@ -506,7 +508,7 @@ export async function readClaims(
     input.onUnread?.();
     return [];
   }
-  const claims = checkClaims(raw, {
+  const claims = checkClaims(lengthenRefs(raw, back), {
     kinds,
     text: input.text,
     attackRefs: new Set(input.outcomes.attacks.keys()),
