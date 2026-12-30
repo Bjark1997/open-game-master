@@ -30,6 +30,12 @@ export const RESOLVED_TURN_LINE =
 // A turn whose players only talked, asked or suggested, whose telling was
 // nothing but the hero doing something no player wrote: the table is asked.
 export const TALKED_TURN_LINE = "The party waits on your word. What do you decide?";
+// The same, in the story, when the reply that was dropped (a copy of an
+// earlier passage, said again after it was sent back: bench r64, turn 4) had
+// someone the GM plays put the question to the player: they still wait on
+// the answer, and the table reads that in its own language rather than a
+// note from outside the story.
+export const WAITING_TURN_LINE = "{name} looks at you and waits for your answer.";
 export const TABLE_CHANGED_LINE =
   "The GM's dice and changes are on the table, but it gave no narration for them. Go on with your next move.";
 
@@ -106,7 +112,7 @@ export type EmptyTurnPlayer = {
 
 type ToolCallLike = { id?: string; name?: string; function?: { name?: string; arguments?: unknown } };
 
-export function emptyTurnLine(conversation: ChatMessage[], player?: EmptyTurnPlayer | null, rolled = false, t: Say = english, talked = false): string {
+export function emptyTurnLine(conversation: ChatMessage[], player?: EmptyTurnPlayer | null, rolled = false, t: Say = english, talked = false, waiting = ""): string {
   const outcome = lastActionOutcome(conversation);
   if (outcome?.refusal) {
     return `${t(COULD_NOT, { reason: outcome.refusal })} ${t(CARDS_HINT)}`;
@@ -121,12 +127,34 @@ export function emptyTurnLine(conversation: ChatMessage[], player?: EmptyTurnPla
   // The players only talked: "try again saying what your character does" would
   // ask them for a deed they never meant to declare.
   if (talked) {
-    return t(TALKED_TURN_LINE);
+    return waiting ? t(WAITING_TURN_LINE, { name: waiting }) : t(TALKED_TURN_LINE);
   }
   if (player && player.text.trim()) {
     return explainLooseAction(player, t);
   }
   return t(EMPTY_TURN_LINE);
+}
+
+// Who waits on the player in a reply that was dropped: of the people the GM
+// plays (`names`: AI companions and the cast), the one the reply names last,
+// by their first name written as it is, or "" with none. Pure.
+export function waitingSpeaker(text: string, names: readonly string[]): string {
+  let found = "";
+  let at = -1;
+  for (const name of names) {
+    const first = name.trim().split(/\s+/)[0] ?? "";
+    if (!first) {
+      continue;
+    }
+    const escaped = first.replace(/[.*+?^$()|[\]{}\\]/g, "\\$&");
+    const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "gu");
+    const last = [...text.matchAll(pattern)].at(-1)?.index ?? -1;
+    if (last > at) {
+      at = last;
+      found = name.trim();
+    }
+  }
+  return found;
 }
 
 // Whether a call of the turn that the table sees went through: a result with

@@ -101,7 +101,7 @@ import {
   createOrphanCloserFilter,
   arcBookkeepingPrompt,
   REPEAT_LOOKBACK,
-  REPEATED_NARRATION_PROMPT,
+  repeatedNarrationPrompt,
   freshPartOfRepeat,
   repeatsEarlierNarration,
   addressesPlayer,
@@ -2036,7 +2036,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
         // "The GM had no answer".
         holdBack();
         turn.conversation.push({ role: "assistant", content: visibleText || "", ...carried });
-        turn.conversation.push({ role: "user", content: REPEATED_NARRATION_PROMPT });
+        turn.conversation.push({ role: "user", content: repeatedNarrationPrompt(narration, playerLinesSinceDm(campaignId).map((line) => line.content)) });
         saveDmTurn(turn);
         continue;
       }

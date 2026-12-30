@@ -6,7 +6,9 @@ import { withoutUnconfirmedArrival } from "@/lib/dm/confirmed-travel-arrival";
 import { tableT } from "@/lib/dm/lend-character";
 import { sharedRitualOutcomes } from "@/lib/dm/ritual-outcome";
 import { talkTurnCue } from "@/lib/dm/player-word";
-import { emptyTurnLine, type EmptyTurnPlayer } from "@/lib/dm/empty-turn";
+import { emptyTurnLine, waitingSpeaker, type EmptyTurnPlayer } from "@/lib/dm/empty-turn";
+import { aiPlaysSheet } from "@/lib/dm/companion-command";
+import { listCastNpcs } from "@/lib/db/npcs";
 import { findSpellByName } from "@/lib/content";
 import { allSpellNames, spellLevelOf } from "@/lib/srd/spell-lists";
 import { notReadyReason } from "@/lib/srd/spell-prep";
@@ -183,7 +185,14 @@ export function finalize(context: TurnContext, turn: DmTurn, failed: string, spo
   let content = narrationParts.join("\n\n").trim();
   if (!content) {
     // A refused player action says why instead of the bare fallback line.
-    content = emptyTurnLine(turn.conversation, emptyTurnPlayer(context), tableRolls, tableT(context.campaign), talkTurnCue(campaignId) !== "");
+    // A reply dropped as a copy of an earlier passage, at a turn whose
+    // players only talked, still had someone put the question to them: the
+    // table reads that they wait on the answer (bench r64, turn 4).
+    const talked = talkTurnCue(campaignId) !== "";
+    const dropped = turn.narrationParts.join("\n\n");
+    const repeatDropped = talked && Boolean(dropped.trim()) && repeatsEarlierNarration(dropped, told);
+    const waiting = repeatDropped ? waitingSpeaker(dropped, gmPlayedNames(context.campaign)) : "";
+    content = emptyTurnLine(turn.conversation, emptyTurnPlayer(context), tableRolls, tableT(context.campaign), talked, waiting);
   }
   if (turn.rollIds.length && narrationParts.length > 1) {
     const lastPart = narrationParts[narrationParts.length - 1];
@@ -389,4 +398,12 @@ export function warmNextTurnFor(campaignId: string) {
       steadyRules: tuning.steadyTools,
     });
   }
+}
+
+// The people the GM plays at this table, by name: its AI companions and the
+// cast it keeps, never a player's hero (waitingSpeaker).
+function gmPlayedNames(campaign: TurnContext["campaign"]): string[] {
+  const companions = listSheets(campaign.id).filter((sheet) => sheet.isCompanion && !sheet.summon && aiPlaysSheet(campaign, sheet));
+  const cast = listCastNpcs(campaign.id).filter((npc) => !npc.archived && !npc.companionSheetId);
+  return [...companions.map((sheet) => sheet.name), ...cast.map((npc) => npc.name)];
 }

@@ -815,6 +815,29 @@ export function arcBookkeepingPrompt(text: string): string {
 export const REPEATED_NARRATION_PROMPT =
   "[System] That reply repeats one of your earlier narrations almost word for word. The players have spoken again, and this is a new moment: answer their newest lines. If they acted, resolve what they just did with the tools (in a fight: the attack, move or spell they declared, on their turn); if they asked or said something, answer that. Then narrate only what is new.";
 
+// The same, naming what was repeated and the line that is new (bench r64,
+// turn 4: the player put the ring to the companion again in other words,
+// Qwen3.6-35B wrote the last turn's answer again, was sent back with the note
+// above, and wrote it a third time word for word; the turn was dropped). The
+// passage's opening shows which one not to write, and the newest line is
+// what is answered now, by someone who already answered the one before.
+const OPENING_WORDS = 10;
+const NEWEST_CHARS = 240;
+
+export function repeatedNarrationPrompt(repeat: string, newest: readonly string[]): string {
+  const words = repeat.trim().split(/\s+/).filter(Boolean);
+  const opening = words.slice(0, OPENING_WORDS).join(" ");
+  const line = newest.map((entry) => entry.trim()).filter(Boolean).at(-1) ?? "";
+  const said = line.length > NEWEST_CHARS ? `${line.slice(0, NEWEST_CHARS).trimEnd()}…` : line;
+  return [
+    REPEATED_NARRATION_PROMPT,
+    opening ? ` The reply you repeated begins "${opening}${words.length > OPENING_WORDS ? " …" : ""}": write none of its sentences again.` : "",
+    said
+      ? ` The newest line, ${JSON.stringify(said)}, comes after that passage: whoever answers it answers it as said now, knowing what they already said, so they take it as the party's answer and say or do what comes next, or the scene moves on, in new words.`
+      : "",
+  ].join("");
+}
+
 // An English bold heading for a turn, a round or the fight itself, read only
 // at an English table: "**Bram's Turn**", "**Round 1:**", "**Combat
 // begins.**", "**End of Avery's Turn.**".

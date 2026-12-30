@@ -20,7 +20,7 @@ register("./lib/register-alias.mjs", import.meta.url);
 for (const code of ["fr", "es", "de", "zh", "tr", "ru"]) {
   await import(`../src/lib/i18n/${code}-catalog.ts`);
 }
-const { EMPTY_TURN_LINE, RESOLVED_TURN_LINE, TABLE_CHANGED_LINE, emptyTurnLine } = await import("../src/lib/dm/empty-turn.ts");
+const { EMPTY_TURN_LINE, RESOLVED_TURN_LINE, TABLE_CHANGED_LINE, TALKED_TURN_LINE, WAITING_TURN_LINE, emptyTurnLine, waitingSpeaker } = await import("../src/lib/dm/empty-turn.ts");
 const { translate } = await import("../src/lib/i18n/translate.ts");
 const { localeOfTableLanguage } = await import("../src/lib/i18n/locale.ts");
 
@@ -71,6 +71,49 @@ test("a refusal's reason stays the engine's own words and is carried whole", () 
   assert.match(line, /Avery has no attacks left\./);
   assert.doesNotMatch(line, /The GM could not resolve/);
   assert.equal(emptyTurnLine(refused), "The GM could not resolve that: Avery has no attacks left. You can also play it from the cards in your hand.");
+});
+
+// Bench r64, turn 4: a German table read "The party waits on your word.
+// What do you decide?", the one line of this file no catalog carried. Every
+// line this file hands the table's `t` is held to every catalog: the
+// constants it passes and the sentences it writes in place.
+test("every line empty-turn.ts gives the table is in every catalog", () => {
+  const source = fs.readFileSync(new URL("../src/lib/dm/empty-turn.ts", import.meta.url), "utf8");
+  const constants = new Map([...source.matchAll(/const (\w+) =\s*("(?:[^"\\]|\\.)*")/g)].map((found) => [found[1], JSON.parse(found[2])]));
+  const keys = [
+    ...[...source.matchAll(/\bt\((\w+)[,)]/g)].map((found) => {
+      assert.ok(constants.has(found[1]), `t(${found[1]}) names no sentence in the file`);
+      return constants.get(found[1]);
+    }),
+    ...[...source.matchAll(/\bt\('((?:[^'\\]|\\.)*)'/g)].map((found) => found[1]),
+    ...[...source.matchAll(/\bt\("((?:[^"\\]|\\.)*)"/g)].map((found) => JSON.parse(`"${found[1]}"`)),
+  ];
+  assert.ok(keys.length >= 9, `only ${keys.length} lines found`);
+  assert.ok(keys.includes(TALKED_TURN_LINE) && keys.includes(WAITING_TURN_LINE));
+  for (const code of ["fr", "es", "de", "zh", "tr", "ru"]) {
+    for (const key of new Set(keys)) {
+      assert.notEqual(translate(code, key), key, `${code} has no line for "${key}"`);
+    }
+  }
+});
+
+test("German: the talked turn's line, and who waits on the answer, read German", () => {
+  const t = tableT("german");
+  assert.equal(emptyTurnLine([], null, false, t, true), "Die Gruppe wartet auf dein Wort. Wie entscheidest du dich?");
+  assert.equal(emptyTurnLine([], null, false, t, true, "Kael"), "Kael sieht dich an und wartet auf deine Antwort.");
+  assert.equal(emptyTurnLine([], null, false, tableT("italian"), true, "Kael"), "Kael looks at you and waits for your answer.", "no catalog: the English");
+  // Dice or changes on the table still say so first.
+  assert.notEqual(emptyTurnLine(changed, null, true, t, true, "Kael"), "Kael sieht dich an und wartet auf deine Antwort.");
+});
+
+test("who waits: the person the GM plays whom the dropped reply names last, by first name as written", () => {
+  const told =
+    "Kael betrachtet den Ring. Mira nickt.\n\n\"Vorsichtig\", warnt Kael.\n\nEr sieht dich an. \"Entscheide, Handwerker.\"";
+  assert.equal(waitingSpeaker(told, ["Mira Stahl", "Kael"]), "Kael");
+  assert.equal(waitingSpeaker("Kael nickt. Mira Stahl lacht.", ["Kael", "Mira Stahl"]), "Mira Stahl");
+  assert.equal(waitingSpeaker("Die Kaelte kriecht in die Knochen.", ["Kael"]), "", "a word that holds the name is not the name");
+  assert.equal(waitingSpeaker("Das Tor bleibt zu.", ["Kael"]), "");
+  assert.equal(waitingSpeaker("Kael nickt.", ["K.el"]), "", "a name is read literally, never as a pattern");
 });
 
 console.log(`empty-turn-languages: ${passed} tests passed`);

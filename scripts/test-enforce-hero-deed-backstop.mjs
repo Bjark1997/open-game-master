@@ -20,6 +20,10 @@ await aiEngine(world);
 const { updateGameSettings } = await import("../src/lib/db/campaigns.ts");
 const { spokenLine } = await import("../src/lib/dm/speech.ts");
 const { TALKED_TURN_LINE } = await import("../src/lib/dm/empty-turn.ts");
+const { translate } = await import("../src/lib/i18n/translate.ts");
+// The line as this German table reads it (the catalog's, or the English
+// where none is installed).
+const TALKED_HERE = () => translate("de", TALKED_TURN_LINE);
 const hero = world.addHero({ name: "Bjark", class: "fighter", level: 3, equipment: [{ name: "Longsword", qty: 1, tags: ["equipped"] }] });
 const joined = await world.invoke("add_companion", { name: "Kael", class: "rogue", race: "human", gender: "Male", level: 1, personality: "Dry.", kind: "party" });
 assert.equal(joined.ok, true, joined.error);
@@ -64,7 +68,7 @@ await test("when the whole telling was the hero's deed the table is asked what t
   const dm = await model.turn(world, spokenLine(line), hero.id, hero.userId);
   assert.ok(dm, "the turn still answers");
   assert.ok(!dm.content.includes("fackel") && !dm.content.includes("Fackel"), dm.content);
-  assert.ok(dm.content.includes(TALKED_TURN_LINE), dm.content);
+  assert.ok(dm.content.includes(TALKED_HERE()), dm.content);
 });
 
 await test("a declared deed is told as before", async () => {
@@ -153,7 +157,7 @@ await test("a retelling that still tells the deed is cut, and an empty one asks 
   ]);
   const dm = await model.turn(world, spokenLine(line), hero.id, hero.userId);
   assert.ok(!dm.content.includes("tritt"), dm.content);
-  assert.ok(dm.content.includes(TALKED_TURN_LINE), dm.content);
+  assert.ok(dm.content.includes(TALKED_HERE()), dm.content);
   assert.equal(model.requests.length, 2, "one extra call, no more");
 });
 

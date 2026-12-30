@@ -1,0 +1,83 @@
+// A reply that repeats an earlier passage, sent back and written again word
+// for word (bench r64, turn 4, German, Qwen3.6-35B). The player put the ring
+// to the companion Kael a second time in other words ("was hältst du davon,
+// wenn wir es mit dem siegelring versuchen?"); the reply was turn 3's answer
+// again, the send-back said only "That reply repeats one of your earlier
+// narrations", and the rewrite was the same passage once more. The turn was
+// dropped, rightly, and the table read the English "The party waits on your
+// word. What do you decide?". Now:
+//   - the send-back names the passage it repeated by its opening and the
+//     player's newest line, to be answered as said now;
+//   - a turn whose players only talked and whose reply was dropped as a
+//     repeat reads, in the table's language, that the one who asked waits
+//     on the answer ("Kael sieht dich an und wartet auf deine Antwort.");
+//   - the guard stays: the repeated passage never reaches the table again.
+import assert from "node:assert/strict";
+import { openWorld } from "./lib/enforce-world.mjs";
+import { suite } from "./lib/enforce-harness.mjs";
+import { fakeModel, reply } from "./lib/enforce-narrator.mjs";
+
+await import("../src/lib/i18n/de-catalog.ts");
+const { test, finish } = suite("test-enforce-repeat-after-sendback");
+const world = await openWorld({ gameSettings: { tableLanguage: "german", ttsEnabled: false } });
+const model = await fakeModel();
+model.pointAt(world);
+const { spokenLine } = await import("../src/lib/dm/speech.ts");
+const { REPEATED_NARRATION_PROMPT, repeatedNarrationPrompt } = await import("../src/lib/dm/narration-tidy-logic.ts");
+
+const hero = world.addHero({ name: "Bjark", class: "fighter", level: 3, gender: "Male" });
+const joined = await world.invoke("add_companion", { name: "Kael", class: "rogue", race: "human", gender: "Male", level: 1, personality: "Dry.", kind: "party" });
+assert.equal(joined.ok, true, joined.error);
+
+const TALK = { acts: false, holds: false, declines: false, ends: false, looks: false, attacks: false, moves: false, buys: false, speaks: false, asks: true };
+
+// Turn 3 of the bench, as the table read it.
+const TURN_3 = [
+  "Kael betrachtet den Ring in seiner Hand, dann das Tor, dann die schwarzen Adern, die sich wie Narben um die Steinplatte winden. Seine gelben Augen verengen sich.",
+  "\"Der Mechanismus ist nicht für einen Ring gemacht\", sagt er leise. \"Aber... es könnte funktionieren. Das Metall sieht aus wie das, was in den Adern ist. Vielleicht ist das Tor ein Teil von dem, was hier unten pulsiert.\"",
+  "Er tritt näher an das Tor und hält den Ring an eine der Ritzen, wo das schwarze Moos am dicksten ist. Das Moos zuckt auf, als würde es den Ring spüren, und ein leises, fast unhörbares Flüstern kommt aus den Steinplatten.",
+  "\"Vorsichtig\", warnt Kael. \"Wenn das hier ein Schloss ist, wissen wir nicht, was dahinter lauert. Aber wenn wir den Ring nicht versuchen, kommen wir nicht weiter.\"",
+  "Er sieht dich an. \"Entscheide, Handwerker. Versuchen wir es mit dem Ring, oder suchen wir nach einem anderen Weg?\"",
+].join("\n\n");
+const TURN_3_LINE = "vielleicht sollten wir den ring mal in den mechanismus stecken? was meinst du kael";
+const TURN_4_LINE = "was hältst du davon, wenn wir es mit dem siegelring versuchen?";
+
+const sent = (request) => request.messages.map((message) => String(message.content ?? ""));
+
+await test("the send-back names the repeated passage's opening and the newest line, after the note it always gave", () => {
+  const prompt = repeatedNarrationPrompt(TURN_3, [TURN_3_LINE, TURN_4_LINE]);
+  assert.ok(prompt.startsWith(REPEATED_NARRATION_PROMPT), prompt);
+  assert.match(prompt, /The reply you repeated begins "Kael betrachtet den Ring in seiner Hand, dann das Tor, …": write none of its sentences again\./);
+  assert.match(prompt, /The newest line, "was hältst du davon, wenn wir es mit dem siegelring versuchen\?", comes after that passage/);
+  assert.doesNotMatch(prompt, /vielleicht sollten wir/, "only the newest line");
+  assert.equal(repeatedNarrationPrompt("", []), REPEATED_NARRATION_PROMPT, "with nothing to name, the note as it was");
+  const long = repeatedNarrationPrompt(TURN_3, ["x".repeat(500)]);
+  assert.ok(long.length < REPEATED_NARRATION_PROMPT.length + 600, "a long line is cut");
+});
+
+await test("a talked turn whose reply repeats the last one twice reads, in German, that Kael waits on the answer", async () => {
+  model.words([TALK]);
+  model.claims([]);
+  model.script([reply({ text: TURN_3 })]);
+  const third = await model.turn(world, spokenLine(TURN_3_LINE), hero.id, hero.userId);
+  assert.ok(third.content.includes("Entscheide, Handwerker"), third.content);
+
+  model.words([TALK]);
+  model.claims([]);
+  model.script([reply({ text: TURN_3 }), reply({ text: TURN_3 })]);
+  const before = model.requests.length;
+  const fourth = await model.turn(world, spokenLine(TURN_4_LINE), hero.id, hero.userId);
+  const asked = model.requests.slice(before);
+  assert.equal(asked.length, 2, "sent back once, no more");
+  assert.ok(
+    sent(asked[1]).some((entry) => entry.startsWith(REPEATED_NARRATION_PROMPT) && entry.includes("begins \"Kael betrachtet den Ring") && entry.includes(TURN_4_LINE)),
+    "the send-back names the passage and the newest line",
+  );
+  assert.ok(!fourth.content.includes("Kael betrachtet den Ring"), `the repeat reached the table: ${fourth.content}`);
+  assert.match(fourth.content, /Kael sieht dich an und wartet auf deine Antwort\./);
+  assert.doesNotMatch(fourth.content, /The party waits|What do you decide/, "no English at a German table");
+});
+
+model.close();
+world.close();
+finish();

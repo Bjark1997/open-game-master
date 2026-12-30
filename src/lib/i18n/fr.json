@@ -15766,6 +15766,8 @@
     "Goes to its hidden truth": "Va dans sa vérité cachée",
     "The note on {name}": "La note sur {name}",
     "The moment hangs there, waiting on the party's next move.": "L'instant reste suspendu, en attendant le prochain mouvement du groupe.",
+    "The party waits on your word. What do you decide?": "Le groupe attend ta parole. Que décides-tu ?",
+    "{name} looks at you and waits for your answer.": "{name} te regarde et attend ta réponse.",
     "Your action went through, and its dice and changes are on the table, but the GM gave no narration for it. Go on with your next move.": "Ton action a abouti, ses dés et ses changements sont sur la table, mais le MJ n'a rien raconté à ce sujet. Passe à ton action suivante.",
     "The GM's dice and changes are on the table, but it gave no narration for them. Go on with your next move.": "Les dés et les changements du MJ sont sur la table, mais il n'a rien raconté à ce sujet. Passez à l'action suivante.",
     "You can also play it from the cards in your hand.": "Tu peux aussi la jouer depuis les cartes de ta main.",
