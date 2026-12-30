@@ -11,7 +11,7 @@ await model.pointAt(world);
 
 const hero = world.addHero({ name: "Avery", level: 1 });
 async function companion(name, klass, spells, unprepared = []) {
-  const joined = await world.invoke("add_companion", { name, class: klass, race: "human", gender: "Unknown", level: 1, personality: "Practical", kind: "party" });
+  const joined = await world.invoke("add_companion", { name, class: klass, race: "human", gender: "Female", level: 1, personality: "Practical", kind: "party" });
   assert.equal(joined.ok, true, joined.error);
   const c = world.sheet(joined.result.characterId);
   world.patch(c.id, {

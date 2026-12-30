@@ -124,7 +124,7 @@ await test("Two players who only spoke roll no deed, and one player's deed is th
 });
 
 await test("A companion told aloud to do it is the GM's to play, and one asked aloud for a spell casts it", async () => {
-  const joined = await world.invoke("add_companion", { name: "Rowan", class: "wizard", race: "human", gender: "Unknown", level: 1, personality: "Careful.", kind: "party" });
+  const joined = await world.invoke("add_companion", { name: "Rowan", class: "wizard", race: "human", gender: "Male", level: 1, personality: "Careful.", kind: "party" });
   assert.equal(joined.ok, true, joined.error);
   const rowan = world.sheet(joined.result.characterId);
   world.patch(rowan.id, { spellcasting: { ...rowan.spellcasting, known: ["Detect Magic"], prepared: ["Detect Magic"], spellbook: ["Detect Magic"], slots: { 1: { max: 2, used: 0 } } } });

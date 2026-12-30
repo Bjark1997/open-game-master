@@ -450,7 +450,9 @@ await test("choices only the player makes are asked for: a Channel Divinity opti
   world.patch(kara.id, { currentHp: 0, deathSaves: { successes: 0, failures: 0, stable: false, dead: false } });
   expect(await ai(world, "stabilize", { healerId: mira.id, characterId: kara.id, method: "kit" }), "retry", /Ask the player whether to try it/);
   // The companion limit.
-  const companion = { class: "rogue", gender: "Unknown", personality: "wry", kind: "party" };
+  const companion = { class: "rogue", gender: "Female", personality: "wry", kind: "party" };
+  // A party companion with no gender told (review of 4edf344e2).
+  expect(await ai(world, "add_companion", { ...companion, gender: "Unknown", name: "Pip" }), "retry", /A party companion needs a gender/);
   assert.equal(kindOf(await ai(world, "add_companion", { ...companion, name: "Pip" })), "ok");
   expect(await ai(world, "add_companion", { ...companion, name: "Tam" }), "retry", /Ask the players which/);
   await fightDummies(world, 1, { heroFaces: { [cleric.id]: 20 } });

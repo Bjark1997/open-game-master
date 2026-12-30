@@ -13,7 +13,7 @@ const model = await fakeModel();
 await model.pointAt(world);
 const hero = world.addHero({ name: "Avery", level: 1 });
 const joined = await world.invoke("add_companion", {
-  name: "Rowan", class: "wizard", race: "human", gender: "Unknown", level: 1, personality: "Careful", kind: "party",
+  name: "Rowan", class: "wizard", race: "human", gender: "Male", level: 1, personality: "Careful", kind: "party",
 });
 assert.equal(joined.ok, true, joined.error);
 const id = joined.result.characterId;

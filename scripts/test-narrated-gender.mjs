@@ -20,7 +20,12 @@ import { call } from "./lib/enforce-campaign.mjs";
 
 const { narratedGender, narrationWords } = await import("../src/lib/dm/narrated-gender-logic.ts");
 const { getNpcByName } = await import("../src/lib/db/npcs.ts");
-const { getSheetById } = await import("../src/lib/db/sheets.ts");
+const { getSheetById, setCompanionCommander } = await import("../src/lib/db/sheets.ts");
+const { getDatabase } = await import("../src/lib/db/core.ts");
+
+// A party companion saved before a party companion needed a gender: their
+// sheet sets none (add_companion now refuses "Unknown" for one).
+const unsetGender = (sheetId) => getDatabase().prepare("UPDATE character_sheets SET gender = '' WHERE id = ?").run(sheetId);
 
 const thrice = (text) => [text, text, text];
 // ---- the reading ----
@@ -54,19 +59,41 @@ for (const [language, texts, expected] of [
   assert.equal(narratedGender(name, narrationWords(texts, language), ["Mira", "Bjark"]), expected, `${language}: ${texts.join(" | ")}`);
 }
 
+// A name that opens with an article (review of 4edf344e2): its first word is
+// the article, which opens any sentence about anyone ("The guard nods. He
+// waits." was The Baker's). Only the whole name opens a sentence about them.
+for (const [language, name, texts, expected] of [
+  ["english", "The Baker", thrice("The guard nods. He waits."), null],
+  ["english", "The Baker", thrice("The baker nods. He waits."), null],
+  ["french", "La tenancière", thrice("La servante hoche la tête. Elle sourit."), null],
+  ["spanish", "El Viejo", thrice("El perro ladra. Él sonríe."), null],
+  ["english", "La tenancière", thrice("La servante nods. She smiles."), null],
+  ["english", "The Baker", thrice("The Baker nods. He waits."), "Male"],
+  ["french", "La tenancière", thrice("La tenancière sourit. Elle attend."), "Female"],
+]) {
+  assert.equal(narratedGender(name, narrationWords(texts, language), ["Mira", "Bjark"]), expected, `${language} ${name}: ${texts[0]}`);
+}
+
 // ---- the prompt ----
 const model = await fakeModel();
 const systemOf = (request) => request.messages.map((message) => (typeof message.content === "string" ? message.content : JSON.stringify(message.content))).join("\n");
 
-async function narratorPrompt({ language, gender, narration, line, say = false, keep = false, heroGender = "Male", npc = null }) {
+async function narratorPrompt({ language, gender, narration, line, say = false, keep = false, heroGender = "Male", npc = null, commanded = false }) {
   const world = await openWorld({ gameSettings: { tableLanguage: language, ttsEnabled: false } });
   try {
     const hero = world.addHero({ name: "Bjark", class: "fighter", level: 1, gender: heroGender });
     if (npc) {
       await world.invoke("set_npc", { name: npc, gender: "Unknown" });
     }
-    const added = await world.invoke("add_companion", { name: "Kael", class: "rogue", race: "human", level: 1, kind: "party", gender, personality: "Dry." });
+    const added = await world.invoke("add_companion", { name: "Kael", class: "rogue", race: "human", level: 1, kind: "party", gender: gender === "Unknown" ? "Female" : gender, personality: "Dry." });
     assert.equal(added.ok, true, added.error);
+    const kaelId = world.sheets().find((sheet) => sheet.name === "Kael").id;
+    if (gender === "Unknown") {
+      unsetGender(kaelId);
+    }
+    if (commanded) {
+      setCompanionCommander(kaelId, world.owner.id);
+    }
     for (const text of narration) {
       world.say("dm", text);
     }
@@ -137,8 +164,64 @@ async function narratorPrompt({ language, gender, narration, line, say = false, 
   }
 }
 {
-  const requests = await narratorPrompt({ language: "german", gender: "Unknown", narration: ["Das Tor ist zu."], line: "Ich schaue mich um." });
-  assert.match(systemOf(requests[0]), /Gender: not set; once the story shows it, keep it/, "a companion with no gender told is asked to keep one");
+  // An AI party companion with no gender is told to set one before
+  // narrating them (review of 4edf344e2: the drift came in the first turn,
+  // before any reading could settle it), with the tool that sets it.
+  const { requests, kael, world } = await narratorPrompt({ language: "german", gender: "Unknown", narration: ["Das Tor ist zu."], line: "Ich schaue mich um.", keep: true });
+  try {
+    assert.match(
+      systemOf(requests[0]),
+      /- Kael[\s\S]*Gender: not set; before narrating them, call set_npc with name "Kael" and their gender \(Female, Male or Nonbinary\) once, then keep it/,
+    );
+    const unknown = await world.invoke("set_npc", { name: "Kael", gender: "Unknown" });
+    assert.equal(unknown.ok, true, unknown.error);
+    assert.equal(getSheetById(kael.id).gender, "", "Unknown sets nothing");
+    const set = await world.invoke("set_npc", { name: "Kael", gender: "Female" });
+    assert.equal(set.ok, true, set.error);
+    assert.equal(getSheetById(kael.id).gender, "Female", "set_npc sets the companion's gender");
+    await world.invoke("set_npc", { name: "Kael", gender: "Male" });
+    assert.equal(getSheetById(kael.id).gender, "Female", "once: a stored gender is never overwritten this way");
+    await world.invoke("set_npc", { name: "Bjark", gender: "Female" });
+    assert.equal(world.sheets().find((sheet) => sheet.name === "Bjark").gender, "Male", "a player's hero is never written");
+    model.words([]);
+    model.script([reply({ text: "Der Wind dreht." })]);
+    const before = model.requests.length;
+    await model.turn(world, "Ich warte.", world.sheets().find((sheet) => sheet.name === "Bjark").id, world.owner.id);
+    assert.match(systemOf(model.requests[before]), /- Kael[\s\S]*Gender: Female/, "once stored it is the sheet's own line");
+  } finally {
+    world.close();
+  }
+}
+{
+  // A companion a player commands is that player's to set: neither told to
+  // set one, nor written by set_npc or by the narration's reading.
+  const { requests, kael, world } = await narratorPrompt({ language: "german", gender: "Unknown", narration: thrice("Kael gähnt. Sie lächelt."), line: "Ich schaue mich um.", keep: true, commanded: true });
+  try {
+    assert.equal(getSheetById(kael.id).gender, "", "the reading never writes a commanded companion");
+    assert.doesNotMatch(systemOf(requests[0]), /call set_npc with name "Kael"/);
+    await world.invoke("set_npc", { name: "Kael", gender: "Male" });
+    assert.equal(getSheetById(kael.id).gender, "", "nor does set_npc");
+  } finally {
+    world.close();
+  }
+}
+{
+  // add_companion: a party companion needs a gender; a guest may stay Unknown.
+  const world = await openWorld({ gameSettings: { tableLanguage: "english", ttsEnabled: false } });
+  try {
+    world.addHero({ name: "Bjark", class: "fighter", level: 1, gender: "Male" });
+    const party = await world.invoke("add_companion", { name: "Kael", class: "rogue", race: "human", level: 1, kind: "party", gender: "Unknown", personality: "Dry." });
+    assert.notEqual(party.ok, true, "refused");
+    assert.equal(party.retry, true);
+    assert.match(party.error, /A party companion needs a gender: call add_companion again with gender Female, Male or Nonbinary/);
+    assert.equal(world.sheets().some((sheet) => sheet.name === "Kael"), false, "nothing was added");
+    const guest = await world.invoke("add_companion", { name: "Sable", class: "rogue", race: "human", level: 1, kind: "guest", gender: "Unknown", personality: "Quiet." });
+    assert.equal(guest.ok, true, guest.error);
+    const told = await world.invoke("add_companion", { name: "Kael", class: "rogue", race: "human", level: 1, kind: "party", gender: "Nonbinary", personality: "Dry." });
+    assert.equal(told.ok, true, told.error);
+  } finally {
+    world.close();
+  }
 }
 
 // ---- the advice prompt ----

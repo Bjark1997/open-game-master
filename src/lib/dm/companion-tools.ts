@@ -379,6 +379,18 @@ export function handleAddCompanion(
     };
   }
 
+  // A new party companion travels and talks with the party from the first
+  // scene, so their gender is set now, never "Unknown" (review of 4edf344e2:
+  // Kael, added Unknown, was "er" and "sie" within the first turn). A guest
+  // for one scene may stay Unknown, as an NPC may; one coming back or from
+  // the roster keeps the sheet they have.
+  if (kind === "party" && args.gender === "Unknown") {
+    return {
+      error: `A party companion needs a gender: call add_companion again with gender Female, Male or Nonbinary, as the story will tell ${args.name}. Nothing was added.`,
+      retry: true,
+    };
+  }
+
   const preset = presetFor(campaign.gameSettings);
   // By id, or by the name of one of the table's own workshop classes.
   const namedClass = findClass(slugify(args.class)) ? null : workshopClassIdNamed(args.class, tableAuthors(campaign.id));

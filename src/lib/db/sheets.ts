@@ -267,7 +267,7 @@ export function setHandLayout(sheetId: string, layout: HandLayout | null): Chara
 // A gender the story settled for a sheet that set none (narrated-gender.ts):
 // written only while the sheet still has none, so a chosen gender is never
 // overwritten.
-export function settleSheetGender(sheetId: string, gender: "Female" | "Male"): CharacterSheet | null {
+export function settleSheetGender(sheetId: string, gender: "Female" | "Male" | "Nonbinary"): CharacterSheet | null {
   getDatabase()
     .prepare(`UPDATE character_sheets SET gender = ?, updated_at = ? WHERE id = ? AND (gender IS NULL OR gender = '')`)
     .run(gender, nowIso(), sheetId);

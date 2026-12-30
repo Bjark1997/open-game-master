@@ -41,6 +41,13 @@ const ARTICLES: Record<string, readonly string[]> = {
   dutch: ["de", "het", "een"],
 };
 
+// Every article above and German's, in any table's language: a name that
+// opens with one ("The Baker", "La tenancière", "El Viejo", "Die Alte") is
+// read only where the whole name opens the sentence, since its first word
+// opens sentences about anyone (review of 4edf344e2: "The guard nods. He
+// waits." was read as The Baker's).
+const ANY_ARTICLE = new Set([...Object.values(ARTICLES).flat(), "der", "die", "das", "ein", "eine"]);
+
 const QUOTED = /["“”„«»‹›][^"“”„«»‹›]*["“”„«»‹›]?/gu;
 const SENTENCES = /[^.!?…\n]+[.!?…]*/gu;
 const WORD = /\p{L}[\p{L}\p{M}]*/gu;
@@ -66,22 +73,27 @@ export function narrationWords(texts: readonly string[], language: string): Narr
 // `others`: the other names of the cast, which keep a sentence from counting.
 export function narratedGender(name: string, narration: NarrationWords, others: readonly string[] = []): "Female" | "Male" | null {
   const subjects = SUBJECTS[narration.language];
-  const first = name.trim().split(/\s+/)[0] ?? "";
+  const written = name.match(WORD) ?? [];
+  const first = written[0] ?? "";
   if (!subjects || !first) {
     return null;
   }
+  // The words the sentence must open with: the first name, or the whole
+  // name when it opens with an article.
+  const opening = ANY_ARTICLE.has(textKey(first)) ? written : [first];
+  const firstNameOf = (other: string) => (other.match(WORD) ?? []).find((word) => !ANY_ARTICLE.has(textKey(word))) ?? "";
   const female = new Set(subjects.female);
   const male = new Set(subjects.male);
   const articles = new Set(ARTICLES[narration.language] ?? []);
-  const cast = new Set(others.map((other) => other.trim().split(/\s+/)[0] ?? "").filter((other) => other && other !== first));
+  const cast = new Set(others.map(firstNameOf).filter((other) => other && !opening.includes(other)));
   // A sentence about the name alone: it opens on the name as written, names
   // no one else, and holds no noun a pronoun could stand for.
   const aboutAlone = (words: readonly string[], keys: readonly string[]) => {
-    const rest = words.slice(1);
-    if (words[0] !== first || rest.some((word) => word === first || cast.has(word) || /^\p{Lu}/u.test(word))) {
+    const rest = words.slice(opening.length);
+    if (opening.some((word, at) => words[at] !== word) || rest.some((word) => opening.includes(word) || cast.has(word) || /^\p{Lu}/u.test(word))) {
       return false;
     }
-    return articles.size ? !keys.slice(1).some((key) => articles.has(key)) : narration.language === "german" || words.length <= 2;
+    return articles.size ? !keys.slice(opening.length).some((key) => articles.has(key)) : narration.language === "german" || rest.length <= 1;
   };
   let she = 0;
   let he = 0;
@@ -108,10 +120,16 @@ export function narratedGender(name: string, narration: NarrationWords, others: 
 }
 
 // How the sheet's line says a gender the sheet does not set: the narration's,
-// to keep, or for a companion with none yet the ask to settle one and keep it.
-export function unsetGenderWords(narrated: "Female" | "Male" | null | undefined, companion: boolean): string {
+// to keep; for an AI party companion with none yet the ask to set one with
+// set_npc before narrating them (review of 4edf344e2: Kael drifted within the
+// first turn, before any reading could settle it; narrated-gender.ts
+// settleCompanionGender); for any other companion the ask to keep one.
+export function unsetGenderWords(narrated: "Female" | "Male" | null | undefined, companion: boolean, sets: string | null = null): string {
   if (narrated) {
     return `Gender: not set; the story so far tells them as ${narrated === "Female" ? "female (she/her)" : "male (he/him)"}, keep it`;
+  }
+  if (sets) {
+    return `Gender: not set; before narrating them, call set_npc with name ${JSON.stringify(sets)} and their gender (Female, Male or Nonbinary) once, then keep it`;
   }
   return companion ? "Gender: not set; once the story shows it, keep it" : "";
 }

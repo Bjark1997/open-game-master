@@ -61,6 +61,7 @@ import type { CharacterSheet } from "@/lib/schemas/sheet";
 import { waypointProperty } from "@/lib/dm/waypoint-logic";
 import { badArguments, type ToolResult } from "@/lib/dm/tool-errors";
 import { containsPhrase, textKey } from "@/lib/language/text-logic";
+import { settleCompanionGender } from "@/lib/dm/narrated-gender";
 import { stepTakenThisExchange } from "@/lib/dm/step-exchange";
 import { fittedText } from "@/lib/dm/fitted-text";
 import { keptByParty, npcStateKeepsInView, npcStateWords } from "@/lib/dm/npc-state-logic";
@@ -303,6 +304,8 @@ export function handleSetNpc(campaign: Campaign, rawArguments: string): ToolResu
     publishRelationshipsUpdated(campaign.id);
   }
   const npc = met.npc;
+  const told = toldGender(args.gender);
+  const companion = told ? settleCompanionGender(campaign, args.name, told) : null;
   const parted = before && args.location ? partedFromParty(campaign, before, args.location) : "";
   return {
     ok: true,
@@ -311,7 +314,7 @@ export function handleSetNpc(campaign: Campaign, rawArguments: string): ToolResu
     ...(npc.agency.goals.session ? { goal: npc.agency.goals.session.text } : {}),
     note: `${npc.name} is tracked as ${npc.attitude}. Their attitude persists until the story or a social_check changes it.${parted}${
       shifted ? ` The party has met them now, and how ${npc.name} feels about each character is tracked from here.` : ""
-    }${untold ? " Their gender is not recorded: pass gender on a set_npc for them (Unknown if the story has not shown it)." : ""}${
+    }${companion ? ` ${companion.name}'s sheet now says ${companion.gender}; keep it.` : ""}${untold ? " Their gender is not recorded: pass gender on a set_npc for them (Unknown if the story has not shown it)." : ""}${
       unknownRace ? ` "${args.race}" is not a race the server knows, so none is recorded; give one of the SRD races (human, elf, dwarf, half-orc...) or omit it.` : ""
     }`,
   };
