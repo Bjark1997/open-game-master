@@ -42,6 +42,13 @@ export const WAITING_TURN_LINE = "{name} looks at you and waits for your answer.
 // reads the very same line, which looked like a game that had hung (review
 // of e633dd29c).
 export const TALKED_AGAIN_LINE = "Everyone is still waiting for what you decide.";
+
+// A tag that names nobody opens on one of these, in the table languages: a
+// line said by "he" or "she" goes to the one person the reply names. A tag
+// that opens on anyone else ("Ein Wächter tritt vor und ruft:") is someone
+// the GM's people are not (review of 4692411c7).
+const PRONOUNS = new Set(["he", "she", "they", "er", "sie", "il", "elle", "ils", "elles", "él", "el", "ella", "ellos", "ellas", "он", "она", "они", "o", "onlar", "lui", "lei", "loro", "ele", "ela", "eles", "elas", "hij", "zij", "ze", "han", "hon", "hun"]);
+const CJK_PRONOUN = /^[他她它]/u;
 export const TABLE_CHANGED_LINE =
   "The GM's dice and changes are on the table, but it gave no narration for them. Go on with your next move.";
 
@@ -154,7 +161,16 @@ function talkedLine(waiting: string, previous: string, t: Say): string {
     { line: t(TALKED_TURN_LINE), was: last === t(TALKED_TURN_LINE) },
     { line: t(TALKED_AGAIN_LINE), was: last === t(TALKED_AGAIN_LINE) },
   ];
-  return kinds.find((kind) => kind.line && !kind.was)?.line ?? t(TALKED_TURN_LINE);
+  // The kind after the one read last, round the three (W, T, AGAIN, W):
+  // review of 4692411c7, so a run of dropped turns moves on each time.
+  const read = kinds.findIndex((kind) => kind.was);
+  for (let step = 1; step <= kinds.length; step += 1) {
+    const kind = kinds[(read + step + kinds.length) % kinds.length];
+    if (kind.line && !kind.was) {
+      return kind.line;
+    }
+  }
+  return t(TALKED_TURN_LINE);
 }
 
 // Who waits on the player in a reply that was dropped: the speaker of its
@@ -198,7 +214,7 @@ function namedIn(text: string, patterns: ReturnType<typeof personPatterns>): Arr
     .sort((a, b) => a.at - b.at);
 }
 
-export function waitingSpeaker(text: string, people: readonly WaitingPerson[]): string {
+export function waitingSpeaker(text: string, people: readonly WaitingPerson[], others: readonly string[] = []): string {
   const lines = [...text.matchAll(QUOTE)];
   const line = lines.at(-1);
   const patterns = personPatterns(people);
@@ -234,7 +250,16 @@ export function waitingSpeaker(text: string, people: readonly WaitingPerson[]): 
     return following[0].name;
   }
   // A tag that names nobody ("Er sieht dich an."): the one person the
-  // reply's narration names at all.
+  // reply's narration names at all, only when it opens on a pronoun (or
+  // there is no tag) and names nobody else at the table either.
+  const blocking = personPatterns(others.filter((name) => name.trim()).map((name) => ({ name })));
+  if (namedIn(tag, blocking).length || (following.length === 0 && /^\s*(?:[,–—-]|\p{Ll})/u.test(after) && namedIn(after, blocking).length)) {
+    return "";
+  }
+  const first = textKey(tag.match(/\p{L}+/u)?.[0] ?? "");
+  if (tag && !PRONOUNS.has(first) && !CJK_PRONOUN.test(tag)) {
+    return "";
+  }
   const narration = text.replace(QUOTE, " ");
   const everyone = new Set(namedIn(narration, patterns).map((entry) => entry.name));
   return everyone.size === 1 ? [...everyone][0] : "";

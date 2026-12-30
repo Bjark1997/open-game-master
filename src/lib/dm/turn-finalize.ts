@@ -9,7 +9,7 @@ import { talkTurnCue } from "@/lib/dm/player-word";
 import { emptyTurnLine, waitingSpeaker, type EmptyTurnPlayer, type WaitingPerson } from "@/lib/dm/empty-turn";
 import { personIsHere } from "@/lib/dm/cast-foes-logic";
 import { aiPlaysSheet } from "@/lib/dm/companion-command";
-import { listCastNpcs } from "@/lib/db/npcs";
+import { listCastNpcs, listNpcs } from "@/lib/db/npcs";
 import { findSpellByName } from "@/lib/content";
 import { allSpellNames, spellLevelOf } from "@/lib/srd/spell-lists";
 import { notReadyReason } from "@/lib/srd/spell-prep";
@@ -192,7 +192,7 @@ export function finalize(context: TurnContext, turn: DmTurn, failed: string, spo
     const talked = talkTurnCue(campaignId) !== "";
     const dropped = turn.narrationParts.join("\n\n");
     const repeatDropped = talked && Boolean(dropped.trim()) && repeatsEarlierNarration(dropped, told);
-    const waiting = repeatDropped ? waitingSpeaker(dropped, gmPlayedPeople(context.campaign, dropped)) : "";
+    const waiting = repeatDropped ? waitingSpeaker(dropped, gmPlayedPeople(context.campaign, dropped), tableNames(context.campaign)) : "";
     // The GM's message before this one, so the same waiting line is never
     // read twice in a row (review of e633dd29c).
     const previous = recentGmMessages(campaignId).at(-1) ?? "";
@@ -404,6 +404,13 @@ export function warmNextTurnFor(campaignId: string) {
   }
 }
 
+// Everyone the table knows by name, player heroes and every NPC included:
+// a tag naming one of them gives the line to them, not to the GM's people
+// (waitingSpeaker, review of 4692411c7).
+function tableNames(campaign: TurnContext["campaign"]): string[] {
+  return [...listSheets(campaign.id).map((sheet) => sheet.name), ...listNpcs(campaign.id).flatMap((npc) => [npc.name, ...npc.aliases])];
+}
+
 // The people the GM plays at this table who could be waiting on the player
 // now (waitingSpeaker): its AI companions who are up and with the party, and
 // the cast it keeps who are alive, awake and where the party is (their place,
@@ -412,6 +419,9 @@ function gmPlayedPeople(campaign: TurnContext["campaign"], told: string): Waitin
   const sheets = listSheets(campaign.id);
   const away = elsewhereBySheet(campaign.id, sheets);
   const npcs = listCastNpcs(campaign.id);
+  // A companion's own row is not among the cast while they travel with the
+  // party (npcs.ts listCastNpcs): its aliases are read from every row.
+  const rows = listNpcs(campaign.id);
   const companions = sheets.filter((sheet) => sheet.isCompanion && !sheet.summon && sheet.currentHp > 0 && !sheet.deathSaves?.dead && !away.has(sheet.id) && aiPlaysSheet(campaign, sheet));
   const place = getCurrentLocation(campaign.id)?.name ?? "";
   const cast = npcs.filter(
@@ -423,7 +433,7 @@ function gmPlayedPeople(campaign: TurnContext["campaign"], told: string): Waitin
       personIsHere({ names: [npc.name, ...npc.aliases], location: npc.location }, place, told),
   );
   return [
-    ...companions.map((sheet) => ({ name: sheet.name, aliases: npcs.filter((npc) => npc.companionSheetId === sheet.id).flatMap((npc) => npc.aliases) })),
+    ...companions.map((sheet) => ({ name: sheet.name, aliases: rows.filter((npc) => npc.companionSheetId === sheet.id).flatMap((npc) => npc.aliases) })),
     ...cast.map((npc) => ({ name: npc.name, aliases: npc.aliases })),
   ];
 }

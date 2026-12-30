@@ -136,6 +136,14 @@ test("who waits: the speaker of the dropped reply's last quoted line, by its tag
   assert.equal(waitingSpeaker('Die Kaelte kriecht in die Knochen. "Brr."', people("Kael")), "", "a word that holds the name is not the name");
   assert.equal(waitingSpeaker('Kael nickt. "Gut."', people("K.el")), "", "a name is read literally, never as a pattern");
   assert.equal(waitingSpeaker('Kael nickt. "Gut."', []), "");
+  // Review of 4692411c7: a tag that opens on someone else, or names anyone
+  // else at the table, never falls back to the one person the reply names.
+  const table = ["Kael", "Bjark", "Mira"];
+  assert.equal(waitingSpeaker('Kael nickt. "Gut." Ein Wächter tritt vor und ruft: "Halt! Wer da?"', people("Kael"), table), "");
+  assert.equal(waitingSpeaker('Kael lehnt sich zurück. "Und?" Bjark sagt: "Ich gehe vor."', people("Kael"), table), "");
+  assert.equal(waitingSpeaker('Kael lehnt sich zurück. "Und?" Bjark sagt: "Ich gehe vor."', people("Kael")), "", "a capitalized subject that is no pronoun");
+  assert.equal(waitingSpeaker('Kael sieht dich lange an.\n\nEr nickt. "Entscheide."', people("Kael"), table), "Kael", "a pronoun's tag still falls back");
+  assert.equal(waitingSpeaker('Kael sieht dich lange an.\n\nShe nods. "Decide."', people("Kael"), table), "Kael");
 });
 
 test("the same waiting line is never read twice in a row", () => {
@@ -146,9 +154,11 @@ test("the same waiting line is never read twice in a row", () => {
   assert.equal(new Set([waiting, talked, again]).size, 3);
   assert.equal(emptyTurnLine([], null, false, t, true, "Kael", waiting), talked);
   assert.equal(emptyTurnLine([], null, false, t, true, "Kael", t(WAITING_TURN_LINE, { name: "Mira" })), talked, "a waiting line of anyone");
-  assert.equal(emptyTurnLine([], null, false, t, true, "Kael", talked), waiting);
+  // Round the three, the next after the one read last (review of 4692411c7).
+  assert.equal(emptyTurnLine([], null, false, t, true, "Kael", talked), again);
+  assert.equal(emptyTurnLine([], null, false, t, true, "Kael", again), waiting);
   assert.equal(emptyTurnLine([], null, false, t, true, "", talked), again);
-  assert.equal(emptyTurnLine([], null, false, t, true, "", again), talked);
+  assert.equal(emptyTurnLine([], null, false, t, true, "", again), talked, "no name: past the waiting line");
   assert.equal(emptyTurnLine([], null, false, t, true, "Kael", `[roll:abc]\n\n${waiting}`), talked, "a roll card above it");
   assert.equal(emptyTurnLine([], null, false, t, true, "Kael", "Der Regen fällt."), waiting, "after a story, the line as it was");
   assert.equal(emptyTurnLine([], null, false, tableT("english"), true, "", TALKED_TURN_LINE), TALKED_AGAIN_LINE);

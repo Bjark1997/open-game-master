@@ -25,7 +25,9 @@ model.pointAt(world);
 const { spokenLine } = await import("../src/lib/dm/speech.ts");
 const { REPEATED_NARRATION_PROMPT, repeatedNarrationPrompt, freshPartOfRepeat } = await import("../src/lib/dm/narration-tidy-logic.ts");
 const { translate } = await import("../src/lib/i18n/translate.ts");
-const { TALKED_TURN_LINE, WAITING_TURN_LINE } = await import("../src/lib/dm/empty-turn.ts");
+const { TALKED_AGAIN_LINE, TALKED_TURN_LINE, WAITING_TURN_LINE } = await import("../src/lib/dm/empty-turn.ts");
+const { companionNpcFor } = await import("../src/lib/db/companion-npcs.ts");
+const { renameNpc } = await import("../src/lib/db/npcs.ts");
 const { patchSheet } = await import("../src/lib/db/sheets.ts");
 
 const hero = world.addHero({ name: "Bjark", class: "fighter", level: 3, gender: "Male" });
@@ -116,6 +118,10 @@ await test("a paragraph whose speech was said before is no fresh part of a repea
   assert.equal(freshPartOfRepeat(nearly, [earlier]), "", "nearly the same line");
   const fresh = `${scene}\n\nSie presst den Lappen auf die Wunde und zieht den Verband fest. „Halt still, Bjark. Das Blut hört gleich auf, ich habe schon Schlimmeres geflickt.“`;
   assert.match(freshPartOfRepeat(fresh, [earlier]), /Sie presst den Lappen/, "new speech stays");
+  // Review of 4692411c7: a refrain under a new event is new.
+  const before = 'Kael sieht sich um. „Wir müssen weiter, bevor es dunkel wird.“ Die Sonne sinkt hinter die Hügel, und die Schatten der Bäume werden lang.';
+  const wolf = `${before}\n\nPlötzlich bricht ein Wolf aus dem Unterholz, die Lefzen gebleckt, und stellt sich knurrend zwischen euch und den Pfad. Kael zieht die Pistole. „Wir müssen weiter, bevor es dunkel wird.“`;
+  assert.match(freshPartOfRepeat(wolf, [before]), /Plötzlich bricht ein Wolf aus dem Unterholz/);
 });
 
 // Review of e633dd29c, MEDIUM 3: the same waiting line twice in a row read
@@ -131,7 +137,8 @@ await test("two dropped repeats in a row never read the same line twice", async 
   model.script([reply({ text: TURN_3 }), reply({ text: TURN_3 })]);
   const sixth = await model.turn(world, spokenLine("kael? hörst du mich überhaupt?"), hero.id, hero.userId);
   assert.notEqual(sixth.content.trim(), fifth.content.trim());
-  assert.match(sixth.content, /Kael sieht dich an und wartet auf deine Antwort\./);
+  // Round the three lines: waiting, plain, then the third (review of 4692411c7).
+  assert.equal(sixth.content.trim(), translate("de", TALKED_AGAIN_LINE));
 });
 
 await test("a companion who is down waits on nobody's answer", async () => {
@@ -143,6 +150,29 @@ await test("a companion who is down waits on nobody's answer", async () => {
   const turn = await model.turn(world, spokenLine("kael, sag doch was"), hero.id, hero.userId);
   assert.doesNotMatch(turn.content, /Kael sieht dich an/, turn.content);
   assert.doesNotMatch(turn.content, new RegExp(translate("de", WAITING_TURN_LINE, { name: "Kael" })));
+});
+
+// Review of 4692411c7, LOW 4: a companion's aliases live on their own row,
+// which the cast leaves out while they travel with the party.
+await test("a companion who waits is found by an alias of their own row", async () => {
+  const kael = world.sheets().find((sheet) => sheet.name === "Kael");
+  patchSheet(kael.id, { currentHp: 10, deathSaves: null });
+  const row = companionNpcFor(kael);
+  assert.ok(row, "Kael has a row");
+  renameNpc(row.id, row.name, ["Der Fremde"]);
+  const PASSAGE = [
+    "Der Regen prasselt auf das Vordach der Schmiede, und das Feuer in der Esse wirft unruhige Schatten über die Werkbank.",
+    "Der Fremde hebt den Blick vom Amboss und mustert dich lange. „Und, Handwerker? Gehen wir heute noch, oder wartest du auf besseres Wetter?“",
+  ].join("\n\n");
+  model.words([TALK]);
+  model.claims([]);
+  model.script([reply({ text: PASSAGE })]);
+  await model.turn(world, spokenLine("wohin denn eigentlich?"), hero.id, hero.userId);
+  model.words([TALK]);
+  model.claims([]);
+  model.script([reply({ text: PASSAGE }), reply({ text: PASSAGE })]);
+  const turn = await model.turn(world, spokenLine("und warum so eilig?"), hero.id, hero.userId);
+  assert.match(turn.content, /Kael sieht dich an und wartet auf deine Antwort\./, turn.content);
 });
 
 model.close();

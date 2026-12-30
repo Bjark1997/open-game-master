@@ -646,8 +646,23 @@ function speechSaidBefore(paragraph: string, earlier: readonly string[]): boolea
     return false;
   }
   const said = earlier.flatMap((previous) => [...previous.matchAll(QUOTE)].map((match) => textKey(quotedText(match)).match(WORD) ?? []));
-  return lines.every((words) => said.some((before) => before.join(" ").includes(words.join(" ")) || sameSentence(words, before)));
+  if (!lines.every((words) => said.some((before) => before.join(" ").includes(words.join(" ")) || sameSentence(words, before)))) {
+    return false;
+  }
+  // A refrain under a new event is new (review of 4692411c7: a wolf breaks
+  // from the brush, and Kael says again they must move on): the paragraph
+  // goes only when its narration is short or was itself told before.
+  const narration = paragraph.replace(QUOTE, " ");
+  if ((textKey(narration).match(WORD) ?? []).length < SHORT_NARRATION_WORDS) {
+    return true;
+  }
+  const told = earlier.flatMap(longSentences);
+  const sentences = longSentences(narration);
+  return sentences.length > 0 && sentences.every((sentence) => told.some((before) => sameSentence(sentence, before)));
 }
+
+// Narration around a line said again that is too short to be a new event.
+const SHORT_NARRATION_WORDS = 12;
 
 export function freshPartOfRepeat(text: string, earlier: readonly string[]): string {
   const kept = text

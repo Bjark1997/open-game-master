@@ -2035,6 +2035,7 @@
     "lib/dm/effects-logic.ts#toLowerCase": [["key",1,"ability abbreviation (tool argument)"],["display",2,"label in a sentence, ability abbreviation shown"]],
     "lib/dm/effects-logic.ts#toUpperCase": [["display",1,"label in a sentence, ability abbreviation shown"]],
     "lib/dm/embedding-reindex.ts#re-word": [["english-source",1,"the embedding library's own English error message"]],
+    "lib/dm/empty-turn.ts#str-list": [["table-language", 1, "PRONOUNS: the third-person subject pronouns of the table languages (he, er, il, él, он, o, ...), read only to let a quoted line's nameless tag (\"Er nickt.\") go to the one person the reply names; a language not listed only reads the plain talked-turn line"]],
     "lib/dm/empty-turn.ts#re-word": [["key",1,"talkedLine: the server's own roll-card marker ([roll:id]) taken off the GM's previous message before it is held against the waiting lines"]],
     "lib/dm/empty-turn.ts#\\w": [["key",1,"the {slot} marks of an English catalog line, filled in with the values given (the English text of a line that has no catalog); reads no name"]],
     "lib/dm/empty-turn.ts#str-key": [["key",1,"tool schema enums and field names, statuses, condition labels and ids (engine vocabulary)"]],
