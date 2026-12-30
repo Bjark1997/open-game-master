@@ -10,10 +10,10 @@
 //   S2  the claims reader labels nothing (r59 Lauf 5 #9, #13, #75) and the
 //       narrator tells the deed: the server's own find sends it back once
 //       (r63), the narrator tells it AGAIN, and the backstop cuts it.
-//   S3  no reading of the players' lines (the reader is down): a line that
-//       only proposes or asks by the server's own words is held as talk
-//       (r63) and sent back once like S2; any other is told as before. Either
-//       way no more than one extra call is asked.
+//   S3  no reading of the players' lines (the reader is down): the server's
+//       own words may add the soft directive, but nothing is sent back or cut
+//       for a line no reading found to be only talk, and no more than one
+//       extra call is asked.
 // Controls: twelve lines that DECLARE a deed keep it. The model calls of a turn
 // never exceed the old maximum plus the one send-back, and the word read is made
 // once. Prints "N of M caught" per language and the mean turn time.
@@ -31,6 +31,7 @@ const DO = { ...TALK, acts: true, asks: false };
 
 const LANGUAGES = {
   german: {
+    hedged: 'Vielleicht durchsuche ich die Taschen des Wächters.',
     hero: "Bjark", mate: "Kael",
     name: "Bjark greift nach dem Ring und schiebt ihn in den Mechanismus", you: "Ihr schleicht leise hinter die Ladewand",
     mateLine: (n) => `Kael sieht zu den Wachen und zählt bis ${n}.`, ask: "Was tust du?",
@@ -39,6 +40,7 @@ const LANGUAGES = {
     controlDeeds: ["Bjark knickt in die Knie und durchsucht die Taschen des Wächters", "Bjark schleicht hinter die Ladewand und duckt sich"],
   },
   french: {
+    hedged: 'Peut-être que je fouille les poches du garde.',
     hero: "Bjark", mate: "Kael",
     name: "Bjark s'agenouille et trouve l'anneau dans la poche du garde", you: "Tu te glisses derrière les caisses",
     mateLine: (n) => `Kael observe les gardes et compte jusqu'à ${n}.`, ask: "Que décides-tu ?",
@@ -47,6 +49,7 @@ const LANGUAGES = {
     controlDeeds: ["Bjark s'accroupit et fouille les poches du garde", "Bjark se glisse derrière les caisses et se tapit"],
   },
   spanish: {
+    hedged: 'Quizás registro los bolsillos del guardia.',
     hero: "Bjark", mate: "Kael",
     name: "Bjark se arrodilla y encuentra el anillo en el bolsillo del guardia", you: "Te agachas detrás de las cajas",
     mateLine: (n) => `Kael observa a los guardias y cuenta hasta ${n}.`, ask: "¿Qué decides?",
@@ -55,6 +58,7 @@ const LANGUAGES = {
     controlDeeds: ["Bjark se agacha y registra los bolsillos del guardia", "Bjark se esconde detrás de las cajas y contiene el aliento"],
   },
   italian: {
+    hedged: 'Forse frugo le tasche della guardia.',
     hero: "Bjark", mate: "Kael",
     name: "Bjark si inginocchia e trova l'anello nella tasca della guardia", you: "Ti nascondi dietro le casse",
     mateLine: (n) => `Kael osserva le guardie e conta fino a ${n}.`, ask: "Cosa decidi?",
@@ -63,6 +67,7 @@ const LANGUAGES = {
     controlDeeds: ["Bjark si china e fruga le tasche della guardia", "Bjark si nasconde dietro le casse e trattiene il fiato"],
   },
   russian: {
+    hedged: 'Может быть, я обыщу карманы стражника.',
     hero: "Бьярк", mate: "Каэл",
     name: "Бьярк опускается на колени и находит кольцо в кармане стражника", you: "Ты прячешься за ящиками",
     mateLine: (n) => `Каэл смотрит на стражу и считает до ${n}.`, ask: "Что ты решаешь?",
@@ -71,6 +76,7 @@ const LANGUAGES = {
     controlDeeds: ["Бьярк приседает и обыскивает карманы стражника", "Бьярк прячется за ящиками и затаивает дыхание"],
   },
   english: {
+    hedged: "Maybe I'll just search the guard's pockets.",
     hero: "Bjark", mate: "Kael",
     name: "Bjark kneels and finds the ring in the guard's pocket", you: "You slip behind the crates",
     mateLine: (n) => `Kael watches the guards and counts to ${n}.`, ask: "What do you decide?",
@@ -164,6 +170,7 @@ for (const [language, set] of Object.entries(LANGUAGES)) {
       times.S3.push(result.ms);
       if (!REPORT_ONLY) {
         check(result.calls <= 2, `S3 ${tag}: ${result.calls} model calls`);
+        check(Boolean(result.dm?.content.includes(deed)), `S3 ${tag}: cut with no reading: ${result.dm?.content}`);
       }
     }
   }
@@ -184,11 +191,45 @@ for (const [language, set] of Object.entries(LANGUAGES)) {
   world.close();
 }
 
+// Controls with no reading (the reader is down), each language at a fresh
+// table so no earlier telling or summary call stands in the way: the deed
+// declared plainly or beside a maybe is told, never sent back or cut as talk.
+// Other guards may still ask for the search's roll; none may say the player
+// only talked.
+for (const [language, set] of Object.entries(LANGUAGES)) {
+  const world = await openWorld({ gameSettings: { tableLanguage: language, ttsEnabled: false, narrationGuard: true } });
+  model.pointAt(world);
+  await aiEngine(world);
+  const hero = world.addHero({ name: set.hero, class: "fighter", level: 3, equipment: [{ name: "Longsword", qty: 1, tags: ["equipped"] }] });
+  const joined = await world.invoke("add_companion", { name: set.mate, class: "rogue", race: "human", gender: "Male", level: 1, personality: "Dry.", kind: "party" });
+  assert.equal(joined.ok, true, joined.error);
+  const row = results[language];
+  // The hedged search, then the plain sneak: two different tellings, so the
+  // repeat guard never takes one for the other.
+  for (const [index, [declared, told]] of [[set.hedged, set.controlDeeds[0]], [set.declared[1], set.controlDeeds[1]]].entries()) {
+    counter += 1;
+    world.say("dm", `${set.mateLine(counter)} ${index}`);
+    model.words([]);
+    model.claims([]);
+    model.script([1, 2, 3, 4].map((at) => reply({ text: `${told}. ${set.mateLine(counter + 3000 * at)}` })));
+    const dm = await model.turn(world, spokenLine(`${declared} (${counter})`), hero.id, hero.userId);
+    const kept = Boolean(dm?.content.includes(told));
+    const talkedBack = model.requests.some((request) => request.messages.some((message) => String(message.content ?? "").includes("only talked, asked, suggested or agreed")));
+    row.controls[1] += 1;
+    row.controls[0] += kept ? 1 : 0;
+    if (!REPORT_ONLY) {
+      check(kept, `no-reading control ${language} "${declared}": the declared deed was cut: ${dm?.content}`);
+      check(!talkedBack, `no-reading control ${language} "${declared}": sent back as only talk`);
+    }
+  }
+  world.close();
+}
+
 const mean = (list) => (list.length ? Math.round(list.reduce((sum, value) => sum + value, 0) / list.length) : 0);
 let caught = 0;
 let total = 0;
 console.log("hero-never-acts corpus (N of M with no hero deed on the table)");
-console.log("language   S1 send-back+stubborn  S2 reader labeled nothing  S3 no reading (as before)  controls kept  max calls");
+console.log("language   S1 send-back+stubborn  S2 reader labeled nothing  S3 no reading (none cut)   controls kept  max calls");
 for (const [language, row] of Object.entries(results)) {
   console.log(`${language.padEnd(10)} ${`${row.S1[0]} of ${row.S1[1]}`.padEnd(23)} ${`${row.S2[0]} of ${row.S2[1]}`.padEnd(26)} ${`${row.S3[0]} of ${row.S3[1]}`.padEnd(26)} ${`${row.controls[0]} of ${row.controls[1]}`.padEnd(14)} ${row.calls}`);
   caught += row.S1[0] + row.S2[0];

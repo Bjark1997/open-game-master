@@ -520,20 +520,37 @@ export function onlyAsked(lines: readonly Pick<WordLine, "content" | "card">[], 
 }
 
 // The words that make a clause a proposal in the table's languages: first
-// person plural put forward ("lass uns", "let's", "podríamos", "давай"),
-// a conditional or a maybe. A proposal asks the others; it does not do.
-const PROPOSAL_MARKER = new RegExp(
-  [
-    String.raw`(?<!\p{L})(?:lass|laß|lasst|laßt)\s+uns(?!\p{L})`,
-    String.raw`(?<!\p{L})(?:wir\s+(?:könnten|sollten|würden)|wollen\s+wir|sollen\s+wir|vielleicht|ich\s+würde\s+(?:sagen|vorschlagen|meinen)|ich\s+schlage\s+vor|wie\s+wäre\s+es)(?!\p{L})`,
-    String.raw`(?<!\p{L})(?:let['’]?s|let\s+us|we\s+(?:could|should|might)|how\s+about|what\s+if|why\s+don['’]t\s+we|shall\s+we|maybe|perhaps|i\s+(?:would|['’]?d)\s+say|i\s+(?:suggest|propose))(?!\p{L})`,
-    String.raw`(?<!\p{L})(?:on\s+(?:pourrait|devrait)|nous\s+(?:pourrions|devrions)|et\s+si|peut-être|cherchons|essayons|je\s+(?:propose|dirais))(?!\p{L})`,
-    String.raw`(?<!\p{L})(?:podr[ií]amos|deber[ií]amos|tendr[ií]amos\s+que|y\s+si|quiz[aá]s?|tal\s+vez|busquemos|intentemos|propongo|yo\s+dir[ií]a)(?!\p{L})`,
-    String.raw`(?<!\p{L})(?:potremmo|dovremmo|e\s+se|forse|magari|cerchiamo|proviamo|propongo|direi)(?!\p{L})`,
-    String.raw`(?<!\p{L})(?:давай(?:те)?|мы\s+могли\s+бы|нам\s+(?:стоит|следует|надо)|может\s+быть|а\s+если|наверное|попробуем|поищем|предлагаю)(?!\p{L})`,
-  ].join("|"),
+// person plural put forward ("lass uns", "let's", "allons", "vamos",
+// "andiamo", "давай", "пойдём"), a conditional of the party ("wir könnten",
+// "podríamos"), a question that suggests ("sollen wir", "should we", "et si",
+// "qué tal si", "che ne dite", "как насчёт"), or a proposal said in the
+// speaker's own voice ("ich würde sagen", "I suggest"). The same kinds of
+// form for every language. A proposal asks the others; it does not do.
+const FIRM_PROPOSAL = [
+  String.raw`(?<!\p{L})(?:lass|laß|lasst|laßt)\s+uns(?!\p{L})`,
+  String.raw`(?<!\p{L})(?:wir\s+(?:könnten|sollten|würden)|(?:wollen|sollen|sollten|könnten)\s+wir|was\s+(?:haltet\s+ihr|hältst\s+du)\s+davon|warum\s+\p{L}+\s+wir\s+(?:\p{L}+\s+)?nicht|ich\s+würde\s+(?:sagen|vorschlagen|meinen)|ich\s+schlage\s+vor|wie\s+wäre\s+es)(?!\p{L})`,
+  String.raw`(?<!\p{L})(?:let['’]?s|let\s+us|we\s+(?:could|should|might)|(?:should|could|shall)\s+we|how\s+about|what\s+if|why\s+don['’]t\s+we|i\s+(?:would|['’]?d)\s+say|i\s+(?:suggest|propose))(?!\p{L})`,
+  String.raw`(?<!\p{L})(?:on\s+(?:pourrait|devrait)|nous\s+(?:pourrions|devrions)|et\s+si|allons|cherchons|essayons|que\s+(?:diriez-vous|dirais-tu)|je\s+(?:propose|dirais))(?!\p{L})`,
+  String.raw`(?<!\p{L})(?:podr[ií]amos|deber[ií]amos|tendr[ií]amos\s+que|y\s+si|qu[eé]\s+tal\s+si|vamos|busquemos|intentemos|propongo|yo\s+dir[ií]a)(?!\p{L})`,
+  String.raw`(?<!\p{L})(?:potremmo|dovremmo|e\s+se|che\s+ne\s+(?:dite|dici)|andiamo|cerchiamo|proviamo|propongo|direi)(?!\p{L})`,
+  String.raw`(?<!\p{L})(?:давай(?:те)?|пойд[её]м(?:те)?|мы\s+могли\s+бы|нам\s+(?:стоит|следует|надо)|а\s+если|как\s+насч[её]т|почему\s+бы\s+(?:нам\s+)?не|попробуем|поищем|предлагаю)(?!\p{L})`,
+];
+// A maybe: a proposal only beside the party or a conditional (HEDGE_WITH),
+// never beside the speaker's own deed ("Vielleicht durchsuche ich die
+// Leiche", "Forse apro la porta").
+const HEDGE = String.raw`(?<!\p{L})(?:vielleicht|maybe|perhaps|peut-être|quiz[aá]s?|tal\s+vez|forse|magari|может\s+быть|наверное)(?!\p{L})`;
+const PROPOSAL_MARKER = new RegExp([...FIRM_PROPOSAL, HEDGE].join("|"), "iu");
+const FIRM_MARKER = new RegExp(FIRM_PROPOSAL.join("|"), "iu");
+const HEDGE_MARKER = new RegExp(HEDGE, "iu");
+// The party or a modal or conditional beside a maybe, in every table language.
+const HEDGE_WITH = new RegExp(
+  String.raw`(?<!\p{L})(?:wir|uns|sollten|könnten|würden|sollen|we|us|should|could|might|shall|nous|on|pourrait|devrait|pourrions|devrions|nosotros|podemos|podríamos|deberíamos|noi|possiamo|potremmo|dovremmo|мы|нам|нас|стоит|можем|могли|надо|следует)(?!\p{L})|\p{L}{2,}(?:amos|emos|imos|iamo)(?!\p{L})`,
   "iu",
 );
+// The speaker's own first person singular, and the proposals said in it,
+// which are no deed of theirs.
+const FIRST_SINGULAR = /(?<!\p{L})(?:ich|i|je|j['’]|moi|yo|io|я)(?!\p{L})/iu;
+const OWN_PROPOSAL = /(?<!\p{L})(?:ich\s+würde\s+(?:sagen|vorschlagen|meinen)|ich\s+schlage\s+vor|i\s+(?:would|['’]?d)\s+say|i\s+(?:suggest|propose)|je\s+(?:propose|dirais)|propongo|yo\s+dir[ií]a|direi|предлагаю)(?!\p{L})/giu;
 
 // Whether every sentence the players wrote since the GM spoke is a proposal
 // (or a one- or two-word yes before one): "Lass uns den Hinterausgang suchen,
@@ -555,24 +572,43 @@ export function onlyProposes(lines: readonly Pick<WordLine, "content" | "card">[
 }
 
 // Whether every line only talks, by the server's own words, in every table
-// language: one of its sentences puts a plan forward (PROPOSAL_MARKER), and
-// each of them does so, asks (a question mark, but not a deed with a tag
-// question: "Ich trete die Tür ein, oder?"), or is a word or two beside them
-// ("Okay.", "Kael"). Stricter than onlyProposes where a sentence that asks
-// nothing has more than one clause: the marker must stand before the end of
-// its first clause of more than two words, so "I search the body, maybe
-// there's a key" and "Ich durchsuche die Leiche, vielleicht ..." are the deed
-// they start with. A question with no marker ("What do I see?", "Kann ich die
-// Truhe öffnen?") is left to the reading: it may be a look or a deed asked
-// leave for. The turn's first call is told the players only talked by this
-// when the one reading of their lines is not in (player-word.ts
-// talkTurnCue); a Hand card or no line is not this.
+// language. Said aloud inside quotes is left out (a proposal quoted beside a
+// deed: '"Wir sollten gehen", sage ich und gehe zur Tür'). One sentence of it
+// puts a plan forward and every sentence does so, asks, or is a word or two
+// beside them ("Okay.", "Kael"). A sentence puts a plan forward when the
+// marker stands before the end of its first clause of more than two words, a
+// maybe only beside the party or a conditional (HEDGE_WITH), and no first
+// person singular is in it but a proposal said in it ("ich würde sagen wir
+// ..."): "I search the body, maybe there's a key", "Vielleicht durchsuche ich
+// die Leiche" and "Lass uns gehen, ich öffne die Tür" are deeds. A sentence
+// asks when it ends on a question mark that is not a deed's tag ("Ich trete
+// die Tür ein, oder?") and no clause of more than two words follows its first
+// one ("Ich greife den Goblin an, vielleicht stirbt er ja?" declares the
+// blow). A question with no proposal in the line ("What do I see?") is left
+// to the reading: it may be a look or a deed asked leave for.
+//
+// Only the soft directive of a turn rests on this (player-word.ts
+// talkTurnCue), never a send-back or a cut; a Hand card or no line is not
+// this.
 export function onlyTalks(lines: readonly Pick<WordLine, "content" | "card">[]): boolean {
   const short = (part: string) => part.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length <= 2;
+  const clausesOf = (sentence: string) => sentence.split(/[,;:–—]+/).map((clause) => clause.trim()).filter((clause) => /[\p{L}\p{N}]/u.test(clause));
   const proposes = (sentence: string) => {
-    const clauses = sentence.split(/[,;:–—]+/).map((clause) => clause.trim());
+    const clauses = clausesOf(sentence);
     const lead = clauses.findIndex((clause) => !short(clause));
-    return lead >= 0 && PROPOSAL_MARKER.test(clauses.slice(0, lead + 1).join(", "));
+    if (lead < 0 || FIRST_SINGULAR.test(sentence.replace(OWN_PROPOSAL, " "))) {
+      return false;
+    }
+    const head = clauses.slice(0, lead + 1).join(", ");
+    return FIRM_MARKER.test(head) || (HEDGE_MARKER.test(head) && HEDGE_WITH.test(sentence));
+  };
+  const asks = (sentence: string) => {
+    if (sentenceKinds(sentence, false, false)[0] !== "question") {
+      return false;
+    }
+    const clauses = clausesOf(sentence);
+    const lead = clauses.findIndex((clause) => !short(clause));
+    return clauses.slice(lead + 1).every(short);
   };
   return (
     lines.length > 0 &&
@@ -581,11 +617,12 @@ export function onlyTalks(lines: readonly Pick<WordLine, "content" | "card">[]):
         return false;
       }
       const sentences = line.content
+        .replace(QUOTED_SPAN, " ")
         .split(/(?<=[.!?…。！？؟\n])\s*/)
         .map((part) => part.trim())
         .filter((part) => /[\p{L}\p{N}]/u.test(part));
-      const talks = sentences.map((part) => proposes(part) || sentenceKinds(part, false, false)[0] === "question");
-      return sentences.some((part) => PROPOSAL_MARKER.test(part)) && sentences.every((part, at) => talks[at] || short(part));
+      const plans = sentences.map(proposes);
+      return plans.some(Boolean) && sentences.every((part, at) => plans[at] || asks(part) || short(part));
     })
   );
 }

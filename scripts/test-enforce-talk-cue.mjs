@@ -102,11 +102,11 @@ await test("a reading that comes after several seconds still reaches the first c
 for (const [language, line] of [
   ["german", "ich würde sagen wir schauen erstmal ob die wachen einen schlüssel haben, oder?"],
   ["german", "vielleicht sollten wir den ring mal in den mechanismus stecken? was meinst du, Kael?"],
-  ["english", "what do you think, Kael, shall we try the ring in the mechanism?"],
+  ["english", "Kael, shall we try the ring in the mechanism? what do you think?"],
   ["french", "et si on mettait l'anneau dans le mécanisme ? qu'en penses-tu ?"],
   ["spanish", "¿y si ponemos el anillo en el mecanismo? ¿qué opinas?"],
   ["italian", "forse dovremmo mettere l'anello nel meccanismo, che ne pensi?"],
-  ["russian", "может быть, вставим кольцо в механизм? что скажешь?"],
+  ["russian", "может быть, нам вставить кольцо в механизм? что скажешь?"],
 ]) {
   await test(`${language}: no reading, and a line that only proposes or asks still gets the directive (${line.slice(0, 24)})`, async () => {
     scene(language, []);

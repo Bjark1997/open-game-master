@@ -773,6 +773,24 @@ export function talkTurnCue(campaignId: string): string {
   return onlyTalks(found.lines.map((line) => ({ content: line.content, card: null }))) ? TALK_ONLY_CUE : "";
 }
 
+// Whether a cut of the hero's deed may rest on the players only talking: the
+// one kept reading of their lines says so, or, at an English table, the line
+// is a bare proposal no read is made of (startTalkRead), as before r63. The
+// server's own words for other lines (onlyTalks) only add the soft directive
+// (talkTurnCue): a deed the reader would have found may hide in them, and the
+// tools let it through with no reading.
+export function talkedForCut(campaignId: string): boolean {
+  const found = talkLines(campaignId);
+  if (!found) {
+    return false;
+  }
+  const reading = keptWordReading(found.campaign, found.text);
+  if (reading) {
+    return declaresNoDeed(reading);
+  }
+  return english(found.campaign) && bareProposal(found.lines);
+}
+
 // Whether the players only talked, reading their lines now when no reading is
 // kept: the one shared, kept read every gate uses (a turn pays for it once),
 // asked here only after the narration told a deed for a hero.

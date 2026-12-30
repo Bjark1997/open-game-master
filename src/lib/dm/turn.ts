@@ -117,7 +117,7 @@ import { resumeBackstop } from "@/lib/dm/backstop-resume";
 import { aiPlaysSheet } from "@/lib/dm/companion-command";
 import { personRunsTable } from "@/lib/dm/enemies-due";
 import { beatClosedUnasked } from "@/lib/dm/ai-gate";
-import { declaredAttackWords, playerOnlyTalked, playerOnlyTalkedRead, talkedHeroes, moveHeldOff, moveUnstated, playerDeclaresDeedInWords, playerEndsTurnInWords, prepareWordFor, snapshotAsksOnly, keptTalkReading, startTalkRead, talkTurnCue, withoutLookedGains, wordsSnapshot } from "@/lib/dm/player-word";
+import { declaredAttackWords, playerOnlyTalked, playerOnlyTalkedRead, talkedHeroes, moveHeldOff, moveUnstated, playerDeclaresDeedInWords, playerEndsTurnInWords, prepareWordFor, snapshotAsksOnly, keptTalkReading, startTalkRead, talkedForCut, withoutLookedGains, wordsSnapshot } from "@/lib/dm/player-word";
 import { declaredAttackPrompt, declaredTurnPrompt } from "@/lib/dm/turn-end-words-logic";
 import {
   narratorKeepsPromptStart,
@@ -1438,10 +1438,12 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       // of this reply) is found by its opening, as the cut at the turn's end
       // finds it (pc-speech-logic.ts heroDeedSentences): sent back once, the
       // narrator tells the moment again without the deed and without what came
-      // of it, where the cut alone left "Das Holz knarrt und splittert".
+      // of it, where the cut alone left "Das Holz knarrt und splittert". Only
+      // the reading of the players' lines decides here, never the server's own
+      // words for them.
       const heroes = sheets.filter((sheet) => !sheet.isCompanion && !aiPlaysSheet(campaign, sheet));
       const told = heroDeedSentences([narration], heroes.map((sheet) => ({ name: sheet.name })), campaign.gameSettings.tableLanguage);
-      if (!told.length || !(talkTurnCue(campaignId) !== "" || (await talkedOnce()))) {
+      if (!told.length || !(await talkedOnce())) {
         return null;
       }
       const opens = textKey(told[0].split(/\s+/)[0] ?? "");
@@ -2842,9 +2844,11 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
         })();
     // The backstop for a turn whose players only talked: whatever the claims
     // reader labeled, a sentence that has the hero do something is cut
-    // (pc-speech-logic.ts heroDeedSentences). The same reading as the turn's
-    // directive and its send-back decides, so a declared deed is never cut.
-    const heroDeeds = talkTurnCue(campaignId) !== "" ? heroDeedSentences(cutParts, heroSheets.map((sheet) => ({ name: sheet.name })), tableLanguage) : [];
+    // (pc-speech-logic.ts heroDeedSentences). The reading of the players'
+    // lines decides, as for the send-back (player-word.ts talkedForCut), never
+    // the server's own words that may add the directive, so a declared deed is
+    // never cut.
+    const heroDeeds = talkedForCut(campaignId) ? heroDeedSentences(cutParts, heroSheets.map((sheet) => ({ name: sheet.name })), tableLanguage) : [];
     if (heroDeeds.length) {
       console.warn(`[dm-turn] turn ${turn.id}: cut ${heroDeeds.length} sentence(s) that told a player's character doing something their player only talked about`);
     }

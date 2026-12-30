@@ -83,14 +83,16 @@ await test("no reading and a line that is no bare proposal or question: no cut",
   assert.ok(dm.content.includes(deed), dm.content);
 });
 
-// r63: the reading came after the first call's wait in 23 of 23 real turns;
-// a line that only proposes or asks is then known by the server's own words.
-await test("no reading, and a line that only proposes and asks: the deed is still cut", async () => {
+// With no reading the server's own words only add the soft directive: a
+// proposal's deed is neither sent back nor cut, since a deed the reader would
+// have found may hide in it (review of r63).
+await test("no reading, and a line that only proposes and asks: nothing is sent back or cut", async () => {
   const line = scene([]);
   const deed = "Bjark greift nach dem Ring und schiebt ihn in den Mechanismus";
   model.script([reply({ text: `${deed}. Kael runzelt die Stirn: \"Bist du sicher?\"` })]);
   const dm = await model.turn(world, spokenLine(line), hero.id, hero.userId);
-  assert.ok(!dm.content.includes(deed), dm.content);
+  assert.ok(dm.content.includes(deed), dm.content);
+  assert.equal(model.requests.length, 1);
 });
 
 // r63: the cut alone left what came of the deed ("Das Holz knarrt und
