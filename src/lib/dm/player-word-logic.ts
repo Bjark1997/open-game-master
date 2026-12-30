@@ -555,20 +555,24 @@ export function onlyProposes(lines: readonly Pick<WordLine, "content" | "card">[
 }
 
 // Whether every line only talks, by the server's own words, in every table
-// language: each sentence puts a plan forward (PROPOSAL_MARKER) or asks
-// (a question mark, but not a deed with a tag question: "Ich trete die Tür
-// ein, oder?"), or is a word or two beside them ("Okay.", "Kael"). Stricter
-// than onlyProposes where a sentence has more than one clause: the first
-// clause of more than two words must carry the marker, so "I search the body,
-// maybe there's a key" and "Ich durchsuche die Leiche, vielleicht ..." are
-// the deed they start with. The turn's first call is told the players only
-// talked by this when the one reading of their lines is not in
-// (player-word.ts talkTurnCue); a Hand card or no line is not this.
+// language: one of its sentences puts a plan forward (PROPOSAL_MARKER), and
+// each of them does so, asks (a question mark, but not a deed with a tag
+// question: "Ich trete die Tür ein, oder?"), or is a word or two beside them
+// ("Okay.", "Kael"). Stricter than onlyProposes where a sentence that asks
+// nothing has more than one clause: the marker must stand before the end of
+// its first clause of more than two words, so "I search the body, maybe
+// there's a key" and "Ich durchsuche die Leiche, vielleicht ..." are the deed
+// they start with. A question with no marker ("What do I see?", "Kann ich die
+// Truhe öffnen?") is left to the reading: it may be a look or a deed asked
+// leave for. The turn's first call is told the players only talked by this
+// when the one reading of their lines is not in (player-word.ts
+// talkTurnCue); a Hand card or no line is not this.
 export function onlyTalks(lines: readonly Pick<WordLine, "content" | "card">[]): boolean {
   const short = (part: string) => part.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length <= 2;
   const proposes = (sentence: string) => {
-    const lead = sentence.split(/[,;:–—]+/).map((clause) => clause.trim()).find((clause) => !short(clause));
-    return Boolean(lead && PROPOSAL_MARKER.test(lead));
+    const clauses = sentence.split(/[,;:–—]+/).map((clause) => clause.trim());
+    const lead = clauses.findIndex((clause) => !short(clause));
+    return lead >= 0 && PROPOSAL_MARKER.test(clauses.slice(0, lead + 1).join(", "));
   };
   return (
     lines.length > 0 &&
@@ -581,7 +585,7 @@ export function onlyTalks(lines: readonly Pick<WordLine, "content" | "card">[]):
         .map((part) => part.trim())
         .filter((part) => /[\p{L}\p{N}]/u.test(part));
       const talks = sentences.map((part) => proposes(part) || sentenceKinds(part, false, false)[0] === "question");
-      return talks.some(Boolean) && sentences.every((part, at) => talks[at] || short(part));
+      return sentences.some((part) => PROPOSAL_MARKER.test(part)) && sentences.every((part, at) => talks[at] || short(part));
     })
   );
 }

@@ -102,7 +102,7 @@ await test("a reading that comes after several seconds still reaches the first c
 for (const [language, line] of [
   ["german", "ich würde sagen wir schauen erstmal ob die wachen einen schlüssel haben, oder?"],
   ["german", "vielleicht sollten wir den ring mal in den mechanismus stecken? was meinst du, Kael?"],
-  ["english", "what do you think, Kael, could the ring fit the mechanism?"],
+  ["english", "what do you think, Kael, shall we try the ring in the mechanism?"],
   ["french", "et si on mettait l'anneau dans le mécanisme ? qu'en penses-tu ?"],
   ["spanish", "¿y si ponemos el anillo en el mecanismo? ¿qué opinas?"],
   ["italian", "forse dovremmo mettere l'anello nel meccanismo, che ne pensi?"],
@@ -114,6 +114,12 @@ for (const [language, line] of [
     assert.ok(lastOf(model.requests[0]).includes(TALK_ONLY_CUE), lastOf(model.requests[0]));
   });
 }
+
+await test("no reading, and a question with no proposal in it (it may be a look): no directive", async () => {
+  scene("german", []);
+  await model.turn(world, `Was sehe ich hinter dem Tor? #${n}`, hero.id, hero.userId);
+  assert.ok(!model.requests.some(cueIn));
+});
 
 await test("english: a deed beside a maybe is no bare proposal, and its reading decides", async () => {
   scene("english", [DO]);
