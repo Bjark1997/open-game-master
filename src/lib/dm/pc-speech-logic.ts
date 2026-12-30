@@ -623,10 +623,71 @@ const PERCEIVE_WORDS: Record<string, readonly string[]> = {
   dutch: ["ziet", "zie", "zien", "hoort", "hoor", "horen", "voelt", "voel", "ruikt", "merkt"],
 };
 
-// The words that make a perception the hero's deed after all: one that joins
-// a second verb to it, and a reflexive right after the verb (looking around).
-const JOINS_DEED = /(?<!\p{L})(?:und|and|et|y|e|и|then|dann|puis|luego|poi|затем)(?!\p{L})/iu;
+// What makes a perception the hero's deed after all (third review of r63):
+// a joining word followed by a second verb the hero carries on ("You feel
+// along the wall and find a lever"), never by a second thing heard or seen
+// ("and voices", "dann Stille", "et des voix"), an article or another subject
+// ("und Kael zieht"); and a reflexive right after the verb only with a word of
+// looking around later on ("Bjark sieht sich im Raum um"), never "Du fühlst
+// dich beobachtet" or "Ihr seht euch an".
+const JOINS_DEED = /^(?:und|and|et|y|e|и|then|dann|puis|luego|poi|затем)$/iu;
 const REFLEXIVE = new Set(["sich", "dich", "euch", "mich", "yourself", "yourselves", "himself", "herself", "toi", "te", "vous", "se", "ti", "vi", "si", "себя"]);
+const LOOKS_AROUND = new Set(["um", "around", "about", "autour", "alrededor", "intorno", "attorno", "redor", "вокруг", "rond", "omkring", "runt"]);
+// After the joining word: an article, a determiner or a pronoun of someone else
+// opens a noun or another subject; a Spanish, Italian or French object
+// pronoun is passed over to the verb it goes with ("y lo desarmas").
+const NOT_CARRIED = new Set([
+  "a", "an", "the", "some", "his", "her", "their", "its", "no", "he", "she", "they", "it", "one", "two", "three",
+  "ein", "eine", "einen", "einem", "einer", "der", "die", "das", "den", "dem", "des", "kein", "keine", "sein", "seine", "er", "sie", "es", "man",
+  "un", "une", "les", "le", "la", "du", "il", "elle", "ils", "elles", "on", "son", "sa", "ses",
+  "el", "los", "las", "una", "uno", "unos", "unas", "su", "sus", "él", "ella", "ellos",
+  "gli", "i", "lui", "lei", "loro",
+  "o", "os", "as", "um", "uma", "ele", "ela",
+  "он", "она", "они", "оно", "его", "её", "их",
+  "een", "de", "het", "hij", "zij", "ze",
+]);
+const OBJECT_CLITIC = new Set(["lo", "los", "le", "les", "me", "te", "se", "nos", "os", "gli", "ne", "ci", "si", "ti", "vi", "li", "l", "y", "en"]);
+// Where the language shows its verbs by their ending, the word after the
+// joining word must have it: the German verb of du, ihr or a name ends on -t,
+// the Russian present and past on their own endings. English "you" never
+// takes an -s ("and voices" is a noun).
+const CARRIED_ENDING: Record<string, RegExp> = {
+  german: /t$/u,
+  russian: /(?:[её]шь|ишь|[её]т|ит|[её]те|ите|ют|ут|ят|ат|л|ла|ли|ло)(?:ся|сь)?$/u,
+};
+
+// Whether a word of the sentence after its verb joins a second deed the hero
+// carries on, read from `from` (the token after the verb).
+function joinsDeed(tokens: readonly string[], from: number, language: string, secondPerson: boolean): boolean {
+  for (let index = from; index < tokens.length - 1; index++) {
+    if (!JOINS_DEED.test(bare(tokens[index]))) {
+      continue;
+    }
+    let next = index + 1;
+    // "y lo desarmas": an object pronoun before the verb; a lone article is
+    // no pronoun ("y lo" at the sentence's end carries nothing).
+    if (language !== "german" && language !== "english" && OBJECT_CLITIC.has(bare(tokens[next]).toLowerCase()) && next < tokens.length - 1) {
+      next += 1;
+    } else if (NOT_CARRIED.has(bare(tokens[next]).toLowerCase())) {
+      continue;
+    }
+    const word = bare(tokens[next]);
+    // A capital is a name or a German noun; the sentence's last word after
+    // the joiner is a thing in a list ("footsteps and voices.").
+    if (!word || /^\p{Lu}/u.test(word) || next === tokens.length - 1 || NOT_CARRIED.has(word.toLowerCase())) {
+      continue;
+    }
+    const ending = CARRIED_ENDING[language];
+    if (ending && !ending.test(word.toLowerCase())) {
+      continue;
+    }
+    if (language === "english" && secondPerson && /[^s]s$/u.test(word.toLowerCase())) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
 
 // The verbs of a gesture the hero makes: a nod, a smile, a shrug, a sigh. It is
 // still theirs and cut at the turn's end, but asks no retelling of its own.
@@ -708,9 +769,11 @@ export function heroDeedSentences(
         continue;
       }
       // The verb right after the subject; a Spanish or Italian clitic's own.
-      const verb = bare(tokens[clitic?.clitics.includes(first) ? 1 : at] ?? "").toLowerCase();
-      const after = bare(tokens[(clitic?.clitics.includes(first) ? 1 : at) + 1] ?? "").toLowerCase();
-      if ((perceives.has(verb) && !JOINS_DEED.test(sentence) && !REFLEXIVE.has(after)) || gestured.has(verb)) {
+      const verbAt = clitic?.clitics.includes(first) ? 1 : at;
+      const verb = bare(tokens[verbAt] ?? "").toLowerCase();
+      const after = bare(tokens[verbAt + 1] ?? "").toLowerCase();
+      const looksAround = REFLEXIVE.has(after) && tokens.slice(verbAt + 2).some((word) => LOOKS_AROUND.has(bare(word).toLowerCase()));
+      if ((perceives.has(verb) && !joinsDeed(tokens, verbAt + 1, language, second.has(first) || clitic?.clitics.includes(first) === true) && !looksAround) || gestured.has(verb)) {
         continue;
       }
       found.push(sentence);

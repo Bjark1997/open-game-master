@@ -96,8 +96,38 @@ for (const [language, text] of [
   ["spanish", "Tú observas el mecanismo y lo desarmas."],
   ["french", "Tu aperçois une clé dans la poche du garde."],
   ["italian", "Tu scorgi una chiave nella tasca della guardia."],
+  ["german", "Du hörst Schritte und ziehst dein Schwert."],
+  ["english", "Bjark hears footsteps and draws his blade."],
+  ["french", "Vous entendez des pas et tirez votre épée."],
+  ["spanish", "Tú oyes pasos y lo sigues hasta la puerta."],
+  ["russian", "Вы слышите шаги и достаёте меч."],
+  ["russian", "Ты слышишь шаги и оборачиваешься к двери."],
 ]) {
-  assert.equal(cut(language, text).length, 1, `${language}: a find or a deed: ${text}`);
+  const names = language === "russian" ? [{ name: "Бьярк" }] : BJARK;
+  assert.equal(cut(language, text, names).length, 1, `${language}: a find or a deed: ${text}`);
+  assert.equal(heroDeedSentences([text], names, language, { gestures: false }).length, 1, `${language}: a find or a deed asks a retelling: ${text}`);
+}
+// A list of things heard or seen, a second subject after the joining word,
+// and a reflexive that is no look around stay the GM's voice (third review of
+// r63): only a verb carried on by the hero after "and" or "then", or a look
+// around (um/around/autour ...), makes the perception a deed.
+for (const [language, text] of [
+  ["german", "Ihr hört Schritte und Stimmen."],
+  ["english", "You hear footsteps and voices."],
+  ["english", "You see a door and a torch."],
+  ["french", "Vous entendez des pas et des voix."],
+  ["russian", "Ты слышишь шаги и голоса."],
+  ["german", "Bjark hört ein Knarren, dann Stille."],
+  ["english", "You hear footsteps, then silence."],
+  ["german", "Ihr hört Schritte und Kael zieht sein Schwert."],
+  ["german", "Du fühlst dich beobachtet."],
+  ["english", "You feel yourself being watched."],
+  ["german", "Ihr seht euch einer Wache gegenüber."],
+  ["german", "Ihr seht euch an."],
+]) {
+  const names = language === "russian" ? [{ name: "Бьярк" }] : BJARK;
+  assert.deepEqual(cut(language, text, names), [], `${language}: no deed: ${text}`);
+  assert.deepEqual(heroDeedSentences([text], names, language, { gestures: false }), [], `${language}: no deed, no retelling: ${text}`);
 }
 for (const [language, text] of [
   ["german", "Bjark nickt langsam."],
