@@ -12,7 +12,7 @@ process.env.DM_COMPACT_THRESHOLD = "120";
 process.env.DM_COMPACT_RETRY_MS = "600000";
 
 const { test, finish } = suite("test-compaction-backlog");
-const { compactHistoryInBackground } = await import("../src/lib/dm/compaction.ts");
+const { compactHistoryInBackground, maybeCompactHistory } = await import("../src/lib/dm/compaction.ts");
 const compact = (campaignId, options = {}, run = undefined) => compactHistoryInBackground(campaignId, run, Date.now(), options);
 const { enqueueDmJob } = await import("../src/lib/dm/queue.ts");
 const { getCampaignSummaryState } = await import("../src/lib/db/campaigns.ts");
@@ -20,6 +20,8 @@ const { listActiveFacts } = await import("../src/lib/db/facts.ts");
 const { ensureOpenChapter } = await import("../src/lib/db/chapters.ts");
 const { captureBoundarySnapshot } = await import("../src/lib/db/snapshots.ts");
 const campaigns = await import("../src/lib/db/campaigns.ts");
+const { runAsUpkeep, raceJobStop } = await import("../src/lib/dm/job-control.ts");
+const { setCampaignSummaryState } = campaigns;
 const { performRollback } = await import("../src/lib/dm/rollback.ts");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -171,6 +173,59 @@ await test("Even a small backlog is folded after enough deferrals with a queue t
   prev.release();
   await prev.done;
   assert.ok(ran >= 1, "it waited for ever");
+});
+
+await test("A new ask made while a facts read from an earlier run was owed is kept when that run is stopped again", async () => {
+  const { world, model } = await table();
+  const id = world.campaignId;
+  const first = held(reply({ text: FACTS }));
+  const second = held(reply({ text: FACTS }));
+  model.script([reply({ text: "First fold." }), first.entry, second.entry, reply({ text: FACTS }), reply({ text: "Second fold." }), reply({ text: FACTS })]);
+  try {
+    compact(id, { evicted: 12 });
+    await until("the facts are asked for", () => model.requests.some(isFacts));
+    const job = busyJob(id);
+    await until("it let go", () => !state(id).inFlight);
+    compact(id, { evicted: 12 });
+    job.release();
+    await job.done;
+    await until("the owed facts are asked for again", () => model.requests.filter(isFacts).length === 2);
+    const again = busyJob(id);
+    await until("it let go again", () => !state(id).inFlight);
+    again.release();
+    await again.done;
+    await until("the second fold", () => getCampaignSummaryState(id).coveredCount === 24 && !state(id).inFlight);
+  } finally {
+    first.release();
+    second.release();
+  }
+  assert.equal(getCampaignSummaryState(id).coveredCount, 24, "the new ask was lost");
+  model.close();
+  world.close();
+});
+
+await test("A summary written for a mark that a chapter close has moved since is not written over it", async () => {
+  const { world, model } = await table();
+  const id = world.campaignId;
+  const answer = held(reply({ text: "A stale fold." }));
+  model.script([answer.entry, reply({ text: FACTS })]);
+  const run = maybeCompactHistory(id, { evicted: 12 });
+  await until("the summary is asked for", () => model.requests.length >= 1);
+  setCampaignSummaryState(id, "", 38);
+  answer.release();
+  await run;
+  assert.deepEqual(getCampaignSummaryState(id), { summary: "", coveredCount: 38 }, "the chapter's summary and mark were overwritten");
+  model.close();
+  world.close();
+});
+
+await test("An upkeep's stop ends a wait that cannot be cancelled itself", async () => {
+  const stop = new AbortController();
+  let stopped = null;
+  const waiting = runAsUpkeep(stop.signal, "gave way.", () => raceJobStop(new Promise(() => {}), (reason) => (stopped = reason)));
+  stop.abort();
+  await Promise.race([waiting, sleep(500)]);
+  assert.equal(stopped, "gave way.");
 });
 
 finish();

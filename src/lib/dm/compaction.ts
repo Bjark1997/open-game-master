@@ -212,11 +212,13 @@ export function compactHistoryInBackground(
   const stop = new AbortController();
   const firm = busy || state.yielded >= MAX_YIELDS || backlog;
   state.stop = firm ? null : stop;
+  const owedBefore = state.owedFacts;
   const gaveWay = () => {
     state.yielded += 1;
-    // A summary already written has folded what was asked for: only the facts
+    // A summary this run wrote has folded what was asked for: only the facts
     // read it owes are left, not the lines folded again.
-    state.pending = merged(state.pending, state.owedFacts ? {} : asked);
+    const folded = state.owedFacts !== null && state.owedFacts !== owedBefore;
+    state.pending = merged(state.pending, folded ? {} : asked);
     console.log(`[compaction] campaign ${campaignId}: gave way to the table's next job; it runs again once the queue is quiet`);
   };
   let work: Promise<boolean>;
@@ -383,6 +385,12 @@ export async function maybeCompactHistory(campaignId: string, options: { evicted
   }
   if (!updated || finishReason === "length") {
     return false;
+  }
+  // A chapter close (or anything else) moved the summary while the model
+  // wrote: this one was built on the old state and would put it back.
+  const now = getCampaignSummaryState(campaignId);
+  if (now.summary !== summary || now.coveredCount !== coveredCount) {
+    return true;
   }
   {
     // Structural protection, not a request: the milestone block is appended
