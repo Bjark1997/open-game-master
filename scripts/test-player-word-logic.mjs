@@ -607,6 +607,33 @@ for (const [text, talks, language] of [
   ["Ich durchsuche die Leiche.", false],
   ["Je fouille le corps.", false],
   ["Die Wachen sehen müde aus.", false],
+  // The Spanish and Italian rows above again at their own tables, so the
+  // dropped pronoun is read (third review of r63).
+  ["¿y si ponemos el anillo en el mecanismo? ¿qué opinas?", true, "spanish"],
+  ["forse dovremmo mettere l'anello nel meccanismo, che ne pensi?", true, "italian"],
+  ["Vamos a mirar la puerta.", true, "spanish"],
+  ["Andiamo a vedere la porta.", true, "italian"],
+  ["¿Qué tal si abrimos la puerta?", true, "spanish"],
+  ["Che ne dite di aprire la porta?", true, "italian"],
+  ["Forse apro la porta.", false, "italian"],
+  ["Quizás abro la puerta.", false, "spanish"],
+  ["Ataco al goblin, ¿quizás muere?", false, "spanish"],
+  // A name or a lone word in -o is no first person; a hedge and the party's
+  // verb make a short proposal; Portuguese hedges like the others; a speech
+  // tag beside quotes is no deed of the speaker's.
+  ["¿Qué tal si vamos al mercado, Pedro?", true, "spanish"],
+  ["Andiamo al mercato, Marco.", true, "italian"],
+  ["Andiamo, presto!", true, "italian"],
+  ["Vamos al mercado, despacio.", true, "spanish"],
+  ["Vamos, Pedro, abro la puerta.", false, "spanish"],
+  ["Наверное, проверим дверь.", true, "russian"],
+  ["Наверное, я проверю дверь.", false, "russian"],
+  ["Talvez possamos abrir a porta.", true, "portuguese"],
+  ["Talvez eu abra a porta.", false, "portuguese"],
+  ['"Lass uns gehen", sage ich leise.', true, "german"],
+  ['"Let\'s go", I say quietly.', true, "english"],
+  ['"Lass uns gehen", sage ich und gehe.', false, "german"],
+  ['"Let\'s go", I say and open the door.', false, "english"],
   ["", false],
 ]) {
   assert.equal(onlyTalks([line(text)], language), talks, text);

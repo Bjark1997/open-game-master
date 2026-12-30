@@ -533,12 +533,13 @@ const FIRM_PROPOSAL = [
   String.raw`(?<!\p{L})(?:on\s+(?:pourrait|devrait)|nous\s+(?:pourrions|devrions)|et\s+si|allons|cherchons|essayons|que\s+(?:diriez-vous|dirais-tu)|je\s+(?:propose|dirais))(?!\p{L})`,
   String.raw`(?<!\p{L})(?:podr[ií]amos|deber[ií]amos|tendr[ií]amos\s+que|y\s+si|qu[eé]\s+tal\s+si|vamos|busquemos|intentemos|propongo|yo\s+dir[ií]a)(?!\p{L})`,
   String.raw`(?<!\p{L})(?:potremmo|dovremmo|e\s+se|che\s+ne\s+(?:dite|dici)|andiamo|cerchiamo|proviamo|propongo|direi)(?!\p{L})`,
+  String.raw`(?<!\p{L})(?:pod[ií]amos|poder[ií]amos|dev[ií]amos|dever[ií]amos|e\s+se|que\s+tal\s+se|tentemos|procuremos|eu\s+diria|sugiro)(?!\p{L})`,
   String.raw`(?<!\p{L})(?:давай(?:те)?|пойд[её]м(?:те)?|мы\s+могли\s+бы|нам\s+(?:стоит|следует|надо)|а\s+если|как\s+насч[её]т|почему\s+бы\s+(?:нам\s+)?не|попробуем|поищем|предлагаю)(?!\p{L})`,
 ];
 // A maybe: a proposal only beside the party or a conditional (HEDGE_WITH),
 // never beside the speaker's own deed ("Vielleicht durchsuche ich die
 // Leiche", "Forse apro la porta").
-const HEDGE = String.raw`(?<!\p{L})(?:vielleicht|maybe|perhaps|peut-être|quiz[aá]s?|tal\s+vez|forse|magari|может\s+быть|наверное)(?!\p{L})`;
+const HEDGE = String.raw`(?<!\p{L})(?:vielleicht|maybe|perhaps|peut-être|quiz[aá]s?|tal\s+vez|forse|magari|talvez|может\s+быть|наверное)(?!\p{L})`;
 const PROPOSAL_MARKER = new RegExp([...FIRM_PROPOSAL, HEDGE].join("|"), "iu");
 const FIRM_MARKER = new RegExp(FIRM_PROPOSAL.join("|"), "iu");
 const HEDGE_MARKER = new RegExp(HEDGE, "iu");
@@ -547,7 +548,7 @@ const HEDGE_MARKER = new RegExp(HEDGE, "iu");
 // party's own verb endings in Spanish, Italian and Russian ("entramos",
 // "vediamo", "вставим").
 const HEDGE_WITH = new RegExp(
-  String.raw`(?<!\p{L})(?:wir|uns|sollten|könnten|würden|sollen|we|us|should|could|might|shall|nous|on|pourrait|devrait|pourrions|devrions|nosotros|podemos|podríamos|deberíamos|noi|possiamo|potremmo|dovremmo|мы|нам|нас|стоит|можем|могли|надо|следует)(?!\p{L})|\p{L}{2,}(?:amos|emos|imos|iamo)(?!\p{L})|\p{Script=Cyrillic}{2,}(?:ем|им|ём)(?!\p{L})`,
+  String.raw`(?<!\p{L})(?:wir|uns|sollten|könnten|würden|sollen|we|us|should|could|might|shall|nous|on|pourrait|devrait|pourrions|devrions|nosotros|podemos|podríamos|deberíamos|noi|possiamo|potremmo|dovremmo|nós|a\s+gente|мы|нам|нас|стоит|можем|могли|надо|следует)(?!\p{L})|\p{L}{2,}(?:amos|emos|imos|iamo)(?!\p{L})|\p{Script=Cyrillic}{2,}(?:ем|им|ём)(?!\p{L})`,
   "iu",
 );
 // Where one clause of a sentence ends and the next begins: a mark, or a word
@@ -557,7 +558,7 @@ const JOINED_CLAUSE = /\s*[,;:–—]+\s*|\s+(?:und|and|et|y|e|и|oder|or|ou|o|a
 // which are no deed of theirs. English "I" is a capital; written small it is
 // read everywhere but at an Italian table, where "i" is an article ("prendere
 // i soldi").
-const FIRST_SINGULAR = /(?<!\p{L})(?:ich|je|moi|yo|io|я)(?!\p{L})|(?<!\p{L})j['’](?=\p{L})/iu;
+const FIRST_SINGULAR = /(?<!\p{L})(?:ich|je|moi|yo|io|eu|я)(?!\p{L})|(?<!\p{L})j['’](?=\p{L})/iu;
 const CAPITAL_I = /(?<!\p{L})I(?!\p{L})/u;
 const SMALL_I = /(?<!\p{L})i(?!\p{L})/u;
 // Spanish, Italian and Portuguese leave the pronoun out: a clause that opens
@@ -574,17 +575,34 @@ const NOT_A_FIRST_PERSON = new Set([
 ]);
 // An -o of three letters or more, not the party's -mo.
 const FIRST_PERSON_ENDING = /^\p{L}{2,}(?<!m)o$/u;
+// A clause's opening marks and the proposal and maybe words before its verb.
+const CLAUSE_OPENING = new RegExp(String.raw`^[\s¿¡"“”«»]*(?:(?:${[...FIRM_PROPOSAL, HEDGE].join("|")})[\s,]*)*`, "iu");
+// A name after the first clause ("Andiamo al mercato, Marco") and a lone word
+// ("Andiamo, presto!", "Vamos al mercado, despacio") are no verb of the
+// speaker's.
 function droppedFirstPerson(sentence: string, language: string): boolean {
   if (!DROPPED_LANGUAGES.has(language)) {
     return false;
   }
-  return sentence.split(JOINED_CLAUSE).some((clause) => {
-    const opening = clause.replace(new RegExp(String.raw`^[\s¿¡"“”«»]*(?:(?:${[...FIRM_PROPOSAL, HEDGE].join("|")})[\s,]*)*`, "iu"), "");
-    const word = textKey(opening.match(/^\p{L}+/u)?.[0] ?? "");
+  return sentence.split(JOINED_CLAUSE).some((clause, at) => {
+    const opening = clause.replace(CLAUSE_OPENING, "");
+    const first = opening.match(/^\p{L}+/u)?.[0] ?? "";
+    if ((at > 0 && /^\p{Lu}/u.test(first)) || !/\p{L}+[^\p{L}]+\p{L}/u.test(opening)) {
+      return false;
+    }
+    const word = textKey(first);
     return FIRST_PERSON_ENDING.test(word) && !NOT_A_FIRST_PERSON.has(word);
   });
 }
-const OWN_PROPOSAL = /(?<!\p{L})(?:ich\s+würde\s+(?:sagen|vorschlagen|meinen)|ich\s+schlage\s+vor|i\s+(?:would|['’]?d)\s+say|i\s+(?:suggest|propose)|je\s+(?:propose|dirais)|propongo|yo\s+dir[ií]a|direi|предлагаю)(?!\p{L})/giu;
+// What stands beside a quote when it only says who speaks and how: the
+// speaker's verb of saying and "I", and up to two words of manner ('"Lass uns
+// gehen", sage ich leise', '"Let's go", I say quietly'). A joining word after
+// it adds a deed ("sage ich und gehe").
+const OWN_SPEECH_TAG = new RegExp(
+  String.raw`^[\s,.;:!?…–—-]*(?:(?:sage|flüstere|rufe|murmle|meine|frage)\s+ich|ich\s+(?:sage|flüstere|rufe|murmle|meine|frage)|i\s+(?:say|said|whisper|whispered|murmur|murmured|call|called|ask|asked)|(?:say|said|whisper|whispered|murmur|murmured|ask|asked)\s+i|je\s+(?:dis|chuchote|murmure|demande)|(?:dis|dit|chuchotai|murmurai|demandai)-je|(?:yo\s+)?(?:digo|susurro|murmuro|pregunto)(?:\s+yo)?|(?:io\s+)?(?:dico|sussurro|mormoro|chiedo)(?:\s+io)?|(?:eu\s+)?(?:digo|sussurro|murmuro|pergunto)(?:\s+eu)?|(?:я\s+)?(?:говорю|шепчу|бормочу|спрашиваю)(?:\s+я)?)(?:\s+(?!(?:und|and|et|y|e|и|then|dann|puis|luego|poi|потом|затем)(?!\p{L}))\p{L}+){0,2}[\s.!?…]*$`,
+  "iu",
+);
+const OWN_PROPOSAL = /(?<!\p{L})(?:ich\s+würde\s+(?:sagen|vorschlagen|meinen)|ich\s+schlage\s+vor|i\s+(?:would|['’]?d)\s+say|i\s+(?:suggest|propose)|je\s+(?:propose|dirais)|propongo|yo\s+dir[ií]a|direi|eu\s+diria|sugiro|предлагаю)(?!\p{L})/giu;
 
 // Whether every sentence the players wrote since the GM spoke is a proposal
 // (or a one- or two-word yes before one): "Lass uns den Hinterausgang suchen,
@@ -642,7 +660,10 @@ export function onlyTalks(lines: readonly Pick<WordLine, "content" | "card">[], 
   };
   const proposes = (sentence: string) => {
     const clauses = clausesOf(sentence);
-    const lead = clauses.findIndex((clause) => !short(clause));
+    // A sentence of short clauses alone is read whole ("Наверное, проверим
+    // дверь.", "Andiamo, presto!").
+    const long = clauses.findIndex((clause) => !short(clause));
+    const lead = long < 0 && words(sentence) >= 2 ? clauses.length - 1 : long;
     if (lead < 0 || firstSingular(sentence)) {
       return false;
     }
@@ -672,7 +693,11 @@ export function onlyTalks(lines: readonly Pick<WordLine, "content" | "card">[], 
       // it; a Say-box line is wholly quoted (speech.ts spokenLine) and is read
       // inside its marks.
       const unquoted = line.content.replace(QUOTED_SPAN, " ");
-      const text = words(unquoted) > 3 ? unquoted : line.content.replace(/["“”«»„]/g, " ");
+      const text = OWN_SPEECH_TAG.test(unquoted)
+        ? (line.content.match(QUOTED_SPAN) ?? []).map((span) => span.replace(/["“”«»„]/g, " ").trim()).join(". ")
+        : words(unquoted) > 3
+          ? unquoted
+          : line.content.replace(/["“”«»„]/g, " ");
       const sentences = text
         .split(/(?<=[.!?…。！？؟\n])\s*/)
         .map((part) => part.trim())
