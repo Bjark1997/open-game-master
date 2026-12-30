@@ -3,6 +3,7 @@
 // Every arm calls exactly what turn.ts calls for the same tool. That is the
 // point: there is one rules engine, and swapping the AI DM for a person
 // swaps the caller, not the game.
+import { aiActorAsk } from "@/lib/dm/ai-actor-ask";
 import { maybeProposeItemChange } from "@/lib/dm/proposal-intercept";
 import { maybeCloseChapter } from "@/lib/dm/chapter-close";
 import { AGENT_MARK } from "@/lib/dm/agent-mark";
@@ -136,7 +137,10 @@ export async function dispatchAdjudication(
   const ready = landed.length ? { ...context, sheets, sheetsById: new Map(sheets.map((sheet) => [sheet.id, sheet])) } : context;
   // A romance rung the call moves, up or down, is told to the table here,
   // at the one door the AI's turn and a person's console share (issue 640).
-  const result = await watchRungs(context.campaign, name, () => dispatchCall(name, sentArguments, ready));
+  const ran = await watchRungs(context.campaign, name, () => dispatchCall(name, sentArguments, ready));
+  // A refusal that says to ask the player, about a character the GM plays,
+  // says the GM decides (ai-actor-ask.ts).
+  const result = aiActorAsk(context.campaign, ran, sentArguments, ready.sheetsById);
   return landed.length ? { ...result, answersLanded: landed } : result;
 }
 

@@ -8,6 +8,7 @@
 // point after 1d4 hours (src/lib/dm/death.ts rollStableTimer).
 //
 // This module must not import mutations.ts (which imports it).
+import { aiPlaysSheet } from "@/lib/dm/companion-command";
 import { recordRoll } from "@/lib/dm/roll-record";
 import { checkParts, checkSaid, dieParts, dieSaid, saidCheckParts, sheetTarget } from "@/lib/roll-parts";
 import { recordSteadied } from "@/lib/dm/last-save";
@@ -191,6 +192,12 @@ export function handleStabilize(
   // the kit to stabilize a creature that has 0 hit points, without needing to
   // make a Wisdom (Medicine) check." The Hand's Stabilize card promises the
   // kit and names no method, and the check was rolled beside an unopened kit.
+  // Whether to try the check instead is the healer's player's to say, or,
+  // for a healer the GM plays, the GM's own (bench r64: Kael, the AI
+  // companion, was told to ask the player, and asked the unconscious hero).
+  const tryCheck = aiPlaysSheet(campaign, healer)
+    ? `${healer.name} is yours to play: no player answers for them, so call stabilize again now without a method, which makes that check.`
+    : "Ask the player whether to try it; if so, call stabilize again without a method.";
   const carried = findCarriedItem(healer.equipment, "healer's kit");
   const method = input.method ?? (carried && (carried.charges ?? HEALERS_KIT_USES) > 0 ? "kit" : "check");
   let kitPatch: FullPatchSheetInput | null = null;
@@ -199,7 +206,7 @@ export function handleStabilize(
     const kit = findCarriedItem(healer.equipment, "healer's kit");
     if (!kit || (kit.charges ?? HEALERS_KIT_USES) <= 0) {
       return {
-        error: `${healer.name} carries no healer's kit with a use left. Without one, stabilizing takes a DC ${STABILIZE_DC} Wisdom (Medicine) check. Ask the player whether to try it; if so, call stabilize again without a method.`,
+        error: `${healer.name} carries no healer's kit with a use left. Without one, stabilizing takes a DC ${STABILIZE_DC} Wisdom (Medicine) check. ${tryCheck}`,
         retry: true,
       };
     }
@@ -214,7 +221,7 @@ export function handleStabilize(
       : false;
     if (!knows) {
       return {
-        error: `${healer.name} does not know Spare the Dying. Without it, stabilizing takes a DC ${STABILIZE_DC} Wisdom (Medicine) check. Ask the player whether to try it; if so, call stabilize again without a method.`,
+        error: `${healer.name} does not know Spare the Dying. Without it, stabilizing takes a DC ${STABILIZE_DC} Wisdom (Medicine) check. ${tryCheck}`,
         retry: true,
       };
     }

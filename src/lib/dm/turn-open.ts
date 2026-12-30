@@ -1,5 +1,6 @@
 // A turn's beginning: the prompt built from the table as it stands, and the
 // turn's row made.
+import { dyingPartyCue } from "@/lib/dm/dying-cue";
 import { settleNarratedGenders } from "@/lib/dm/narrated-gender";
 import { directQuestion } from "@/lib/dm/direct-npc-question";
 import { fightingParty } from "@/lib/dm/party-budget";
@@ -296,7 +297,11 @@ export async function openTurn(
   }
   // The one reading says the players only talked, asked, suggested or agreed:
   // the narrator is told so, last in the prompt.
-  const turnCue = !oocOnly && !pendingWhispers.length && !getActiveEncounter(campaignId) ? talkTurnCue(campaignId) : "";
+  // Out of a fight, a party member dying with an AI companion at hand: that
+  // companion tends them now (dying-cue-logic.ts), in place of the talk note
+  // that had the companions only talk (bench r64).
+  const calm = !oocOnly && !pendingWhispers.length && !getActiveEncounter(campaignId);
+  const turnCue = calm ? (dyingPartyCue(campaign, context.sheets) || talkTurnCue(campaignId)) : "";
 
   // A player answering someone who just spoke to them
   // (src/lib/dm/conversation-logic.ts): the reply is that person's answer,
