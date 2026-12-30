@@ -6,7 +6,8 @@ import { withoutUnconfirmedArrival } from "@/lib/dm/confirmed-travel-arrival";
 import { tableT } from "@/lib/dm/lend-character";
 import { sharedRitualOutcomes } from "@/lib/dm/ritual-outcome";
 import { talkTurnCue } from "@/lib/dm/player-word";
-import { emptyTurnLine, waitingSpeaker, type EmptyTurnPlayer } from "@/lib/dm/empty-turn";
+import { emptyTurnLine, waitingSpeaker, type EmptyTurnPlayer, type WaitingPerson } from "@/lib/dm/empty-turn";
+import { personIsHere } from "@/lib/dm/cast-foes-logic";
 import { aiPlaysSheet } from "@/lib/dm/companion-command";
 import { listCastNpcs } from "@/lib/db/npcs";
 import { findSpellByName } from "@/lib/content";
@@ -191,8 +192,11 @@ export function finalize(context: TurnContext, turn: DmTurn, failed: string, spo
     const talked = talkTurnCue(campaignId) !== "";
     const dropped = turn.narrationParts.join("\n\n");
     const repeatDropped = talked && Boolean(dropped.trim()) && repeatsEarlierNarration(dropped, told);
-    const waiting = repeatDropped ? waitingSpeaker(dropped, gmPlayedNames(context.campaign)) : "";
-    content = emptyTurnLine(turn.conversation, emptyTurnPlayer(context), tableRolls, tableT(context.campaign), talked, waiting);
+    const waiting = repeatDropped ? waitingSpeaker(dropped, gmPlayedPeople(context.campaign, dropped)) : "";
+    // The GM's message before this one, so the same waiting line is never
+    // read twice in a row (review of e633dd29c).
+    const previous = recentGmMessages(campaignId).at(-1) ?? "";
+    content = emptyTurnLine(turn.conversation, emptyTurnPlayer(context), tableRolls, tableT(context.campaign), talked, waiting, previous);
   }
   if (turn.rollIds.length && narrationParts.length > 1) {
     const lastPart = narrationParts[narrationParts.length - 1];
@@ -400,10 +404,26 @@ export function warmNextTurnFor(campaignId: string) {
   }
 }
 
-// The people the GM plays at this table, by name: its AI companions and the
-// cast it keeps, never a player's hero (waitingSpeaker).
-function gmPlayedNames(campaign: TurnContext["campaign"]): string[] {
-  const companions = listSheets(campaign.id).filter((sheet) => sheet.isCompanion && !sheet.summon && aiPlaysSheet(campaign, sheet));
-  const cast = listCastNpcs(campaign.id).filter((npc) => !npc.archived && !npc.companionSheetId);
-  return [...companions.map((sheet) => sheet.name), ...cast.map((npc) => npc.name)];
+// The people the GM plays at this table who could be waiting on the player
+// now (waitingSpeaker): its AI companions who are up and with the party, and
+// the cast it keeps who are alive, awake and where the party is (their place,
+// or with none the dropped reply naming them), never a player's hero.
+function gmPlayedPeople(campaign: TurnContext["campaign"], told: string): WaitingPerson[] {
+  const sheets = listSheets(campaign.id);
+  const away = elsewhereBySheet(campaign.id, sheets);
+  const npcs = listCastNpcs(campaign.id);
+  const companions = sheets.filter((sheet) => sheet.isCompanion && !sheet.summon && sheet.currentHp > 0 && !sheet.deathSaves?.dead && !away.has(sheet.id) && aiPlaysSheet(campaign, sheet));
+  const place = getCurrentLocation(campaign.id)?.name ?? "";
+  const cast = npcs.filter(
+    (npc) =>
+      !npc.archived &&
+      !npc.companionSheetId &&
+      npc.state.condition !== "dead" &&
+      npc.state.condition !== "unconscious" &&
+      personIsHere({ names: [npc.name, ...npc.aliases], location: npc.location }, place, told),
+  );
+  return [
+    ...companions.map((sheet) => ({ name: sheet.name, aliases: npcs.filter((npc) => npc.companionSheetId === sheet.id).flatMap((npc) => npc.aliases) })),
+    ...cast.map((npc) => ({ name: npc.name, aliases: npc.aliases })),
+  ];
 }

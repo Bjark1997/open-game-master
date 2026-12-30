@@ -2036,7 +2036,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
         // "The GM had no answer".
         holdBack();
         turn.conversation.push({ role: "assistant", content: visibleText || "", ...carried });
-        turn.conversation.push({ role: "user", content: repeatedNarrationPrompt(narration, playerLinesSinceDm(campaignId).map((line) => line.content)) });
+        turn.conversation.push({ role: "user", content: repeatedNarrationPrompt(narration, playerLinesSinceDm(campaignId).map((line) => ({ name: (line.characterId ? sheetsById.get(line.characterId)?.name : "") ?? "", text: line.content })), earlierNarrations()) });
         saveDmTurn(turn);
         continue;
       }

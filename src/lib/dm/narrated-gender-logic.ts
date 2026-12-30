@@ -46,7 +46,7 @@ const ARTICLES: Record<string, readonly string[]> = {
 // read only where the whole name opens the sentence, since its first word
 // opens sentences about anyone (review of 4edf344e2: "The guard nods. He
 // waits." was read as The Baker's).
-const ANY_ARTICLE = new Set([...Object.values(ARTICLES).flat(), "der", "die", "das", "ein", "eine"]);
+export const ANY_ARTICLE = new Set([...Object.values(ARTICLES).flat(), "der", "die", "das", "ein", "eine"]);
 
 const QUOTED = /["“”„«»‹›][^"“”„«»‹›]*["“”„«»‹›]?/gu;
 const SENTENCES = /[^.!?…\n]+[.!?…]*/gu;

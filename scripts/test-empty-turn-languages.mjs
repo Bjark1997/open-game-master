@@ -20,7 +20,7 @@ register("./lib/register-alias.mjs", import.meta.url);
 for (const code of ["fr", "es", "de", "zh", "tr", "ru"]) {
   await import(`../src/lib/i18n/${code}-catalog.ts`);
 }
-const { EMPTY_TURN_LINE, RESOLVED_TURN_LINE, TABLE_CHANGED_LINE, TALKED_TURN_LINE, WAITING_TURN_LINE, emptyTurnLine, waitingSpeaker } = await import("../src/lib/dm/empty-turn.ts");
+const { EMPTY_TURN_LINE, RESOLVED_TURN_LINE, TABLE_CHANGED_LINE, TALKED_AGAIN_LINE, TALKED_TURN_LINE, WAITING_TURN_LINE, emptyTurnLine, waitingSpeaker } = await import("../src/lib/dm/empty-turn.ts");
 const { translate } = await import("../src/lib/i18n/translate.ts");
 const { localeOfTableLanguage } = await import("../src/lib/i18n/locale.ts");
 
@@ -89,7 +89,7 @@ test("every line empty-turn.ts gives the table is in every catalog", () => {
     ...[...source.matchAll(/\bt\("((?:[^"\\]|\\.)*)"/g)].map((found) => JSON.parse(`"${found[1]}"`)),
   ];
   assert.ok(keys.length >= 9, `only ${keys.length} lines found`);
-  assert.ok(keys.includes(TALKED_TURN_LINE) && keys.includes(WAITING_TURN_LINE));
+  assert.ok(keys.includes(TALKED_TURN_LINE) && keys.includes(WAITING_TURN_LINE) && keys.includes(TALKED_AGAIN_LINE));
   for (const code of ["fr", "es", "de", "zh", "tr", "ru"]) {
     for (const key of new Set(keys)) {
       assert.notEqual(translate(code, key), key, `${code} has no line for "${key}"`);
@@ -106,14 +106,52 @@ test("German: the talked turn's line, and who waits on the answer, read German",
   assert.notEqual(emptyTurnLine(changed, null, true, t, true, "Kael"), "Kael sieht dich an und wartet auf deine Antwort.");
 });
 
-test("who waits: the person the GM plays whom the dropped reply names last, by first name as written", () => {
-  const told =
-    "Kael betrachtet den Ring. Mira nickt.\n\n\"Vorsichtig\", warnt Kael.\n\nEr sieht dich an. \"Entscheide, Handwerker.\"";
-  assert.equal(waitingSpeaker(told, ["Mira Stahl", "Kael"]), "Kael");
-  assert.equal(waitingSpeaker("Kael nickt. Mira Stahl lacht.", ["Kael", "Mira Stahl"]), "Mira Stahl");
-  assert.equal(waitingSpeaker("Die Kaelte kriecht in die Knochen.", ["Kael"]), "", "a word that holds the name is not the name");
-  assert.equal(waitingSpeaker("Das Tor bleibt zu.", ["Kael"]), "");
-  assert.equal(waitingSpeaker("Kael nickt.", ["K.el"]), "", "a name is read literally, never as a pattern");
+// Review of e633dd29c: the person the reply named last, by the first word
+// of their name, was taken for the one who waits. Now the speaker of the
+// reply's last quoted line, by the line's tag.
+const people = (...names) => names.map((name) => (typeof name === "string" ? { name } : name));
+test("who waits: the speaker of the dropped reply's last quoted line, by its tag", () => {
+  const told = "Kael betrachtet den Ring.\n\n\"Vorsichtig\", warnt Kael.\n\nEr sieht dich an. \"Entscheide, Handwerker.\"";
+  assert.equal(waitingSpeaker(told, people("Mira Stahl", "Kael")), "Kael", "a nameless tag: the one person the narration names");
+  // The tag before the line, not whoever is named after it.
+  assert.equal(waitingSpeaker('Kael fragt: "Was meinst du?" Hinter ihm grunzt Gorrak.', people("Kael", "Gorrak")), "Kael");
+  // A genitive is the name: Kaels, Kael's, Kael’s.
+  assert.equal(waitingSpeaker('Kael nickt. Mira lacht leise. Kaels Blick ruht auf dir: "Und?"', people("Kael", "Mira")), "Kael");
+  assert.equal(waitingSpeaker('Mira laughs. Kael’s gaze rests on you: "Well?"', people("Kael", "Mira")), "Kael");
+  assert.equal(waitingSpeaker('Mira laughs. Kael\'s gaze rests on you: "Well?"', people("Kael", "Mira")), "Kael");
+  // The tag after the line, carrying on in lower case.
+  assert.equal(waitingSpeaker('Mira lehnt am Tor. "Und jetzt?", fragt Kael.', people("Kael", "Mira")), "Kael");
+  assert.equal(waitingSpeaker('Mira lehnt am Tor. "Und jetzt?" Kael grinst.', people("Kael", "Mira")), "Mira", "a new sentence after the line is no tag: the sentence before is");
+  // An article or a title is no name; the rest of a longer name is.
+  assert.equal(waitingSpeaker('Der Wind heult. "Wer da?"', people("Der alte Hauptmann")), "");
+  assert.equal(waitingSpeaker('The door creaks. "Who goes there?"', people("The Baker")), "");
+  assert.equal(waitingSpeaker('Frieda wischt den Tresen ab. "Noch einen?"', people("Wirtin Frieda")), "Wirtin Frieda");
+  assert.equal(waitingSpeaker('Der alte Hauptmann hebt die Hand. "Halt!"', people("Der alte Hauptmann", "Kael")), "Der alte Hauptmann");
+  assert.equal(waitingSpeaker('Die Wirtin seufzt. "Noch einen?"', people({ name: "Frieda", aliases: ["die Wirtin", "Die Wirtin"] })), "Frieda", "an alias");
+  // Two named in the tag: the one it opens on.
+  assert.equal(waitingSpeaker('Kael sieht Mira an: "Und?"', people("Kael", "Mira")), "Kael");
+  assert.equal(waitingSpeaker('Hinter Mira tritt Kael vor: "Und?"', people("Kael", "Mira")), "", "no sure speaker");
+  // Nothing quoted, or nobody sure: no name.
+  assert.equal(waitingSpeaker("Kael nickt. Mira Stahl lacht.", people("Kael", "Mira Stahl")), "", "no line, nobody waits by name");
+  assert.equal(waitingSpeaker('Die Kaelte kriecht in die Knochen. "Brr."', people("Kael")), "", "a word that holds the name is not the name");
+  assert.equal(waitingSpeaker('Kael nickt. "Gut."', people("K.el")), "", "a name is read literally, never as a pattern");
+  assert.equal(waitingSpeaker('Kael nickt. "Gut."', []), "");
+});
+
+test("the same waiting line is never read twice in a row", () => {
+  const t = tableT("german");
+  const waiting = t(WAITING_TURN_LINE, { name: "Kael" });
+  const talked = t(TALKED_TURN_LINE);
+  const again = t(TALKED_AGAIN_LINE);
+  assert.equal(new Set([waiting, talked, again]).size, 3);
+  assert.equal(emptyTurnLine([], null, false, t, true, "Kael", waiting), talked);
+  assert.equal(emptyTurnLine([], null, false, t, true, "Kael", t(WAITING_TURN_LINE, { name: "Mira" })), talked, "a waiting line of anyone");
+  assert.equal(emptyTurnLine([], null, false, t, true, "Kael", talked), waiting);
+  assert.equal(emptyTurnLine([], null, false, t, true, "", talked), again);
+  assert.equal(emptyTurnLine([], null, false, t, true, "", again), talked);
+  assert.equal(emptyTurnLine([], null, false, t, true, "Kael", `[roll:abc]\n\n${waiting}`), talked, "a roll card above it");
+  assert.equal(emptyTurnLine([], null, false, t, true, "Kael", "Der Regen fällt."), waiting, "after a story, the line as it was");
+  assert.equal(emptyTurnLine([], null, false, tableT("english"), true, "", TALKED_TURN_LINE), TALKED_AGAIN_LINE);
 });
 
 console.log(`empty-turn-languages: ${passed} tests passed`);

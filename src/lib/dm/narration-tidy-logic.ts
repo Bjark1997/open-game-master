@@ -634,11 +634,26 @@ export function repeatsEarlierNarration(text: string, earlier: readonly string[]
 // answered from what its tools did (empty-turn.ts), never with an error.
 const FRESH_MIN_WORDS = 15;
 
+// A paragraph whose spoken lines were all said before, word for word or
+// nearly (sameSentence), is no new telling either, however its narration was
+// reworded: bench r64, turn 60, Kael asked the unconscious Bjark again,
+// "Also, Bjark? Wollen wir versuchen, dich zu stabilisieren …", under "Sie
+// hält den Lappen bereit, die gelben Augen schwer" for "Sie deutet auf deinen
+// Körper". Lines too short to count (a cry, "Ja.") decide nothing.
+function speechSaidBefore(paragraph: string, earlier: readonly string[]): boolean {
+  const lines = [...paragraph.matchAll(QUOTE)].map((match) => textKey(quotedText(match)).match(WORD) ?? []).filter((words) => words.length >= MIN_REPEAT_WORDS);
+  if (!lines.length) {
+    return false;
+  }
+  const said = earlier.flatMap((previous) => [...previous.matchAll(QUOTE)].map((match) => textKey(quotedText(match)).match(WORD) ?? []));
+  return lines.every((words) => said.some((before) => before.join(" ").includes(words.join(" ")) || sameSentence(words, before)));
+}
+
 export function freshPartOfRepeat(text: string, earlier: readonly string[]): string {
   const kept = text
     .split(/\n{2,}/)
     .map((paragraph) => paragraph.trim())
-    .filter((paragraph) => paragraph && !repeatsEarlierNarration(paragraph, earlier) && !earlier.some((previous) => previous.includes(paragraph)));
+    .filter((paragraph) => paragraph && !repeatsEarlierNarration(paragraph, earlier) && !earlier.some((previous) => previous.includes(paragraph)) && !speechSaidBefore(paragraph, earlier));
   const fresh = kept.join("\n\n");
   return (fresh.match(WORD) ?? []).length >= FRESH_MIN_WORDS && !repeatsEarlierNarration(fresh, earlier) ? fresh : "";
 }
@@ -823,17 +838,56 @@ export const REPEATED_NARRATION_PROMPT =
 // what is answered now, by someone who already answered the one before.
 const OPENING_WORDS = 10;
 const NEWEST_CHARS = 240;
+// The longest a quoted sentence of the repeat runs before it is cut.
+const QUOTED_SENTENCE_WORDS = 20;
 
-export function repeatedNarrationPrompt(repeat: string, newest: readonly string[]): string {
-  const words = repeat.trim().split(/\s+/).filter(Boolean);
-  const opening = words.slice(0, OPENING_WORDS).join(" ");
-  const line = newest.map((entry) => entry.trim()).filter(Boolean).at(-1) ?? "";
-  const said = line.length > NEWEST_CHARS ? `${line.slice(0, NEWEST_CHARS).trimEnd()}…` : line;
+// The first sentence of the reply that an earlier passage already told
+// (sameSentence, as withoutEarlierPassages compares them): a repeat may open
+// on a new line and paste the old passage under it (review of e633dd29c).
+// With none found, the reply's opening words.
+function repeatedOpening(repeat: string, earlier: readonly string[]): { text: string; cut: boolean; later: boolean } {
+  const told = earlier.flatMap(longSentences);
+  const pieces = (repeat.match(SENTENCE) ?? []).map((piece) => piece.trim()).filter(Boolean);
+  const found = told.length ? pieces.find((piece) => textKey(piece).length >= MIN_REPEAT_CHARS && told.some((before) => sameSentence(textKey(piece).match(WORD) ?? [], before))) : undefined;
+  const words = (found ?? repeat).trim().split(/\s+/).filter(Boolean);
+  const keep = found ? QUOTED_SENTENCE_WORDS : OPENING_WORDS;
+  return { text: words.slice(0, keep).join(" "), cut: words.length > keep, later: Boolean(found) && found !== pieces[0] };
+}
+
+// A player's line as the note quotes it: a leading bracket ("[System] ...",
+// "[OOC]") taken off, so their words never read as the server's own note.
+function defused(line: string): string {
+  const plain = line.replace(/^\s*(?:\[[^\]\n]*\]\s*)+/u, "").replace(/^\s*\[+/u, "").trim();
+  return plain.length > NEWEST_CHARS ? `${plain.slice(0, NEWEST_CHARS).trimEnd()}…` : plain;
+}
+
+// `newest`: the players' lines since the GM last spoke, oldest first, each
+// with the name of the character whose player wrote it ("" for none). At a
+// table of several seats each seat's newest line is named.
+export type NewestLine = string | { name: string; text: string };
+
+export function repeatedNarrationPrompt(repeat: string, newest: readonly NewestLine[], earlier: readonly string[] = []): string {
+  const opening = repeatedOpening(repeat, earlier);
+  const lines = newest.map((entry) => (typeof entry === "string" ? { name: "", text: entry } : entry)).map((entry) => ({ name: entry.name.trim(), text: defused(entry.text) })).filter((entry) => entry.text);
+  const seats = new Map<string, string>();
+  for (const entry of lines) {
+    seats.delete(entry.name);
+    seats.set(entry.name, entry.text);
+  }
+  const named = [...seats].filter(([name]) => name);
+  const many = named.length > 1;
+  const said = many ? named.map(([name, text]) => `${name}: ${JSON.stringify(text)}`).join("; ") : JSON.stringify(lines.at(-1)?.text ?? "");
   return [
     REPEATED_NARRATION_PROMPT,
-    opening ? ` The reply you repeated begins "${opening}${words.length > OPENING_WORDS ? " …" : ""}": write none of its sentences again.` : "",
-    said
-      ? ` The newest line, ${JSON.stringify(said)}, comes after that passage: whoever answers it answers it as said now, knowing what they already said, so they take it as the party's answer and say or do what comes next, or the scene moves on, in new words.`
+    opening.text
+      ? opening.later
+        ? ` The reply you repeated tells again, from "${opening.text}${opening.cut ? " …" : ""}", what you told before: write none of those sentences again.`
+        : ` The reply you repeated begins "${opening.text}${opening.cut ? " …" : ""}": write none of its sentences again.`
+      : "",
+    lines.length
+      ? many
+        ? ` The newest lines, ${said}, come after that passage: whoever answers them answers them as said now, knowing what they already said, so they take them as the party's answer and say or do what comes next, or the scene moves on, in new words.`
+        : ` The newest line, ${said}, comes after that passage: whoever answers it answers it as said now, knowing what they already said, so they take it as the party's answer and say or do what comes next, or the scene moves on, in new words.`
       : "",
   ].join("");
 }

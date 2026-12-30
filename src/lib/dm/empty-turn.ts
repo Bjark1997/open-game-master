@@ -1,5 +1,7 @@
 import type { ChatMessage } from "@/lib/model-client";
 import { textKey } from "@/lib/language/text-logic";
+import { ANY_ARTICLE } from "@/lib/dm/narrated-gender-logic";
+import { QUOTE } from "@/lib/dm/quote-logic";
 
 // What the table reads when a DM turn ends with no narration at all.
 //
@@ -36,6 +38,10 @@ export const TALKED_TURN_LINE = "The party waits on your word. What do you decid
 // the answer, and the table reads that in its own language rather than a
 // note from outside the story.
 export const WAITING_TURN_LINE = "{name} looks at you and waits for your answer.";
+// Read after one of the two above, so a second dropped turn in a row never
+// reads the very same line, which looked like a game that had hung (review
+// of e633dd29c).
+export const TALKED_AGAIN_LINE = "Everyone is still waiting for what you decide.";
 export const TABLE_CHANGED_LINE =
   "The GM's dice and changes are on the table, but it gave no narration for them. Go on with your next move.";
 
@@ -112,7 +118,7 @@ export type EmptyTurnPlayer = {
 
 type ToolCallLike = { id?: string; name?: string; function?: { name?: string; arguments?: unknown } };
 
-export function emptyTurnLine(conversation: ChatMessage[], player?: EmptyTurnPlayer | null, rolled = false, t: Say = english, talked = false, waiting = ""): string {
+export function emptyTurnLine(conversation: ChatMessage[], player?: EmptyTurnPlayer | null, rolled = false, t: Say = english, talked = false, waiting = "", previous = ""): string {
   const outcome = lastActionOutcome(conversation);
   if (outcome?.refusal) {
     return `${t(COULD_NOT, { reason: outcome.refusal })} ${t(CARDS_HINT)}`;
@@ -127,7 +133,7 @@ export function emptyTurnLine(conversation: ChatMessage[], player?: EmptyTurnPla
   // The players only talked: "try again saying what your character does" would
   // ask them for a deed they never meant to declare.
   if (talked) {
-    return waiting ? t(WAITING_TURN_LINE, { name: waiting }) : t(TALKED_TURN_LINE);
+    return talkedLine(waiting, previous, t);
   }
   if (player && player.text.trim()) {
     return explainLooseAction(player, t);
@@ -135,26 +141,103 @@ export function emptyTurnLine(conversation: ChatMessage[], player?: EmptyTurnPla
   return t(EMPTY_TURN_LINE);
 }
 
-// Who waits on the player in a reply that was dropped: of the people the GM
-// plays (`names`: AI companions and the cast), the one the reply names last,
-// by their first name written as it is, or "" with none. Pure.
-export function waitingSpeaker(text: string, names: readonly string[]): string {
-  let found = "";
-  let at = -1;
-  for (const name of names) {
-    const first = name.trim().split(/\s+/)[0] ?? "";
-    if (!first) {
-      continue;
-    }
-    const escaped = first.replace(/[.*+?^$()|[\]{}\\]/g, "\\$&");
-    const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "gu");
-    const last = [...text.matchAll(pattern)].at(-1)?.index ?? -1;
-    if (last > at) {
-      at = last;
-      found = name.trim();
+// Which of the waiting lines a talked turn reads: the one naming who waits,
+// else the plain one, never the kind the GM's previous message already was
+// (`previous`, as the table read it). Pure.
+function talkedLine(waiting: string, previous: string, t: Say): string {
+  const last = previous.replace(/^\s*\[roll:[^\]\n]+\]\s*$/gm, "").trim();
+  const marker = "\u0001";
+  const named = t(WAITING_TURN_LINE, { name: marker }).split(marker).map((piece) => piece.replace(/[.*+?^$()|[\]{}\\]/g, "\\$&"));
+  const waited = new RegExp(`^${named.join(".+")}$`, "u").test(last);
+  const kinds = [
+    { line: waiting ? t(WAITING_TURN_LINE, { name: waiting }) : "", was: waited },
+    { line: t(TALKED_TURN_LINE), was: last === t(TALKED_TURN_LINE) },
+    { line: t(TALKED_AGAIN_LINE), was: last === t(TALKED_AGAIN_LINE) },
+  ];
+  return kinds.find((kind) => kind.line && !kind.was)?.line ?? t(TALKED_TURN_LINE);
+}
+
+// Who waits on the player in a reply that was dropped: the speaker of its
+// last quoted line, of the people the GM plays who are there and up
+// (`people`). Review of e633dd29c: the person the reply named last, by the
+// first word of their name, took "Der alte Hauptmann" for "Der Wind heult",
+// missed "Wirtin Frieda" in "Frieda wischt" and gave Kael's question to
+// Gorrak, grunting after it. Now the line's tag decides: the sentence just
+// before it ("Kaels Blick ruht auf dir:"), else the words right after it
+// when they carry on in lower case ("…?", fragt Kael), else the one person
+// the reply's narration names at all. A name is matched whole, an alias too,
+// with a genitive s; a single word of a longer name counts only capitalized,
+// not an article ("Der", "The"), and not shared. "" with no sure speaker. Pure.
+export type WaitingPerson = { name: string; aliases?: readonly string[] };
+
+const escape = (text: string) => text.replace(/[.*+?^$()|[\]{}\\]/g, "\\$&");
+
+function personPatterns(people: readonly WaitingPerson[]): Array<{ name: string; pattern: RegExp }> {
+  const counted = new Map<string, number>();
+  for (const person of people) {
+    for (const word of new Set(person.name.trim().split(/\s+/).map(textKey))) {
+      counted.set(word, (counted.get(word) ?? 0) + 1);
     }
   }
-  return found;
+  return people.flatMap((person) => {
+    const whole = [person.name, ...(person.aliases ?? [])].map((name) => name.trim()).filter(Boolean);
+    const parts = person.name.trim().split(/\s+/);
+    const single = parts.length > 1 ? parts.filter((word) => word.length >= 3 && /^\p{Lu}/u.test(word) && !ANY_ARTICLE.has(textKey(word)) && counted.get(textKey(word)) === 1) : [];
+    const spellings = [...new Set([...whole, ...single])].sort((a, b) => b.length - a.length);
+    return spellings.length ? [{ name: person.name.trim(), pattern: new RegExp(`(?<![\\p{L}\\p{N}])(?:${spellings.map(escape).join("|")})(?:s|'s|’s)?(?![\\p{L}\\p{N}])`, "gu") }] : [];
+  });
+}
+
+// The people a stretch of narration names, by where the first name stands.
+function namedIn(text: string, patterns: ReturnType<typeof personPatterns>): Array<{ name: string; at: number }> {
+  return patterns
+    .flatMap(({ name, pattern }) => {
+      const at = [...text.matchAll(pattern)][0]?.index;
+      return at === undefined ? [] : [{ name, at }];
+    })
+    .sort((a, b) => a.at - b.at);
+}
+
+export function waitingSpeaker(text: string, people: readonly WaitingPerson[]): string {
+  const lines = [...text.matchAll(QUOTE)];
+  const line = lines.at(-1);
+  const patterns = personPatterns(people);
+  if (!line || line.index === undefined || !patterns.length) {
+    return "";
+  }
+  const start = line.index;
+  const end = start + line[0].length;
+  const previousEnd = lines.length > 1 ? (lines.at(-2)!.index ?? 0) + lines.at(-2)![0].length : 0;
+  // The tag before: the last sentence of the narration since the line before.
+  const before = text.slice(previousEnd, start);
+  const sentences = before.split(/(?<=[.!?…])\s+|\n+/u).map((piece) => piece.trim()).filter(Boolean);
+  const tag = sentences.at(-1) ?? "";
+  const tagged = namedIn(tag, patterns);
+  // The tag after, carrying on from the line in lower case: "…", sagt Kael.
+  const after = text.slice(end).split(/(?<=[.!?…])\s|\n/u)[0] ?? "";
+  const following = /^\s*(?:[,–—-]|\p{Ll})/u.test(after) ? namedIn(after, patterns) : [];
+  // A tag before that hands the line over (a colon, a comma) is the line's;
+  // else a tag after it, else the sentence before.
+  const handsOver = /[:,]\s*$/u.test(before);
+  if (!handsOver && following.length === 1) {
+    return following[0].name;
+  }
+  if (tagged.length === 1) {
+    return tagged[0].name;
+  }
+  if (tagged.length > 1) {
+    // The one the sentence opens on, past an article, is its subject.
+    const lead = tag.slice(0, tagged[0].at).match(/\p{L}+/gu) ?? [];
+    return lead.every((word) => ANY_ARTICLE.has(textKey(word))) ? tagged[0].name : "";
+  }
+  if (following.length === 1) {
+    return following[0].name;
+  }
+  // A tag that names nobody ("Er sieht dich an."): the one person the
+  // reply's narration names at all.
+  const narration = text.replace(QUOTE, " ");
+  const everyone = new Set(namedIn(narration, patterns).map((entry) => entry.name));
+  return everyone.size === 1 ? [...everyone][0] : "";
 }
 
 // Whether a call of the turn that the table sees went through: a result with
