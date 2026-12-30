@@ -66,4 +66,35 @@ assert.equal(cut("german", "Kael nickt. Bjark nickt zurück.", [{ name: "Bjark" 
 assert.equal(cut("german", "Bjark reißt eine Fackel von der Wand. Er schleudert sie auf die Kisten. Kael schweigt.").length, 2, "the pronoun that goes on with the deed goes with it");
 assert.equal(cut("german", "Kael schweigt. Er sieht zu den Wachen. Was tust du?").length, 0, "a pronoun after a companion's sentence is the companion's");
 assert.equal(cut("english", "Bjark steps in. He draws the blade. Kael frowns. She is not sure.").length, 2, "a pronoun is only taken straight after a cut sentence");
+// What the hero perceives is the GM's voice, never a deed (review of r63): the
+// second person or the name with a verb of seeing, hearing, feeling, smelling
+// or noticing. A gesture (a nod, a smile) is still the hero's, cut at the
+// turn's end, but asks no retelling of its own ({ gestures: false }).
+for (const [language, text] of [
+  ["german", "Ihr hört Schritte hinter der Tür."],
+  ["german", "Bjark spürt die Kälte."],
+  ["german", "Du siehst, wie Kael grinst."],
+  ["english", "You hear footsteps."],
+  ["english", "You notice a glint."],
+  ["french", "Vous entendez des pas."],
+  ["spanish", "Oyes pasos. Te fijas en un brillo."],
+  ["italian", "Senti dei passi. Bjark nota un bagliore."],
+  ["russian", "Ты слышишь шаги."],
+]) {
+  const names = language === "russian" ? [{ name: "Бьярк" }] : BJARK;
+  assert.deepEqual(cut(language, text, names), [], `${language}: ${text}`);
+}
+for (const [language, text] of [
+  ["german", "Bjark nickt langsam."],
+  ["english", "Bjark nods."],
+  ["french", "Bjark hoche la tête."],
+  ["spanish", "Bjark asiente."],
+  ["italian", "Bjark annuisce."],
+  ["russian", "Бьярк кивает."],
+]) {
+  const names = language === "russian" ? [{ name: "Бьярк" }] : BJARK;
+  assert.equal(cut(language, text, names).length, 1, `${language}: a gesture is cut at the end: ${text}`);
+  assert.deepEqual(heroDeedSentences([text], names, language, { gestures: false }), [], `${language}: a gesture asks no retelling: ${text}`);
+}
+
 console.log("test-hero-deed-sentences: ok");

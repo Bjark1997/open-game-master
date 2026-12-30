@@ -602,15 +602,49 @@ const OFFER_WORDS: Record<string, readonly string[]> = {
   turkish: [],
 };
 
+// The verbs, right after the subject, of what the hero perceives: seeing,
+// hearing, feeling, smelling, noticing. That is the GM's voice telling the
+// scene, never a deed (review of r63: "Ihr hört Schritte hinter der Tür" was
+// sent back on a turn of talk). The second person and the third, as the
+// sentence tells them.
+const PERCEIVE_WORDS: Record<string, readonly string[]> = {
+  english: ["see", "sees", "saw", "hear", "hears", "heard", "feel", "feels", "felt", "notice", "notices", "noticed", "smell", "smells", "sense", "senses", "spot", "spots", "spotted", "taste", "tastes"],
+  german: ["siehst", "seht", "sieht", "hörst", "hört", "spürst", "spürt", "fühlst", "fühlt", "riechst", "riecht", "bemerkst", "bemerkt", "merkst", "merkt", "erkennst", "erkennt", "erblickst", "erblickt", "lauschst", "lauscht", "schmeckst", "schmeckt", "entdeckst", "entdeckt"],
+  french: ["vois", "voit", "voyez", "entends", "entend", "entendez", "sens", "sent", "sentez", "remarques", "remarque", "remarquez", "aperçois", "aperçoit", "apercevez", "perçois", "perçoit", "percevez", "distingues", "distingue", "distinguez"],
+  spanish: ["ves", "ve", "veis", "ven", "oyes", "oye", "oís", "sientes", "siente", "sentís", "notas", "nota", "notáis", "hueles", "huele", "fijas", "fija", "percibes", "percibe", "escuchas", "escucha", "observas", "observa"],
+  italian: ["vedi", "vede", "vedete", "senti", "sente", "sentite", "noti", "nota", "notate", "avverti", "avverte", "scorgi", "scorge", "odi", "ode", "osservi", "osserva"],
+  portuguese: ["vês", "vê", "veem", "ouves", "ouve", "sentes", "sente", "notas", "nota", "reparas", "repara"],
+  russian: ["видишь", "видит", "видите", "слышишь", "слышит", "слышите", "чувствуешь", "чувствует", "чувствуете", "замечаешь", "замечает", "замечаете", "ощущаешь", "ощущает", "чуешь", "чует"],
+  dutch: ["ziet", "zie", "zien", "hoort", "hoor", "horen", "voelt", "voel", "ruikt", "merkt"],
+};
+
+// The verbs of a gesture the hero makes: a nod, a smile, a shrug, a sigh. It is
+// still theirs and cut at the turn's end, but asks no retelling of its own.
+const GESTURE_WORDS: Record<string, readonly string[]> = {
+  english: ["nod", "nods", "nodded", "smile", "smiles", "smiled", "grin", "grins", "shrug", "shrugs", "sigh", "sighs", "frown", "frowns", "wink", "winks"],
+  german: ["nickst", "nickt", "lächelst", "lächelt", "grinst", "seufzt", "seufzst", "zuckst", "zuckt", "schüttelst", "schüttelt", "runzelst", "runzelt", "zwinkerst", "zwinkert"],
+  french: ["hoches", "hoche", "hochez", "souris", "sourit", "souriez", "soupires", "soupire", "soupirez", "hausses", "hausse", "haussez", "fronces", "fronce"],
+  spanish: ["asientes", "asiente", "sonríes", "sonríe", "suspiras", "suspira", "encoges", "encoge", "frunces", "frunce"],
+  italian: ["annuisci", "annuisce", "annuite", "sorridi", "sorride", "sorridete", "sospiri", "sospira", "scrolli", "scrolla", "aggrotti", "aggrotta"],
+  portuguese: ["acenas", "acena", "sorris", "sorri", "suspiras", "suspira", "encolhes", "encolhe"],
+  russian: ["киваешь", "кивает", "киваете", "улыбаешься", "улыбается", "улыбаетесь", "вздыхаешь", "вздыхает", "пожимаешь", "пожимает", "хмуришься", "хмурится"],
+  dutch: ["knikt", "glimlacht", "grijnst", "zucht"],
+};
+
 const stripOpening = (sentence: string) => sentence.replace(/^[\s*_>#•\-–—]+/u, "");
 const bare = (token: string) => token.replace(/[^\p{L}\p{M}'’-]/gu, "");
 
-// The sentences of `parts` that tell a player's hero doing something.
+// The sentences of `parts` that tell a player's hero doing something. What
+// they perceive is never one; a gesture is, unless `gestures` is false (the
+// send-back, which a nod is not worth a call for).
 export function heroDeedSentences(
   parts: readonly string[],
   heroes: readonly { name: string; aliases?: readonly string[] }[],
   language: string,
+  { gestures = true }: { gestures?: boolean } = {},
 ): string[] {
+  const perceives = new Set(PERCEIVE_WORDS[language] ?? []);
+  const gestured = new Set(gestures ? [] : (GESTURE_WORDS[language] ?? []));
   const names = new Set(
     heroes.flatMap((hero) => [hero.name.trim().split(/\s+/)[0], ...(hero.aliases ?? [])]).filter(Boolean).map((name) => name.toLowerCase()),
   );
@@ -661,6 +695,11 @@ export function heroDeedSentences(
         continue;
       }
       if (/[,:;]$/.test(tokens[at - 1])) {
+        continue;
+      }
+      // The verb right after the subject; a Spanish or Italian clitic's own.
+      const verb = bare(tokens[clitic?.clitics.includes(first) ? 1 : at] ?? "").toLowerCase();
+      if (perceives.has(verb) || gestured.has(verb)) {
         continue;
       }
       found.push(sentence);

@@ -1438,11 +1438,12 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       // of this reply) is found by its opening, as the cut at the turn's end
       // finds it (pc-speech-logic.ts heroDeedSentences): sent back once, the
       // narrator tells the moment again without the deed and without what came
-      // of it, where the cut alone left "Das Holz knarrt und splittert". Only
-      // the reading of the players' lines decides here, never the server's own
-      // words for them.
+      // of it, where the cut alone left "Das Holz knarrt und splittert". What
+      // the hero perceives is never a deed, and a gesture ("Bjark nickt") is
+      // only cut at the end: it is not worth a call. Only the reading of the
+      // players' lines decides here, never the server's own words for them.
       const heroes = sheets.filter((sheet) => !sheet.isCompanion && !aiPlaysSheet(campaign, sheet));
-      const told = heroDeedSentences([narration], heroes.map((sheet) => ({ name: sheet.name })), campaign.gameSettings.tableLanguage);
+      const told = heroDeedSentences([narration], heroes.map((sheet) => ({ name: sheet.name })), campaign.gameSettings.tableLanguage, { gestures: false });
       if (!told.length || !(await talkedOnce())) {
         return null;
       }

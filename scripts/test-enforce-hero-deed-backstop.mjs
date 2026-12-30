@@ -95,6 +95,24 @@ await test("no reading, and a line that only proposes and asks: nothing is sent 
   assert.equal(model.requests.length, 1);
 });
 
+// What the hero hears or sees is the GM's voice: no retelling for it.
+await test("a talk turn whose telling has the party hear footsteps makes one call and keeps it", async () => {
+  const line = scene([TALK]);
+  const told = 'Ihr hört Schritte hinter der Tür. Kael flüstert: "Da kommt wer."';
+  model.script([reply({ text: told }), reply({ text: "Kael zuckt mit den Schultern." })]);
+  const dm = await model.turn(world, spokenLine(line), hero.id, hero.userId);
+  assert.equal(model.requests.length, 1, "one narrator call");
+  assert.ok(dm.content.includes("Ihr hört Schritte") && dm.content.includes("Da kommt wer"), dm.content);
+});
+
+await test("a gesture told for the hero asks no retelling and is cut at the end", async () => {
+  const line = scene([TALK]);
+  model.script([reply({ text: 'Bjark nickt langsam. Kael flüstert: "Dann los, wenn du meinst."' }), reply({ text: "Kael zuckt mit den Schultern." })]);
+  const dm = await model.turn(world, spokenLine(line), hero.id, hero.userId);
+  assert.equal(model.requests.length, 1, "one narrator call");
+  assert.ok(!dm.content.includes("nickt") && dm.content.includes("Dann los"), dm.content);
+});
+
 // r63: the cut alone left what came of the deed ("Das Holz knarrt und
 // splittert, aber das Schloss hält", "Das Metall ist kalt und schwer ..."). A
 // deed sentence the claims reader never labeled is now sent back once, to be
