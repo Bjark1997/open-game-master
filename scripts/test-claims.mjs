@@ -649,6 +649,44 @@ await test("A speaker claim's quote may be the line's opening words: the whole l
   assert.deepEqual(line("…"), [], "an ellipsis alone is no line");
 });
 
+// Review of a69707079: the words around a quoted line may name its speaker,
+// and that may be someone other than the claim's.
+await test("A quote holding narration around one line is that line only where the narration names nobody listed but the claim's speaker.", () => {
+  const text = "Marla lehnt sich zurück. Mira sagt: «Ich gehe vor.» Marla nickt. «Gut.» Sie lächelt. «Schön.»";
+  const ctx = context(text, ALL);
+  const line = (ref, quote) => checkClaims([{ kind: "speaker", ref, quote }], ctx).map((claim) => [claim.line, claim.speaker.name]);
+  assert.deepEqual(line("n1", "Marla lehnt sich zurück. Mira sagt: «Ich gehe vor.»"), [], "the party's Mira says it: not Marla's");
+  assert.deepEqual(line("n1", "Marla nickt. «Gut.»"), [["Gut.", "Marla Venn"]], "narration naming the claim's own speaker");
+  assert.deepEqual(line("n1", "Sie lächelt. «Schön.»"), [["Schön.", "Marla Venn"]], "narration naming nobody");
+  assert.deepEqual(line(mira.id, "Mira sagt: «Ich gehe vor.»"), [["Ich gehe vor.", "Mira"]]);
+  // A newcomer's name the reader proposes is held to the same.
+  assert.deepEqual(
+    checkClaims([{ kind: "speaker", name: "Bruno", quote: "Mira sagt: «Ich gehe vor.»" }], ctx),
+    [],
+    "a proposed speaker takes no line the narration gives a listed person",
+  );
+});
+
+await test("Two speakers never share one line: the one its tag names keeps it, and the other's opening words find the line they open.", () => {
+  const text = "Marla knurrt: «Nein.» Mira: «Nein. Nicht jetzt.»";
+  const ctx = context(text, ALL);
+  const pairs = (claims) => checkClaims(claims, ctx).map((claim) => [claim.line, claim.speaker.name]);
+  const marla = { kind: "speaker", ref: "n1", quote: "Nein." };
+  const mirasLine = { kind: "speaker", ref: mira.id, quote: "Nein." };
+  const expected = [
+    ["Nein.", "Marla Venn"],
+    ["Nein. Nicht jetzt.", "Mira"],
+  ];
+  assert.deepEqual(pairs([marla, mirasLine]), expected);
+  assert.deepEqual(pairs([mirasLine, marla]).sort(), [...expected].sort(), "in either order");
+  // No tag names either: the first keeps it, the second takes no line it was not given.
+  const bare = context("«Nein.» «Nein.»", ALL);
+  const both = checkClaims([{ kind: "speaker", ref: "n1", quote: "Nein." }, { kind: "speaker", ref: "n2", quote: "Nein." }], { ...bare, speakers: ctx.speakers });
+  assert.ok(both.length <= 1, JSON.stringify(both));
+  // The same speaker twice is no clash.
+  assert.deepEqual(pairs([marla, marla]), [["Nein.", "Marla Venn"], ["Nein.", "Marla Venn"]]);
+});
+
 await test("The reader is asked for a line's opening words, no manner for a plain line, and one line of JSON.", () => {
   const system = readerSystem([], true);
   assert.match(system, /"kind":"speaker".*quote is the line's opening words, at most eight, copied from inside its quotation marks/);

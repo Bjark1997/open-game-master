@@ -766,26 +766,87 @@ function listedNamed(speakers: ReadonlyMap<string, Speaker>, name: string): Spea
 // a line's opening words, not the line (the r63 bench: copying each line
 // whole was most of what a read generated), and may close them with an
 // ellipsis; the line they open is stored whole. A quote that holds exactly
-// one marked line, with the words around it, is that line; one spanning two
-// lines is neither. Among lines holding the words, the one they are all of,
-// then the one they open, then the only one: a line found before is found
-// the same, and "No." beside "No. Not yet." is no longer neither.
+// one marked line, with the words around it, is that line, but only when
+// those words name no other listed person or party character (review of
+// a69707079: "Kael lehnt sich zurück. Bjark sagt: „Ich gehe vor.“" is
+// Bjark's line, never Kael's); one spanning two lines is neither. Among lines
+// holding the words, the one they are all of, then the one they open, then
+// the only one: a line found before is found the same, and "No." beside
+// "No. Not yet." is no longer neither. Lines already given to someone else
+// (`taken`) are passed over.
 const ELLIPSIS_ENDS = /^[\s.…]*(?:\.\.\.|…)|(?:\.\.\.|…)[\s.…]*$/gu;
 
-function speakerLine(text: string, quote: string): string | null {
+type QuotedLine = { at: number; end: number; text: string };
+
+function quotedLines(text: string): QuotedLine[] {
+  return [...text.matchAll(QUOTE)].map((match) => ({ at: match.index ?? 0, end: (match.index ?? 0) + match[0].length, text: quotedText(match) }));
+}
+
+function speakerLineAt(lines: readonly QuotedLine[], quote: string, others: ReadonlyMap<string, Speaker>, taken: ReadonlySet<number> = new Set()): number | null {
   const marked = [...quote.trim().matchAll(QUOTE)];
+  if (marked.length === 1 && namedSpeakers(quote, others).size) {
+    return null;
+  }
   const words = squash((marked.length === 1 ? quotedText(marked[0]) : quote).replace(ELLIPSIS_ENDS, ""));
   if (!words) {
     return null;
   }
-  const lines = [...text.matchAll(QUOTE)].map(quotedText).filter((line) => squash(line).includes(words));
-  for (const fits of [(line: string) => squash(line) === words, (line: string) => squash(line).startsWith(words)]) {
-    const found = lines.filter(fits);
+  const holding = lines.flatMap((line, at) => (!taken.has(at) && squash(line.text).includes(words) ? [at] : []));
+  for (const fits of [(at: number) => squash(lines[at].text) === words, (at: number) => squash(lines[at].text).startsWith(words)]) {
+    const found = holding.filter(fits);
     if (found.length) {
       return found.length === 1 ? found[0] : null;
     }
   }
-  return lines.length === 1 ? lines[0] : null;
+  return holding.length === 1 ? holding[0] : null;
+}
+
+// Everyone listed who is not this speaker: the people a quote's narration
+// must not name for the line to be theirs.
+function othersThan(speaker: Speaker, listed: ReadonlyMap<string, Speaker>): Map<string, Speaker> {
+  return new Map([...listed].filter(([, other]) => textKey(other.name) !== textKey(speaker.name) && (!speaker.id || other.id !== speaker.id)));
+}
+
+// Who a line's tag names: the listed people the narration just before it
+// names, back to the line before, or else just after it, up to the next.
+function taggedBy(text: string, lines: readonly QuotedLine[], at: number, listed: ReadonlyMap<string, Speaker>): Set<string> {
+  const before = namedSpeakers(text.slice(at > 0 ? lines[at - 1].end : 0, lines[at].at), listed);
+  const named = before.size ? before : namedSpeakers(text.slice(lines[at].end, lines[at + 1]?.at ?? text.length), listed);
+  return new Set([...named.values()].map((speaker) => textKey(speaker.name)));
+}
+
+// Two speakers never share one line (review of a69707079: "Kael knurrt:
+// „Nein.“ Mira: „Nein. Nicht jetzt.“" gave both "Nein." to Kael and Mira).
+// The speaker the line's tag names keeps it, else the first claim; the other
+// is found again among the lines nobody holds, and with none is left out.
+function oneSpeakerALine(
+  placed: Array<{ claim: Extract<NarrationClaim, { kind: "speaker" }>; at: number; quote: string; others: Map<string, Speaker> }>,
+  text: string,
+  lines: readonly QuotedLine[],
+  listed: ReadonlyMap<string, Speaker>,
+): Set<Extract<NarrationClaim, { kind: "speaker" }>> {
+  const dropped = new Set<Extract<NarrationClaim, { kind: "speaker" }>>();
+  const sharing = (entry: (typeof placed)[number]) =>
+    placed.filter((other) => other !== entry && !dropped.has(other.claim) && other.at === entry.at && textKey(other.claim.speaker.name) !== textKey(entry.claim.speaker.name));
+  for (const entry of placed) {
+    if (dropped.has(entry.claim) || !sharing(entry).length) {
+      continue;
+    }
+    const tagged = taggedBy(text, lines, entry.at, listed);
+    const group = [entry, ...sharing(entry)];
+    const keeper = group.find((member) => tagged.has(textKey(member.claim.speaker.name))) ?? group[0];
+    for (const member of group.filter((other) => textKey(other.claim.speaker.name) !== textKey(keeper.claim.speaker.name))) {
+      const taken = new Set(placed.filter((other) => other !== member && !dropped.has(other.claim)).map((other) => other.at));
+      const again = speakerLineAt(lines, member.quote, member.others, taken);
+      if (again === null) {
+        dropped.add(member.claim);
+      } else {
+        member.at = again;
+        member.claim.line = lines[again].text;
+      }
+    }
+  }
+  return dropped;
 }
 
 // The second person, in the table's languages: the reader is told that
@@ -835,6 +896,17 @@ export function checkClaims(raw: readonly unknown[], context: ClaimContext): Nar
   const text = squash(context.text);
   const asked = new Set(context.kinds);
   const kept: NarrationClaim[] = [];
+  // The passage's quoted lines, the people listed (speakers and the party)
+  // and the speaker claims placed on a line, for oneSpeakerALine.
+  // Read only when a speaker claim is: a caller asking no speakers may
+  // leave them out.
+  const lines = asked.has("speaker") ? quotedLines(context.text) : [];
+  const listed = new Map<string, Speaker>(
+    asked.has("speaker")
+      ? [...(context.speakers ?? []), ...[...(context.party ?? [])].map(([id, name]): [string, Speaker] => [`party:${id}`, { kind: "pc", id, name }])]
+      : [],
+  );
+  const placed: Parameters<typeof oneSpeakerALine>[0] = [];
   for (const entry of raw) {
     const parsed = claimSchema.safeParse(entry);
     if (!parsed.success) {
@@ -994,15 +1066,20 @@ export function checkClaims(raw: readonly unknown[], context: ClaimContext): Nar
         const named = claim.name ? listedNamed(context.speakers, claim.name) : undefined;
         const speaker = (claim.ref ? context.speakers.get(claim.ref) : undefined) ?? named;
         const proposed: Speaker | undefined = !speaker && claim.name && !claim.ref ? { kind: "npc", id: "", name: claim.name, proposed: true } : undefined;
-        const line = speaker || proposed ? speakerLine(context.text, claim.quote) : null;
-        if (line && (speaker || proposed)) {
-          kept.push({ kind: "speaker", line, speaker: (speaker ?? proposed) as Speaker, ...(claim.how ? { how: claim.how } : {}) });
+        const who = speaker ?? proposed;
+        const others = who ? othersThan(who, listed) : new Map<string, Speaker>();
+        const at = who ? speakerLineAt(lines, claim.quote, others) : null;
+        if (who && at !== null) {
+          const spoken: Extract<NarrationClaim, { kind: "speaker" }> = { kind: "speaker", line: lines[at].text, speaker: who, ...(claim.how ? { how: claim.how } : {}) };
+          kept.push(spoken);
+          placed.push({ claim: spoken, at, quote: claim.quote, others });
         }
         break;
       }
     }
   }
-  return kept;
+  const dropped = oneSpeakerALine(placed, context.text, lines, listed);
+  return dropped.size ? kept.filter((claim) => claim.kind !== "speaker" || !dropped.has(claim)) : kept;
 }
 
 const count = (text: string, pattern: RegExp) => text.match(pattern)?.length ?? 0;
