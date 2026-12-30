@@ -133,6 +133,8 @@ function milestoneBlock(campaignId: string, coveredThroughSeq: number): string {
 // rather than wait for ever.
 const COMPACT_RETRY_MS = Number(process.env.DM_COMPACT_RETRY_MS || 10 * 60_000);
 const MAX_YIELDS = 3;
+// Asked for this many times while the queue never ran dry: it runs beside it.
+const MAX_DEFERRALS = 8;
 const YIELD_REASON = "the history's compaction gave way to the table's next job.";
 
 type CompactRun = (campaignId: string, options?: { evicted?: number }) => Promise<boolean>;
@@ -147,6 +149,10 @@ type CompactionState = {
   stop: AbortController | null;
   // Runs stopped by a job since the last one that finished.
   yielded: number;
+  // Asks put off because the queue had work, since the last start.
+  deferred: number;
+  // Counts rewinds: a run of an older one writes nothing more.
+  generation: number;
   run: CompactRun;
   // A facts read a job stopped, after its summary was written.
   owedFacts: { transcript: string; batch: ChunkableMessage[] } | null;
@@ -160,7 +166,7 @@ function compactionState(campaignId: string): CompactionState {
   const map = (globalThis.__odmCompaction ??= new Map<string, CompactionState>());
   let state = map.get(campaignId);
   if (!state) {
-    state = { inFlight: false, failedAt: 0, pending: null, stop: null, yielded: 0, run: maybeCompactHistory, owedFacts: null };
+    state = { inFlight: false, failedAt: 0, pending: null, stop: null, yielded: 0, deferred: 0, generation: 0, run: maybeCompactHistory, owedFacts: null };
     map.set(campaignId, state);
   }
   return state;
@@ -184,22 +190,33 @@ export function compactHistoryInBackground(
 ): boolean {
   const state = compactionState(campaignId);
   state.run = run;
-  if (dmQueueDepth(campaignId) > 0) {
-    state.pending = merged(state.pending, options);
+  const asked = merged(state.pending, options);
+  const backlog = (asked.evicted ?? 0) >= COMPACT_BATCH_MAX;
+  // A queue that never runs dry would starve it: a backlog past one run's
+  // batch, or enough asks put off, runs beside the jobs.
+  const busy = dmQueueDepth(campaignId) > 0;
+  if (busy && !backlog && state.deferred < MAX_DEFERRALS) {
+    state.pending = asked;
+    state.deferred += 1;
     return false;
   }
   if (state.inFlight || now - state.failedAt < COMPACT_RETRY_MS) {
+    if (busy) {
+      state.pending = asked;
+    }
     return false;
   }
-  const asked = merged(state.pending, options);
   state.pending = null;
+  state.deferred = 0;
   state.inFlight = true;
   const stop = new AbortController();
-  const firm = state.yielded >= MAX_YIELDS || (asked.evicted ?? 0) >= COMPACT_BATCH_MAX;
+  const firm = busy || state.yielded >= MAX_YIELDS || backlog;
   state.stop = firm ? null : stop;
   const gaveWay = () => {
     state.yielded += 1;
-    state.pending = merged(state.pending, asked);
+    // A summary already written has folded what was asked for: only the facts
+    // read it owes are left, not the lines folded again.
+    state.pending = merged(state.pending, state.owedFacts ? {} : asked);
     console.log(`[compaction] campaign ${campaignId}: gave way to the table's next job; it runs again once the queue is quiet`);
   };
   let work: Promise<boolean>;
@@ -210,7 +227,8 @@ export function compactHistoryInBackground(
   }
   void work
     .then((ok) => {
-      if (stop.signal.aborted) {
+      // A run that ignored the stop and finished its work gave nothing way.
+      if (stop.signal.aborted && !ok) {
         gaveWay();
         return;
       }
@@ -241,7 +259,9 @@ export function compactHistoryInBackground(
 export function forgetCompactionOwed(campaignId: string): void {
   const state = globalThis.__odmCompaction?.get(campaignId);
   if (state) {
+    state.generation += 1;
     state.owedFacts = null;
+    state.pending = null;
   }
 }
 
@@ -268,12 +288,19 @@ export async function maybeCompactHistory(campaignId: string, options: { evicted
   }
   // A facts read a job stopped is read before anything new is folded.
   const state = compactionState(campaignId);
+  const generation = state.generation;
+  const current = () => state.generation === generation;
   const owed = state.owedFacts;
   if (owed) {
-    if (!(await extractCharacterEvents(campaign, owed.transcript, owed.batch))) {
+    if (!(await extractCharacterEvents(campaign, owed.transcript, owed.batch, current))) {
       return false;
     }
-    state.owedFacts = null;
+    if (current()) {
+      state.owedFacts = null;
+    }
+  }
+  if (!current()) {
+    return true;
   }
   const total = countMessages(campaignId);
   const { summary, coveredCount } = getCampaignSummaryState(campaignId);
@@ -351,6 +378,9 @@ export async function maybeCompactHistory(campaignId: string, options: { evicted
   // it. Kept, it replaced the whole one and moved the mark past lines
   // nothing then covered (audit 2026-12-06, D4). Left as an empty reply is:
   // the summary and the mark stay, and the fold is tried again later.
+  if (!current()) {
+    return true;
+  }
   if (!updated || finishReason === "length") {
     return false;
   }
@@ -364,9 +394,24 @@ export async function maybeCompactHistory(campaignId: string, options: { evicted
     const block = milestoneBlock(campaignId, batch[batch.length - 1]?.seq ?? 0);
     const body = updated.slice(0, Math.max(0, SUMMARY_MAX_CHARS - block.length));
     setCampaignSummaryState(campaignId, `${body}${block}`, coveredCount + batch.length);
-    if (!(await extractCharacterEvents(campaign, transcript, batch))) {
-      state.owedFacts = { transcript, batch };
+    // The lines are folded now, so what was asked for before is spent; only
+    // the facts read can still be owed.
+    state.pending = null;
+    state.owedFacts = { transcript, batch };
+    let read = false;
+    try {
+      read = await extractCharacterEvents(campaign, transcript, batch, current);
+    } catch (error) {
+      if (!currentJobSignal()?.aborted && current()) {
+        state.owedFacts = null;
+      }
+      throw error;
+    }
+    if (!read) {
       return false;
+    }
+    if (current()) {
+      state.owedFacts = null;
     }
   }
   return true;
@@ -380,7 +425,12 @@ export async function maybeCompactHistory(campaignId: string, options: { evicted
 // False only when the read was stopped before it answered (the table's next
 // job, compactHistoryInBackground): nothing of it was written, and it is
 // read again. A read that failed or could not be parsed is done with.
-async function extractCharacterEvents(campaign: Campaign, transcript: string, batch: ChunkableMessage[]): Promise<boolean> {
+async function extractCharacterEvents(
+  campaign: Campaign,
+  transcript: string,
+  batch: ChunkableMessage[],
+  current: () => boolean = () => true,
+): Promise<boolean> {
   const sheets = listSheets(campaign.id);
   if (!sheets.length) {
     return true;
@@ -409,6 +459,10 @@ async function extractCharacterEvents(campaign: Campaign, transcript: string, ba
       { meta: { task: "facts" } },
     ),
   );
+  if (!current()) {
+    // A rewind took the passages this read: nothing of it is written.
+    return true;
+  }
   if (error) {
     return !currentJobSignal()?.aborted;
   }

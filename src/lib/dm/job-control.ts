@@ -399,16 +399,19 @@ export function assertJobLive(): void {
 // A wait that cannot be cancelled itself (an agent program's reply) ends
 // with the job's stop instead.
 export function raceJobStop<T>(work: Promise<T>, onStop: (reason: string) => T): Promise<T> {
+  // A DM job's stop, or the stop of the upkeep that runs beside the queue.
   const control = currentDmJob();
-  if (!control) {
+  const upkeep = control ? undefined : upkeepStorage().getStore();
+  const signal = control?.controller.signal ?? upkeep?.signal;
+  if (!signal) {
     return work;
   }
-  const signal = control.controller.signal;
+  const reason = () => control?.stopReason ?? upkeep?.reason ?? "the turn was stopped.";
   if (signal.aborted) {
-    return Promise.resolve(onStop(control.stopReason ?? "the turn was stopped."));
+    return Promise.resolve(onStop(reason()));
   }
   return new Promise<T>((resolve, reject) => {
-    const stop = () => resolve(onStop(control.stopReason ?? "the turn was stopped."));
+    const stop = () => resolve(onStop(reason()));
     signal.addEventListener("abort", stop, { once: true });
     work.then(
       (value) => {
