@@ -9,7 +9,9 @@
     "authoring": "the workshop's and WorldForge's authoring tools, which read what an author writes as they go"
   },
   "sites": {
-    "lib/dm/ai-actor-ask.ts#partial": [["key", 1, "aiActorAsk: the actor a call names, looked up by its id field in the call's sheets; a miss leaves the refusal as it was"], ["pattern", 1, "aiActorAsk: a fixed pattern over a tool's own English refusal (\"Ask the player\"), the engine's words and no record's name; a miss leaves the refusal as it was"]],
+    "lib/dm/dying-cue.ts#helper": [["search", 1, "dyingPartyCue: whether a player's line this turn names a dying party member as a phrase (containsPhrase), a deed declared for them that is theirs to do first (review of 6963ae6f1); a miss only gives the cue"]],
+    "lib/dm/ai-actor-ask.ts#keyed": [["key", 2, "OWN_ACTOR[tool]: the argument naming a tool's doer, by the tool's own name"]],
+    "lib/dm/ai-actor-ask.ts#partial": [["pattern", 1, "aiActorAsk: a fixed pattern over a tool's own English refusal (\"Ask the player\"), the engine's words and no record's name; a miss leaves the refusal as it was"]],
     "lib/dm/fight-return.ts#whole-single": [["identity", 3, "the spell a caster holds now against the one it held when the creature left, whole and folded by textKey, to drop a hold whose spell ended"], ["key", 1, "a kept column's value against the row's, both the database's own"]],
     "lib/dm/fight-return.ts#keyed": [["key", 1, "the spells held read by the caster's own id; decides no record"]],
     "app/campaigns/[campaignId]/useLeaving.ts#partial": [["key", 4, "a list's own row keys, to tell which rows just left it; decides no record"]],

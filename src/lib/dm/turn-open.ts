@@ -110,7 +110,7 @@ import { isNarration } from "@/lib/dm/ooc-question";
 import { buildEncounterState } from "@/lib/dm/turn-encounter-state";
 import { compactTurnTools, dmTurnTools, dmTurnToolTokens, dmTurnTuning, measureTurnTools, profileSignals } from "@/lib/dm/turn-tools";
 import { directCards, returnStaleCards } from "@/lib/dm/turn-cards";
-import { loadContext, recentRollsShown, type TurnContext } from "@/lib/dm/turn-context";
+import { loadContext, playerLinesSinceDm, recentRollsShown, type TurnContext } from "@/lib/dm/turn-context";
 
 // What a turn started over by Retry carries from the prompt it replaces
 // (src/lib/dm/retry-turn.ts): the director's one-turn steer, which that
@@ -301,7 +301,8 @@ export async function openTurn(
   // companion tends them now (dying-cue-logic.ts), in place of the talk note
   // that had the companions only talk (bench r64).
   const calm = !oocOnly && !pendingWhispers.length && !getActiveEncounter(campaignId);
-  const turnCue = calm ? (dyingPartyCue(campaign, context.sheets) || talkTurnCue(campaignId)) : "";
+  const talkCue = calm ? talkTurnCue(campaignId) : "";
+  const turnCue = calm ? (dyingPartyCue(campaign, context.sheets, { talked: talkCue !== "", lines: playerLinesSinceDm(campaignId) }) || talkCue) : "";
 
   // A player answering someone who just spoke to them
   // (src/lib/dm/conversation-logic.ts): the reply is that person's answer,

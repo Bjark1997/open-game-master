@@ -140,7 +140,7 @@ export async function dispatchAdjudication(
   const ran = await watchRungs(context.campaign, name, () => dispatchCall(name, sentArguments, ready));
   // A refusal that says to ask the player, about a character the GM plays,
   // says the GM decides (ai-actor-ask.ts).
-  const result = aiActorAsk(context.campaign, ran, sentArguments, ready.sheetsById);
+  const result = aiActorAsk(context.campaign, ran, sentArguments, ready.sheetsById, name);
   return landed.length ? { ...result, answersLanded: landed } : result;
 }
 

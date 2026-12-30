@@ -80,17 +80,29 @@ await test("any other refusal that says to ask the player says the GM decides wh
   assert.deepEqual(aiActorAsk(world.campaign(), asked, JSON.stringify({ characterId: mira.id }), sheetsById), asked);
   assert.deepEqual(aiActorAsk(world.campaign(), { error: "No such item.", retry: true }, JSON.stringify({ characterId: kael.id }), sheetsById), { error: "No such item.", retry: true });
   assert.deepEqual(aiActorAsk(world.campaign(), { ok: true }, "{}", sheetsById), { ok: true });
+  // By name, as the tools find a character; and stabilize's characterId is
+  // the dying one, never the doer (review of 6963ae6f1).
+  assert.match(aiActorAsk(world.campaign(), asked, JSON.stringify({ characterId: "Mira", healerId: "Kael" }), sheetsById).error, /Kael is yours to play/);
+  assert.deepEqual(aiActorAsk(world.campaign(), asked, JSON.stringify({ characterId: kael.id }), sheetsById, "stabilize"), asked, "stabilize with no healer names no doer");
+  assert.match(aiActorAsk(world.campaign(), asked, JSON.stringify({ characterId: kael.id }), sheetsById, "grant_item").error, /Kael is yours to play/);
 });
 
-await test("the dying cue names who is dying and who tends them, and is empty with nobody to help", () => {
-  const cue = dyingCue(["Bjark"], ["Kael"]);
+await test("the dying cue names who is dying and who tends them by sheet id, and is empty with nobody to help", () => {
+  const cue = dyingCue([{ name: "Bjark", hero: true }], [{ name: "Kael", id: "sheet-kael" }]);
   assert.match(cue, /^\[This turn\] Bjark is at 0 HP, unconscious and dying/);
   assert.match(cue, /cannot move or speak/);
-  assert.match(cue, /Kael \(yours to play\) is at hand: before anything else, have Kael tend Bjark now with stabilize \(healerId Kael's\)/);
+  assert.match(cue, /Bjark's player's words are not said aloud in the story/);
+  assert.match(cue, /Kael \(yours to play\) is at hand: before anything else, have Kael tend Bjark now with stabilize \(healerId sheet-kael\)/);
   assert.match(cue, /Never ask the dying whether to/);
-  assert.match(dyingCue(["Bjark", "Mira"], ["Kael", "Sable"]), /Bjark and Mira are at 0 HP[\s\S]*Kael and Sable \(yours to play\) are at hand: before anything else, have one of them tend/);
-  assert.equal(dyingCue([], ["Kael"]), "");
-  assert.equal(dyingCue(["Bjark"], []), "");
+  const two = dyingCue([{ name: "Bjark", hero: true }, { name: "Mira", hero: true }], [{ name: "Kael", id: "k1" }, { name: "Sable", id: "s1" }]);
+  assert.match(two, /Bjark and Mira are at 0 HP[\s\S]*Bjark and Mira's players' words[\s\S]*Kael and Sable \(yours to play\) are at hand: before anything else, have one of them tend[\s\S]*healerId Kael: k1, Sable: s1/);
+  // Review of 6963ae6f1, LOW 5: a dying companion has no player.
+  assert.doesNotMatch(dyingCue([{ name: "Kael", hero: false }], [{ name: "Sable", id: "s1" }]), /player's words/);
+  // MEDIUM 1 and 2: who only talks keeps that, and a declared deed comes first.
+  assert.match(dyingCue([{ name: "Kael", hero: false }], [{ name: "Sable", id: "s1" }], { talkers: ["Bjark"] }), /Bjark only says what their player wrote; no player's character acts unless its player wrote it\./);
+  assert.match(dyingCue([{ name: "Kael", hero: false }], [{ name: "Sable", id: "s1" }], { acted: true }), /before anything else, unless a player's character tends them this turn, have Sable tend/);
+  assert.equal(dyingCue([], [{ name: "Kael", id: "k" }]), "");
+  assert.equal(dyingCue([{ name: "Bjark", hero: true }], []), "");
 });
 
 await test("out of a fight, a talk turn beside a dying hero tells the narrator to have the AI companion tend them", async () => {
@@ -118,6 +130,63 @@ await test("out of a fight, a talk turn beside a dying hero tells the narrator t
   assert.doesNotMatch(commanded, /unconscious and dying: they cannot/);
   setCompanionCommander(kael.id, null);
   model.close();
+});
+
+// Review of 6963ae6f1. From here a second AI companion, Sable, rides along.
+const promptOf = (request) => request.messages.map((message) => String(message.content ?? "")).join("\n");
+const TALKS = { acts: false, holds: false, declines: false, ends: false, looks: false, attacks: false, moves: false, buys: false, speaks: false, asks: true };
+const ACTS = { acts: true, holds: false, declines: false, ends: false, looks: false, attacks: false, moves: false, buys: false, speaks: false, asks: false };
+
+await test("an awake hero who only talks beside a dying companion is told to only say what their player wrote", async () => {
+  const added = await world.invoke("add_companion", { name: "Sable", class: "cleric", race: "human", gender: "Female", level: 3, personality: "Calm.", kind: "party" });
+  assert.equal(added.ok, true, added.error);
+  const sable = world.sheets().find((sheet) => sheet.name === "Sable");
+  patchSheet(bjark.id, { currentHp: 20, deathSaves: null });
+  patchSheet(kael.id, { currentHp: 0, deathSaves: { successes: 0, failures: 0, stable: false, dead: false } });
+  const model = await fakeModel();
+  model.pointAt(world);
+  model.words([TALKS]);
+  model.claims([]);
+  model.script([reply({ text: "Sable kniet neben Kael nieder." })]);
+  const before = model.requests.length;
+  await model.turn(world, spokenLine("Kael! Halt durch, hörst du?"), bjark.id, bjark.userId);
+  const prompt = promptOf(model.requests[before]);
+  assert.match(prompt, /\[This turn\] Kael is at 0 HP, unconscious and dying/);
+  assert.match(prompt, new RegExp(`have Sable tend Kael now with stabilize \\(healerId ${sable.id}\\)`));
+  assert.match(prompt, /Bjark only says what their player wrote; no player's character acts unless its player wrote it\./);
+  assert.doesNotMatch(prompt, /Kael's player's words/, "a companion has no player");
+  model.close();
+});
+
+await test("a deed a player declares for the dying one gets no cue to have the companion tend them first", async () => {
+  patchSheet(kael.id, { currentHp: 0, deathSaves: { successes: 0, failures: 0, stable: false, dead: false } });
+  const model = await fakeModel();
+  model.pointAt(world);
+  model.words([ACTS]);
+  model.claims([]);
+  model.script([reply({ text: "Bjark kniet neben Kael." })]);
+  const before = model.requests.length;
+  await model.turn(world, "Ich lege Kael meinen Verband an.", bjark.id, bjark.userId);
+  assert.doesNotMatch(promptOf(model.requests[before]), /unconscious and dying: they cannot/);
+  model.close();
+});
+
+await test("a companion who cannot act tends nobody", async () => {
+  patchSheet(kael.id, { currentHp: 0, deathSaves: { successes: 0, failures: 0, stable: false, dead: false } });
+  const sable = world.sheets().find((sheet) => sheet.name === "Sable");
+  for (const condition of ["unconscious", "paralyzed", "stunned", "petrified", "incapacitated"]) {
+    patchSheet(sable.id, { conditions: [condition] });
+    const model = await fakeModel();
+    model.pointAt(world);
+    model.words([TALKS]);
+    model.claims([]);
+    model.script([reply({ text: "Stille." })]);
+    const before = model.requests.length;
+    await model.turn(world, spokenLine("Was nun?"), bjark.id, bjark.userId);
+    assert.doesNotMatch(promptOf(model.requests[before]), /unconscious and dying: they cannot/, condition);
+    model.close();
+  }
+  patchSheet(sable.id, { conditions: [] });
 });
 
 world.close();

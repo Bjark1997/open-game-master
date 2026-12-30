@@ -8,6 +8,7 @@
 // the words it already wrote; a player's own character keeps the ask.
 import type { Campaign } from "@/lib/db/campaigns";
 import { aiPlaysSheet } from "@/lib/dm/companion-command";
+import { resolveSheetRef } from "@/lib/dm/rolls";
 import type { ToolResult } from "@/lib/dm/tool-errors";
 import type { CharacterSheet } from "@/lib/schemas/sheet";
 
@@ -15,9 +16,13 @@ import type { CharacterSheet } from "@/lib/schemas/sheet";
 // acted on: stabilize's healerId before the dying characterId.
 const ACTOR_FIELDS = ["healerId", "casterCharacterId", "casterId", "attackerId", "actorId", "characterId"] as const;
 
+// A tool whose doer has a field of its own: its characterId is the one acted
+// on (the dying, the healed), never the doer (review of 6963ae6f1).
+const OWN_ACTOR: Record<string, string> = { stabilize: "healerId", heal: "casterId" };
+
 const ASKS_THE_PLAYER = /\bask (?:the|their) player\b/i;
 
-export function aiActorAsk(campaign: Campaign, result: ToolResult, rawArguments: string, sheetsById: ReadonlyMap<string, CharacterSheet>): ToolResult {
+export function aiActorAsk(campaign: Campaign, result: ToolResult, rawArguments: string, sheetsById: ReadonlyMap<string, CharacterSheet>, tool = ""): ToolResult {
   if (typeof result.error !== "string" || !ASKS_THE_PLAYER.test(result.error)) {
     return result;
   }
@@ -28,8 +33,12 @@ export function aiActorAsk(campaign: Campaign, result: ToolResult, rawArguments:
   } catch {
     return result;
   }
-  const field = ACTOR_FIELDS.find((name) => typeof args[name] === "string" && sheetsById.has(args[name] as string));
-  const actor = field ? sheetsById.get(args[field] as string) : undefined;
+  // The doer as the tools find a character: by id or by name.
+  const sheets = [...sheetsById.values()];
+  const byId = new Map(sheetsById);
+  const fields = OWN_ACTOR[tool] ? [OWN_ACTOR[tool]] : ACTOR_FIELDS;
+  const field = fields.find((name) => typeof args[name] === "string" && (args[name] as string).trim());
+  const actor = field ? (resolveSheetRef(args[field] as string, sheets, byId) ?? undefined) : undefined;
   if (!actor || !aiPlaysSheet(campaign, actor)) {
     return result;
   }
