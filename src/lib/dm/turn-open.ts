@@ -36,7 +36,7 @@ import type { RuleContext } from "@/lib/dm/prompt-rules";
 import { peakImportanceByChapter } from "@/lib/db/scene-chunks";
 import { insertCampaignMessage, listMessagesPage, listRecentMessages, type CampaignMessage } from "@/lib/db/messages";
 import { narrationShown, takeNarrationSeq } from "@/lib/dm/narration-slot";
-import { getSheetById } from "@/lib/db/sheets";
+import { getSheetById, settleCompanionFirearms } from "@/lib/db/sheets";
 import { adoptTurnAudit } from "@/lib/db/sheet-audit";
 import { heldRollUserIds } from "@/lib/dice/held-rolls";
 import { publishPersisted, publishWithSeq } from "@/lib/events";
@@ -210,6 +210,13 @@ export async function openTurn(
   // A companion's leaving (issue 503): decided and acted on before the
   // context is read, so the prompt sees the party as it now stands.
   const leavingNotes = oocOnly ? [] : settleCompanionLeaving(campaign);
+  // A companion saved with a firearm in a world without gunpowder trades it
+  // before the prompt names what they carry (src/lib/srd/kit-firearms.ts).
+  if (!oocOnly) {
+    for (const sheet of settleCompanionFirearms(campaignId)) {
+      publishPersisted(campaignId, "sheet_updated", { sheet });
+    }
+  }
   const context = loadContext(campaign);
   // Asked before the opening rolls anyone's initiative, which may move the
   // pointer: what the fight was when the turn began is what a card is held to.

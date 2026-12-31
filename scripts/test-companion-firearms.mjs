@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { openWorld } from "./lib/enforce-world.mjs";
 import { suite } from "./lib/enforce-harness.mjs";
+import { fakeModel, reply } from "./lib/enforce-narrator.mjs";
 
 const { test, finish } = suite("test-companion-firearms");
 const { genreHasFirearms, withoutFirearms } = await import("../src/lib/srd/kit-firearms.ts");
@@ -69,6 +70,63 @@ await test("a companion saved with a pistol is settled when a fight begins; the 
   assert.equal(qty(after, "Crossbow Bolts"), 20);
   assert.ok(names(after).includes("Light Crossbow"));
   assert.ok(names(world.sheet(hero.id)).includes("Pistol"), "the hero is not touched");
+  world.close();
+});
+
+await test("rows are read by their row (srdName), not only their name; workshop rows stay", () => {
+  const out = withoutFirearms([{ name: "Hexenpistole", srdName: "Pistol", qty: 1 }, { name: "Pistol", srdName: "Pistol", qty: 1, equipped: true }], "dark_fantasy");
+  assert.deepEqual(out, [{ name: "Light Crossbow", qty: 2, equipped: true }]);
+  assert.equal(withoutFirearms(out, "dark_fantasy"), out, "idempotent");
+  const one = withoutFirearms([{ name: "Pistol", srdName: "Pistol" }], "high_fantasy");
+  assert.deepEqual(one, [{ name: "Light Crossbow" }]);
+  assert.equal(withoutFirearms(one, "high_fantasy"), one);
+  const shop = [{ name: "Pistol", slug: "homebrew:abc", qty: 1 }];
+  assert.equal(withoutFirearms(shop, "dark_fantasy"), shop);
+});
+
+await test("nothing is lost when a firearm meets a crossbow, a bonus, a sling or a duplicate", () => {
+  const g = "dark_fantasy";
+  // Crossbow before and after the pistol; counts add and the held mark carries.
+  for (const kit of [
+    [{ name: "Light Crossbow", qty: 1 }, { name: "Pistol", qty: 1, equipped: true }],
+    [{ name: "Pistol", qty: 1, equipped: true }, { name: "Light Crossbow", qty: 1 }],
+  ]) {
+    const out = withoutFirearms(kit, g);
+    assert.equal(out.length, 1);
+    assert.equal(out[0].name, "Light Crossbow");
+    assert.equal(out[0].qty, 2);
+    assert.equal(out[0].equipped, true);
+  }
+  // Two firearms, one row with the counts added; bullets follow.
+  const two = withoutFirearms([{ name: "Pistol", qty: 1 }, { name: "Revolver", qty: 2 }, { name: "Bullets", qty: 20 }, { name: "Bullets", qty: 5 }], g);
+  assert.deepEqual(two, [{ name: "Light Crossbow", qty: 3 }, { name: "Crossbow Bolts", qty: 25 }]);
+  // A +1 keeps its bonus and folds only with a +1.
+  const plus = withoutFirearms([{ name: "Pistol +1", qty: 1 }, { name: "Pistol", qty: 1 }, { name: "Light Crossbow", qty: 1 }], g);
+  assert.deepEqual(plus.map((i) => [i.name, i.qty]), [["+1 Light Crossbow", 1], ["Light Crossbow", 2]]);
+  // A sling's bullets stay; bolts are added beside them.
+  const sling = withoutFirearms([{ name: "Sling", qty: 1 }, { name: "Pistol", qty: 1 }, { name: "Bullets", qty: 20 }], g);
+  assert.deepEqual(sling.map((i) => [i.name, i.qty]), [["Sling", 1], ["Light Crossbow", 1], ["Bullets", 20], ["Crossbow Bolts", 20]]);
+  assert.equal(withoutFirearms(sling, g), sling, "idempotent");
+});
+
+await test("a turn that opens with no fight settles the companion before the prompt is built", async () => {
+  const { getDatabase } = await import("../src/lib/db/core.ts");
+  const model = await fakeModel();
+  const world = await openWorld({ gameSettings: { genre: "dark_fantasy", ttsEnabled: false } });
+  const hero = world.addHero({ class: "fighter" });
+  const added = await world.invoke("add_companion", { name: "Kael", class: "witch_hunter", race: "human", level: 1, kind: "party", gender: "Male", personality: "Grim." });
+  assert.equal(added.ok, true, added.error);
+  const kael = world.sheets().find((s) => s.name === "Kael");
+  getDatabase().prepare("UPDATE character_sheets SET equipment_json = ? WHERE id = ?").run(JSON.stringify([{ name: "Pistol", qty: 1 }, { name: "Bullets", qty: 20 }]), kael.id);
+  model.pointAt(world);
+  model.words([]);
+  model.script([reply({ text: "Der Wind dreht." })]);
+  const before = model.requests.length;
+  await model.turn(world, "I look around.", hero.id, hero.userId);
+  const system = model.requests[before].messages.map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
+  assert.ok(!/Pistol/.test(system.match(/- Kael[^\n]*\n(?:[ \t]+[^\n]*\n)*/)?.[0] ?? ""), "Kael's line names no pistol");
+  assert.ok(!names(world.sheet(kael.id)).includes("Pistol"));
+  assert.equal(qty(world.sheet(kael.id), "Crossbow Bolts"), 20);
   world.close();
 });
 
