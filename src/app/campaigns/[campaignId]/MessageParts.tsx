@@ -200,6 +200,13 @@ export function translatePartyNote(t: T, raw: string, join = false): string {
   return raw;
 }
 
+// Pieces of the table-note patterns: a name runs to the next fixed word and
+// never takes the sentence before it ("." then a space ends a sentence; a dot
+// inside a name, "Mr. Smith"... is a dot not followed by a space).
+const NAME = String.raw`((?:[^\n.:;]|\.(?!\s))+?)`;
+const SENTENCE = String.raw`(?:^|(?<=[.!?]\s))`;
+const noteRe = (source: string) => new RegExp(source.replaceAll("{NAME}", NAME).replaceAll("{S}", SENTENCE), "gm");
+
 export function translateSystemNote(t: T, raw: string, calendar?: CalendarDefinition | null): string {
   if (hasMessage(t.locale, "Session {n} begins.") || hasMessage(t.locale, "{name}, {identity}, joins the party{replaced}.")) {
     const party = translatePartyNote(t, raw);
@@ -459,28 +466,29 @@ export function translateSystemNote(t: T, raw: string, calendar?: CalendarDefini
   // Frequent table notes of play (news, automatic failures, Medicine,
   // death, poison, symptoms, a dismount). Names are matched up to the fixed
   // words round them, so a name with a dot or "with" in it reads whole.
-  out = out.replace(/^Word reaches you in (.+): (?:(one) piece|(\d+) pieces) of news\./gm, (_, place, one, count) =>
+  out = out.replace(noteRe(String.raw`{S}Word reaches you in (.+?): (?:(one) piece|(\d+) pieces) of news\.`), (_, place, one, count) =>
     one ? t("Word reaches you in {place}: one piece of news.", { place }) : t("Word reaches you in {place}: {count} pieces of news.", { place, count }),
   );
-  out = out.replace(/^(.+?)'s (.+?) fails automatically, with no dice to roll(?:: ([^\n]*))?\./gm, (_, name, what, notes) => {
+  out = out.replace(noteRe(String.raw`{S}{NAME}'s ([^\n.:;]+?) fails automatically, with no dice to roll(?:: ([^\n]*?))?\.(?=\s|$)`), (_, name, what, notes) => {
     const check = /^(.+) check$/.exec(what);
-    const shown = check ? t("{skill} check", { skill: t(check[1]) }) : what;
+    const save = /^(.+) save$/.exec(what);
+    const shown = check ? t("{skill} check", { skill: t(check[1]) }) : save ? t("{ability} save", { ability: t(save[1]) }) : what;
     return notes
       ? t("{name}'s {what} fails automatically, with no dice to roll: {notes}.", { name, what: shown, notes })
       : t("{name}'s {what} fails automatically, with no dice to roll.", { name, what: shown });
   });
-  out = out.replace(/^(.+?)'s Medicine check \((\d+)\) meets DC (\d+): (.+?) is stable \(unconscious at 0 HP\)\./gm, (_, healer, total, dc, name) =>
+  out = out.replace(noteRe(String.raw`{S}{NAME}'s Medicine check \((\d+)\) meets DC (\d+): {NAME} is stable \(unconscious at 0 HP\)\.`), (_, healer, total, dc, name) =>
     t("{healer}'s Medicine check ({total}) meets DC {dc}: {name} is stable (unconscious at 0 HP).", { healer, total, dc, name }),
   );
-  out = out.replace(/^(.+) is killed outright by massive damage\./gm, (_, name) => t("{name} is killed outright by massive damage.", { name }));
-  out = out.replace(/^(.+) has died of their wounds\./gm, (_, name) => t("{name} has died of their wounds.", { name }));
-  out = out.replace(/^Midnight: (.+?) takes (.+) \((\d+) poison damage\)\./gm, (_, poison, name, dealt) =>
+  out = out.replace(noteRe(String.raw`{S}{NAME} is killed outright by massive damage\.`), (_, name) => t("{name} is killed outright by massive damage.", { name }));
+  out = out.replace(noteRe(String.raw`{S}{NAME} has died of their wounds\.`), (_, name) => t("{name} has died of their wounds.", { name }));
+  out = out.replace(noteRe(String.raw`{S}Midnight: {NAME} takes {NAME} \((\d+) poison damage\)\.`), (_, poison, name, dealt) =>
     t("Midnight: {poison} takes {name} ({dealt} poison damage).", { poison, name, dealt }),
   );
-  out = out.replace(/^(.+) is free of (.+)\.$/gm, (_, name, poison) => t("{name} is free of {poison}.", { name, poison }));
-  out = out.replace(/^(.+) shows the symptoms of (.+)\./gm, (_, name, disease) => t("{name} shows the symptoms of {disease}.", { name, disease }));
-  out = out.replace(/^(.+)'s long-term madness passes\./gm, (_, name) => t("{name}'s long-term madness passes.", { name }));
-  out = out.replace(/^(.+) dismounts\./gm, (_, name) => t("{name} dismounts.", { name }));
+  out = out.replace(noteRe(String.raw`{S}{NAME} is free of {NAME}\.`), (_, name, poison) => t("{name} is free of {poison}.", { name, poison }));
+  out = out.replace(noteRe(String.raw`{S}{NAME} shows the symptoms of {NAME}\.`), (_, name, disease) => t("{name} shows the symptoms of {disease}.", { name, disease }));
+  out = out.replace(noteRe(String.raw`{S}{NAME}'s long-term madness passes\.`), (_, name) => t("{name}'s long-term madness passes.", { name }));
+  out = out.replace(noteRe(String.raw`{S}{NAME} dismounts\.`), (_, name) => t("{name} dismounts.", { name }));
   // Stand-still & skipped enemy lines (src/lib/dm/turn-lines-logic.ts)
   out = out.replace(/([^.\s\n][^.\n]*?) is ([^.\n]+?) and loses (its|their) turn\./g, (_, name, by, pron) =>
     pron === "their"
@@ -529,29 +537,29 @@ export function translateSystemNote(t: T, raw: string, calendar?: CalendarDefini
   out = out.replace(/([^.\s\n][^.\n]*?) does not attack this turn\./g, (_, name) =>
     t("{name} does not attack this turn.", { name: name.trim() }),
   );
+  // Enemy swings (turn-lines-logic.ts attackLine): the swings of one attack
+  // are joined with "; ", each read alone. The space before the name stays.
+  const swingWords = (swing: string): string => {
+    const m = /^(\d+) vs AC (\d+): (HIT|CRIT|MISS|miss)(?: for (\d+)( \(CRIT\))?)?$/.exec(swing);
+    if (!m) return swing;
+    const [, roll, ac, outcome, hurt, crit] = m;
+    const shown = outcome === "HIT" ? t("HIT") : outcome === "CRIT" ? t("CRIT") : outcome === "miss" && t("MISS") === "MISS" ? "miss" : t("MISS");
+    const dmg = hurt ? `${hurt}${crit ? ` (${t("CRIT")})` : ""}` : "";
+    return dmg
+      ? t("{roll} vs AC {ac}: {outcome} for {dmg}", { roll, ac, outcome: shown, dmg })
+      : t("{roll} vs AC {ac}: {outcome}", { roll, ac, outcome: shown });
+  };
   out = out.replace(
-    /([^:;]+) attacks ([^:]+?) with ([^(:]+) \(([^)]+) vs AC (\d+): (HIT|CRIT|MISS|miss)(?: for ([^)]+(?:\([^)]*\))?))?\)\./g,
-    (_, enemy, target, weapon, roll, ac, outcome, dmg) => {
-      const outcomeFr =
-        outcome === "HIT" ? t("HIT") : outcome === "CRIT" ? t("CRIT") : outcome === "miss" && t("MISS") === "MISS" ? "miss" : t("MISS");
-      return dmg
-        ? t("{enemy} attacks {target} with {weapon} ({roll} vs AC {ac}: {outcome} for {dmg}).", {
-            enemy: enemy.trim(),
-            target: target.trim(),
-            weapon: weapon.trim(),
-            roll,
-            ac,
-            outcome: outcomeFr,
-            dmg,
-          })
-        : t("{enemy} attacks {target} with {weapon} ({roll} vs AC {ac}: {outcome}).", {
-            enemy: enemy.trim(),
-            target: target.trim(),
-            weapon: weapon.trim(),
-            roll,
-            ac,
-            outcome: outcomeFr,
-          });
+    /(\s*)((?:(?!\.\s)[^:;])+?) attacks ((?:(?!\.\s)[^:;])+?) with ([^(:]+?) \(((?:[^()]|\([^()]*\))+)\)\./g,
+    (whole, space, enemy, target, weapon, summary) => {
+      const swings = String(summary).split("; ");
+      if (!swings.every((swing) => /^\d+ vs AC \d+: /.test(swing))) return whole;
+      return `${space}${t("{enemy} attacks {target} with {weapon} ({swings}).", {
+        enemy: enemy.trim(),
+        target: target.trim(),
+        weapon: weapon.trim(),
+        swings: swings.map(swingWords).join("; "),
+      })}`;
     },
   );
   out = out.replace(/ ([^.\n!]+) falls!/g, (_, target) => ` ${t("{target} falls!", { target })}`);
