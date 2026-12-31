@@ -12,6 +12,7 @@ import {
 } from "@/lib/db/character-events";
 import { fightOwnsFloor } from "@/lib/dm/encounter-tools";
 import { heroFell } from "@/lib/characters/fallen-logic";
+import { aiPlaysSheet } from "@/lib/dm/companion-command";
 
 // request_player_input: hands the floor to named players and waits for them.
 // Exported for the adjudication façade, which is why the parsing lives in
@@ -28,6 +29,10 @@ export function handleRequestPlayerInput(
   // refuses there. Handing it to someone out of turn would break the order.
   if (fightOwnsFloor(campaign.id)) {
     return { error: "The initiative order has the floor while the fight runs.", retry: true };
+  }
+  const played = askedOfPlayedCompanion(campaign, rawArguments, sheets, sheetsById);
+  if (played) {
+    return played;
   }
   const parsed = parseSpotlightSheets(rawArguments, sheets, sheetsById);
   if (!parsed) {
@@ -81,6 +86,35 @@ export function handleRecordEvent(
   });
   publishPersisted(campaign.id, "character_event", { event, characterName: sheet.name });
   return { ok: true };
+}
+
+// A question put to a companion the table plays: nobody is behind it, so the
+// ask reaches no one (r68/r69: "Kael, was tust du in deinem Zug?" cost a
+// narration call and a round of retries per fight turn). Refused with what to
+// do instead, only when every character named is one the AI plays; a hero's
+// player named beside it still gets the floor.
+export function askedOfPlayedCompanion(
+  campaign: Campaign,
+  rawArguments: string,
+  sheets: CharacterSheet[],
+  sheetsById: Map<string, CharacterSheet>,
+): ToolResult | null {
+  let ids: string[] = [];
+  try {
+    const parsed = JSON.parse(rawArguments || "{}") as { characterIds?: unknown };
+    ids = Array.isArray(parsed.characterIds) ? parsed.characterIds.map(String) : [];
+  } catch {
+    return null;
+  }
+  const named = ids.map((requested) => resolveSheetRef(requested, sheets, sheetsById)).filter((sheet): sheet is CharacterSheet => sheet !== null);
+  if (!named.length || !named.every((sheet) => sheet.isCompanion && aiPlaysSheet(campaign, sheet))) {
+    return null;
+  }
+  const who = named.map((sheet) => sheet.name).join(" and ");
+  return {
+    error: `${who} ${named.length === 1 ? "is" : "are"} played by the table: nobody is behind them to answer. Act for them with pc_attack, move_token or the spell tools, or end their turn with end_turn. Never ask what they do.`,
+    retry: true,
+  };
 }
 
 export function parseSpotlightSheets(

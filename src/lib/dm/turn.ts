@@ -220,7 +220,7 @@ import { castFillsArea, castListed, castSlotlessFor, ritualReadingHint, runItemC
 import { compactToolsThatFit, dmTurnToolCatalogue, dmTurnTools, dmTurnTuning, handleMoreTools, keepsToolsThroughFightEnd, keepsToolsThroughFightStart, modelCallArguments, offersTool } from "@/lib/dm/turn-tools";
 import { finalize, warmNextTurnFor } from "@/lib/dm/turn-finalize";
 import { handleLocationCall } from "@/lib/dm/turn-location";
-import { handleRecordEvent, parseSpotlightSheets, playerInputResult } from "@/lib/dm/turn-player-tools";
+import { askedOfPlayedCompanion, handleRecordEvent, parseSpotlightSheets, playerInputResult } from "@/lib/dm/turn-player-tools";
 
 // World, party, scene, mount and gear calls: each one sends the turn to the
 // follow-up branch, where it runs.
@@ -1884,7 +1884,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // decision: these ran first because the beat check and the narration
     // link depend on them. Null for a call that resolves below.
     const ranAbove = (
-      toolCall: { id?: string; name: string },
+      toolCall: { id?: string; name: string; rawArguments?: string },
       inFight: boolean,
       narrateNow: boolean,
     ): ToolResult | null => {
@@ -1895,7 +1895,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       }
       switch (toolCall.name) {
         case "request_player_input":
-          return playerInputResult(spotlightSet, inFight, narrateNow);
+          return askedOfPlayedCompanion(campaign, toolCall.rawArguments ?? "{}", sheets, sheetsById) ?? playerInputResult(spotlightSet, inFight, narrateNow);
         case "generate_image":
           return { ok: true, note: "The picture is queued with this turn." };
         case "move_party":
@@ -1946,6 +1946,9 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // bookkeeping (applied above); the turn can end without another call.
     const needsFollowUp =
       rollCalls.length > 0 ||
+      // An ask of a companion the table plays was refused: the model acts
+      // for them with tools in the follow-up.
+      inputCalls.some((toolCall) => askedOfPlayedCompanion(campaign, toolCall.rawArguments, sheets, sheetsById)) ||
       checkCalls.length > 0 ||
       hazardCalls.length > 0 ||
       petCalls.length > 0 ||

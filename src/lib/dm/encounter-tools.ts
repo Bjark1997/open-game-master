@@ -1665,6 +1665,47 @@ export function applyEncounterCall(
   return { result: settleLegendaryFollowUp(campaign, toolName, rawArguments, result) };
 }
 
+// pc_attack calls that ended their turn, by GM turn and exact arguments, so a
+// repeat of the very same call gets the known answer. Only a call that ended
+// the turn is kept: two identical calls are otherwise two swings of an Extra
+// Attack, and the round is part of the key, so the same swing a round later
+// is a new one. Bounded; a turn's entry is a few KB at most.
+const ENDED_ATTACKS = new Map<string, ToolResult>();
+const ENDED_ATTACKS_MAX = 40;
+
+function canonicalArguments(raw: string): string | null {
+  const sorted = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(sorted)
+      : value && typeof value === "object"
+        ? Object.fromEntries(Object.entries(value as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([key, inner]) => [key, sorted(inner)]))
+        : value;
+  try {
+    return JSON.stringify(sorted(JSON.parse(raw)));
+  } catch {
+    return null;
+  }
+}
+
+function rememberEndedAttack(turnId: string, round: number, rawArguments: string, result: ToolResult) {
+  const key = canonicalArguments(rawArguments);
+  if (!key || result.error || !result.turnEnded) {
+    return;
+  }
+  ENDED_ATTACKS.set(`${turnId}|${round}|${key}`, result);
+  if (ENDED_ATTACKS.size > ENDED_ATTACKS_MAX) {
+    ENDED_ATTACKS.delete(ENDED_ATTACKS.keys().next().value as string);
+  }
+}
+
+function endedAttackAnswer(turnId: string, round: number, rawArguments: string): ToolResult | null {
+  const key = canonicalArguments(rawArguments);
+  const known = key ? ENDED_ATTACKS.get(`${turnId}|${round}|${key}`) : undefined;
+  return known
+    ? { ...known, alreadyDone: "This exact attack was already made and ended the turn: the result stands and nothing was rolled again. Narrate it once; do not call it again." }
+    : null;
+}
+
 function encounterCall(
   campaign: Campaign,
   turn: DmTurn,
@@ -1700,6 +1741,14 @@ function encounterCall(
       if (unasked) {
         return { result: unasked };
       }
+      // The attack that ended this turn, sent again word for word in the same
+      // GM turn (r69: Kael's pc_attack twice in a row): answered with what it
+      // made, never rolled anew nor refused as off-turn.
+      const roundBefore = getActiveEncounter(campaign.id)?.round ?? 0;
+      const known = endedAttackAnswer(turn.id, roundBefore, rawArguments);
+      if (known) {
+        return { result: known };
+      }
       const result = handlePcAttackParts(
         campaign,
         turn,
@@ -1710,7 +1759,9 @@ function encounterCall(
         callContext?.toolCallId ?? null,
       );
       markResolvedFromArgs(campaign, turn, rawArguments, sheets, sheetsById, result);
-      return { result: endTurnAfterAttack(campaign, turn, rawArguments, sheets, sheetsById, result) };
+      const ended = endTurnAfterAttack(campaign, turn, rawArguments, sheets, sheetsById, result);
+      rememberEndedAttack(turn.id, roundBefore, rawArguments, ended);
+      return { result: ended };
     }
     case "cast_at_enemy": {
       const unasked = characterCallUnasked(campaign.id, turn, rawArguments, "characterId");

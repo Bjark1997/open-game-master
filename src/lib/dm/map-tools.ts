@@ -44,7 +44,7 @@ import { buildingSkin, drawBuilding, holdsBuilding, type BuildingPlan } from "@/
 import { generateBattleMap, fnv1a, spotsBesideParty, spotsForTokens, tilesBetweenSides } from "@/lib/battlemap/generate";
 import { findPath, squeezedAt, walkPathWithBudget } from "@/lib/battlemap/movement";
 import { coverBetweenSpaces, hasLineOfSightBetween } from "@/lib/battlemap/los";
-import { footprintLookup, occupiedTiles } from "@/lib/battlemap/view";
+import { footprintLookup, occupiedTiles, pcMoveBudget } from "@/lib/battlemap/view";
 import { seatMountedParty } from "@/lib/dm/mount-space";
 import { enemyFootprint, spaceRefusal } from "@/lib/battlemap/footprint";
 import { openSquaresBeside } from "@/lib/dm/companion-approach";
@@ -1515,6 +1515,20 @@ export function checkPcAttackRange(
   const enemy = listEnemies(encounterId).find((entry) => entry.id === target.refId);
   const square = openSquaresBeside(encounterId, map, attacker, target, enemyFootprint(enemy))[0];
   const refusal = { error: `${attacker.name} is ${distance * 5} ft from ${target.name}, out of melee reach (${options.reachTiles * 5} ft).${within(options.reachTiles)} They must move their token adjacent first or attack with a ranged weapon.`, retry: true as const };
+  // The walk to that square against the movement this turn has left: a
+  // square the turn cannot reach is no square to retry for (r69: Kael was sent
+  // to a square 65 ft off, stopped at 30, and the attack came back refused
+  // three times).
+  const sheet = getSheetById(characterId);
+  const campaignId = sheet?.campaignId ?? encounter.campaignId;
+  const walkLeft = square && sheet && own.refId === sheet.id && encounter.orderReady && (() => { const entry = encounter.order[encounter.turnIndex]; return entry?.kind === "pc" && entry.characterId === sheet.id; })() ? pcMoveBudget(campaignId, encounter, map, sheet, own).tiles : null;
+  const walkTiles = square ? tilesApart(attacker, { ...attacker, x: square.x, y: square.y }) : 0;
+  if (square && walkLeft !== null && walkTiles > walkLeft) {
+    return {
+      ...refusal,
+      closeIn: `The nearest open square beside ${target.name} is (${square.x},${square.y}), ${walkTiles * 5} ft away, and ${attacker.name} has ${walkLeft * 5} ft of movement left: ${attacker.name} cannot close in this turn, so a melee attack cannot happen. Do not send it again. If their player declared the attack, send pc_attack with approach true (it walks them as far as it goes; the attack still cannot happen, so end the turn after it), or attack with a ranged weapon from where they stand; otherwise end the turn.`,
+    };
+  }
   return square
     ? { ...refusal, closeIn: `When their player said they close in, send the attack again with approach true: the server walks them to (${square.x},${square.y}), the nearest open square beside ${target.name}, and attacks. The nearest open square beside ${target.name} is (${square.x},${square.y}): move_token ${attacker.name} there, then attack.` }
     : refusal;
