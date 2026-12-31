@@ -9,6 +9,7 @@
 // scripts/test-companion-firearms.mjs can import it directly.
 import type { Genre } from "@/lib/schemas/game-settings-options";
 import { baseName, isWorkshopRow, magicItemBonus, rowName, type RowItem } from "@/lib/srd/item-row";
+import { textKey } from "@/lib/language/text-logic";
 import { itemTags } from "@/lib/srd/item-tags";
 import { ammoCount, ammoKindForItem } from "@/lib/srd/ammunition";
 import { sameItemRow } from "@/lib/dm/mutation-math";
@@ -27,7 +28,7 @@ export const FIREARM_REPLACEMENT = "Light Crossbow";
 export const FIREARM_ROUNDS = "Bullets";
 export const FIREARM_ROUNDS_REPLACEMENT = "Crossbow Bolts";
 
-const key = (name: string) => name.trim().toLowerCase();
+const key = (name: string) => textKey(name);
 
 type Row = RowItem & { qty?: number; equipped?: boolean };
 

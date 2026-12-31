@@ -3283,6 +3283,8 @@
     "lib/srd/srd-creatures.ts#str-list": [["key",1,"movement modes (engine vocabulary)"]],
     "lib/srd/starting-kit-data.ts#str-key": [["english-source",2,"SRD starting kits (bundled data)"]],
     "lib/srd/starting-kit-data.ts#str-list": [["english-source",1,"SRD starting kits (bundled data)"]],
+    "lib/srd/kit-firearms.ts#str-list": [["english-source",1,"the genre setting (a fixed enum field, not written text) looked up in the list of genres without gunpowder"]],
+    "lib/srd/kit-firearms.ts#str-eq": [["english-source",3,"kit-firearms: fixed ODM kit item names and SRD row names (bundled data), compared whole through textKey"]],
     "lib/srd/starting-kit.ts#re-word": [["english-source",1,"SRD starting kits and class proficiency terms (bundled data)"]],
     "lib/srd/starting-kit.ts#str-endsWith": [["english-source",1,"SRD starting kits and class proficiency terms (bundled data)"]],
     "lib/srd/starting-kit.ts#str-includes": [["english-source",1,"SRD starting kits and class proficiency terms (bundled data)"]],
