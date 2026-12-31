@@ -195,7 +195,10 @@ export function consumePendingSparks(campaignId: string, options: { holdEncounte
     if (!state.sparks.length) {
       return [];
     }
-    const held = options.holdEncounter ? state.sparks.filter((spark) => spark.kind === "encounter") : [];
+    // A fight already running is no place for a new encounter: it waits
+    // (the fight's end clears it as a peak).
+    const fighting = getActiveEncounter(campaignId);
+    const held = options.holdEncounter || (fighting && fighting.kind !== "scene") ? state.sparks.filter((spark) => spark.kind === "encounter") : [];
     setWorldTickJson(campaignId, JSON.stringify({ ...drainSparks(state), sparks: held }));
     return state.sparks.filter((spark) => !held.includes(spark));
   } catch {

@@ -46,4 +46,13 @@ await test("a deed gets both, as before", async () => {
   assert.ok(seen(request, "Work a small surprise"));
 });
 
+await test("in a running fight the encounter note waits too, and is still queued", async () => {
+  await world.beginFight([{ monster: "goblin" }], { heroFaces: { [hero.id]: 18 } });
+  const request = await turn([DO], "Ich greife den Goblin an.");
+  assert.ok(!seen(request, "Something finds the party"));
+  assert.ok(JSON.parse(getWorldTickJson(world.campaignId)).sparks.some((spark) => spark.kind === "encounter"), "kept for later");
+});
+
+model.close();
+world.close();
 finish();

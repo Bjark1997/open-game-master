@@ -841,7 +841,7 @@ export function playerOnlySpoke(campaignId: string): boolean {
   const said = found.lines.map((line) => ({ content: line.content, card: null }));
   return english(found.campaign)
     ? onlySpoke(said, true) || onlyLooks(said, true, false)
-    : onlyTalks(said, found.campaign.gameSettings.tableLanguage ?? "english");
+    : onlyTalks(said, found.campaign.gameSettings.tableLanguage ?? "english") || onlyLooks(said, false);
 }
 
 // Whether a cut of the hero's deed may rest on the players only talking: the
