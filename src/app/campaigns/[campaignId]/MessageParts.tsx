@@ -428,6 +428,34 @@ export function translateSystemNote(t: T, raw: string, calendar?: CalendarDefini
       ? t("{name} comes round with {hp} hit point.", { name: name.trim(), hp })
       : t("{name} comes round with {hp} hit points.", { name: name.trim(), hp }),
   );
+  // A companion's turn the server played, and the dying line of a turn pass
+  // (src/lib/dm/encounter-tools.ts companionAutoAct, dyingNote).
+  out = out.replace(/([^.\s\n][^.\n:]*?)'s turn resolves automatically:/g, (_, name) =>
+    t("{name}'s turn resolves automatically:", { name: name.trim() }),
+  );
+  out = out.replace(/([^.\s\n][^.\n]*?) attacks ([^.\n]+?) with ([^.\n(]+?) and hits for (\d+) damage(?:, slaying ([^.\n!]+)!|\.)/g, (_, name, target, weapon, dmg, slain) =>
+    slain
+      ? t("{name} attacks {target} with {weapon} and hits for {dmg} damage, slaying {slain}!", { name: name.trim(), target, weapon: weapon.trim(), dmg, slain })
+      : t("{name} attacks {target} with {weapon} and hits for {dmg} damage.", { name: name.trim(), target, weapon: weapon.trim(), dmg }),
+  );
+  out = out.replace(/([^.\s\n][^.\n]*?) attacks ([^.\n]+?) but misses\./g, (_, name, target) =>
+    t("{name} attacks {target} but misses.", { name: name.trim(), target }),
+  );
+  out = out.replace(/([^.\s\n][^.\n]*?) moves toward ([^.\n]+)\./g, (_, name, target) =>
+    t("{name} moves toward {target}.", { name: name.trim(), target }),
+  );
+  out = out.replace(/([^.\s\n][^.\n]*?) is dying: their turn is a death save\./g, (_, name) =>
+    t("{name} is dying: their turn is a death save.", { name: name.trim() }),
+  );
+  out = out.replace(/([^.\s\n][^.\n]*?) are dying: each of their turns is a death save\./g, (_, names) =>
+    t("{names} are dying: each of their turns is a death save.", { names: namesList(t, names.trim()) }),
+  );
+  out = out.replace(/^The fight is over\. ([^.\n]+?) is still dying: their death saves roll as time passes until they are stabilized\./, (_, name) =>
+    `${t("The fight is over.")} ${t("{name} is still dying: their death saves roll as time passes until they are stabilized.", { name })}`,
+  );
+  out = out.replace(/^The fight is over\. ([^.\n]+?) are still dying: their death saves roll as time passes until they are stabilized\./, (_, names) =>
+    `${t("The fight is over.")} ${t("{names} are still dying: their death saves roll as time passes until they are stabilized.", { names: namesList(t, names) })}`,
+  );
   // Stand-still & skipped enemy lines (src/lib/dm/turn-lines-logic.ts)
   out = out.replace(/([^.\s\n][^.\n]*?) is ([^.\n]+?) and loses (its|their) turn\./g, (_, name, by, pron) =>
     pron === "their"

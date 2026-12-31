@@ -4413,7 +4413,7 @@
         "display-only calendar year/day boundary in translateCalendarClause"
       ]
     ],
-    "app/campaigns/[campaignId]/MessageParts.tsx#re-word": [["display",89,"display-only translation of DB-stored English system note and player action templates"],["display",9,"Known stored system-note templates, marker-qualified joins and fixed plural count words; display only, literal names/backstories preserved; no engine facts inferred."]],
+    "app/campaigns/[campaignId]/MessageParts.tsx#re-word": [["display",97,"display-only translation of DB-stored English system note and player action templates"],["display",9,"Known stored system-note templates, marker-qualified joins and fixed plural count words; display only, literal names/backstories preserved; no engine facts inferred."]],
     "app/campaigns/[campaignId]/MessageParts.tsx#re-affix": [
       [
         "display",
