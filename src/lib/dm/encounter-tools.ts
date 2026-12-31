@@ -2796,11 +2796,8 @@ export function advanceAfterTurn(campaign: Campaign, turn?: DmTurn) {
   partyFallen(campaign, before?.partyCouldRise ?? false);
   // Somebody can take the turn again: a later stretch with nobody able to
   // counts its rounds afresh (idledOut).
-  // The count of the heroes' fall (wakeForNextTurn) runs on while all of
-  // them are down, whoever's turn it rests on.
-  const live = getActiveEncounter(campaign.id);
-  if (!turnStuck(campaign) && !(live && humansAllDown(live))) {
-    clearIdle(live);
+  if (!turnStuck(campaign)) {
+    clearIdle(getActiveEncounter(campaign.id));
   }
   // The round this close of the turn began, the blows its backstop landed:
   // the prepared events they bring on (fight-events.ts).
@@ -3013,14 +3010,6 @@ function wakeForNextTurn(campaign: Campaign): boolean {
     return false;
   }
   const stuck = turnStuck(campaign);
-  // Every hero a person plays is down: the round they fell in is played out,
-  // and the fight then waits for the table, as it does after IDLE_ROUNDS.
-  // Rounds of Kael's turns, death saves and foes in one player turn took
-  // 163 to 274 s (r71, r72); End Turn, the lead's skip or the player's next
-  // word moves it on.
-  if (humansAllDown(encounter) && idledOut(campaign, encounter, 0, "Every hero is down")) {
-    return false;
-  }
   if (enemiesDue(encounter).length || stuck) {
     if (!enemyStanding(encounter) || !partyCanRise(encounter)) {
       return false;
@@ -3045,14 +3034,14 @@ const IDLE_ROUNDS = 10;
 
 // Whether the stretch with nobody able to act has run past IDLE_ROUNDS: the
 // table is told once, and the DM is no longer woken for it.
-function idledOut(campaign: Campaign, encounter: Encounter, rounds = IDLE_ROUNDS, because = `Nobody has been able to act for ${IDLE_ROUNDS} rounds`): boolean {
+function idledOut(campaign: Campaign, encounter: Encounter): boolean {
   const idle = encounter.legendary.idle;
   if (!idle) {
     encounter.legendary.idle = { since: encounter.round };
     saveEncounter(encounter);
     return false;
   }
-  if (encounter.round - idle.since <= rounds) {
+  if (encounter.round - idle.since <= IDLE_ROUNDS) {
     return false;
   }
   if (!idle.told) {
@@ -3060,18 +3049,11 @@ function idledOut(campaign: Campaign, encounter: Encounter, rounds = IDLE_ROUNDS
     saveEncounter(encounter);
     tableNote(
       campaign,
-      `${because}: the fight waits for the table. End Turn or the lead's skip moves it on.`,
+      `Nobody has been able to act for ${IDLE_ROUNDS} rounds: the fight waits for the table. End Turn or the lead's skip moves it on.`,
       "cue-battle",
     );
   }
   return true;
-}
-
-// Whether the party has heroes a person plays and every one of them is at 0
-// hit points or dead (an AI's companion never counts either way).
-function humansAllDown(encounter: Encounter): boolean {
-  const humans = encounter.order.flatMap((entry) => (entry.kind === "pc" && !isCompanionUserId(entry.userId) ? [entry.characterId] : []));
-  return humans.length > 0 && humans.every((id) => (getSheetById(id)?.currentHp ?? 1) <= 0);
 }
 
 function clearIdle(encounter: Encounter | null) {
