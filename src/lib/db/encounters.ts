@@ -751,6 +751,26 @@ export function fightNames(campaignId: string, since: string): string[] {
     .flatMap((encounter) => [...encounter.order.map((entry) => entry.name), ...listEnemies(encounter.id).map((enemy) => enemy.displayName)]);
 }
 
+// The same fight's combatants by id: a foe's id (and a character's, from the
+// order) to the name the prose uses, for an id a model copied into its story.
+export function fightIdNames(campaignId: string, since: string): Map<string, string> {
+  const rows = getDatabase()
+    .prepare(`SELECT * FROM encounters WHERE campaign_id = ? AND kind = 'fight' AND (status = 'active' OR updated_at >= ?)`)
+    .all(campaignId, since) as EncounterRow[];
+  const named = new Map<string, string>();
+  for (const encounter of rows.map(mapEncounter)) {
+    for (const entry of encounter.order) {
+      if (entry.kind === "pc") {
+        named.set(entry.characterId, entry.name);
+      }
+    }
+    for (const enemy of listEnemies(encounter.id)) {
+      named.set(enemy.id, enemy.displayName);
+    }
+  }
+  return named;
+}
+
 // The foes that died in a fight since `since`, by the names they fought
 // under. A fled or spared foe is not among them. The story arc reads this
 // for a boss it was saving for a later act (src/lib/dm/arc.ts

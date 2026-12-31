@@ -61,6 +61,7 @@ import { getCurrentLocation } from "@/lib/db/locations";
 import { advanceAfterTurn } from "@/lib/dm/encounter-tools";
 import { spellAuthorsFor } from "@/lib/dm/spell-authors";
 import { fightNames, getActiveEncounter } from "@/lib/db/encounters";
+import { tableProse } from "@/lib/dm/prose-names";
 import { settleTableWait } from "@/lib/dm/table-wait";
 import { wakeDm } from "@/lib/dm/wake";
 import { dmTurnTools, dmTurnTuning } from "@/lib/dm/turn-tools";
@@ -168,7 +169,7 @@ export function finalize(context: TurnContext, turn: DmTurn, failed: string, spo
         fightNames(campaignId, turn.createdAt),
         campaignLanguage(campaignId),
         listSheets(campaignId).map((sheet) => sheet.name),
-      ),
+      ).map(tableProse(campaignId, campaignLanguage(campaignId), turn.createdAt, tableNames(context.campaign).concat(fightNames(campaignId, turn.createdAt)))),
       playerLinesSinceDm(campaignId).map((line) => line.content),
     ),
     askedAgain ? [] : recentGmNarrations(campaignId),

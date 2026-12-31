@@ -11,6 +11,7 @@ import {
 import { withoutAsides, withoutUntoldTime } from "@/lib/dm/claims-logic";
 import { takeWithoutUnconfirmedArrival } from "@/lib/dm/confirmed-travel-arrival";
 import { fightNames } from "@/lib/db/encounters";
+import { tableProse } from "@/lib/dm/prose-names";
 import { tableNarrationParts, withoutCombatBookkeeping, withoutOrphanClosers, withoutRepeatedSentences, withoutToolTalk } from "@/lib/dm/narration-tidy-logic";
 import { readAsides } from "@/lib/dm/claims";
 import { enqueueDmJob } from "@/lib/dm/queue";
@@ -118,7 +119,8 @@ export async function runRenarrate(input: {
   // The last stands for the take a reroll replaces.
   const names = fightNames(campaign.id, turn.createdAt);
   const language = campaign.gameSettings.tableLanguage;
-  const parts = [...tableNarrationParts(turn.narrationParts.slice(0, -1), names, language, listSheets(campaign.id).map((sheet) => sheet.name)), ""];
+  const sheetNames = listSheets(campaign.id).map((sheet) => sheet.name);
+  const parts = [...tableNarrationParts(turn.narrationParts.slice(0, -1), names, language, sheetNames).map(tableProse(campaign.id, language, turn.createdAt, [...sheetNames, ...names])), ""];
   const prompt = buildRenarrateMessages(
     turn.conversation,
     input.guidance,
