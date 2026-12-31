@@ -61,7 +61,7 @@ import { getCurrentLocation } from "@/lib/db/locations";
 import { advanceAfterTurn } from "@/lib/dm/encounter-tools";
 import { spellAuthorsFor } from "@/lib/dm/spell-authors";
 import { fightNames, getActiveEncounter } from "@/lib/db/encounters";
-import { tableProse } from "@/lib/dm/prose-names";
+import { idsAsNames } from "@/lib/dm/prose-names";
 import { settleTableWait } from "@/lib/dm/table-wait";
 import { wakeDm } from "@/lib/dm/wake";
 import { dmTurnTools, dmTurnTuning } from "@/lib/dm/turn-tools";
@@ -162,6 +162,11 @@ export function finalize(context: TurnContext, turn: DmTurn, failed: string, spo
   // Unless the players asked again what they asked before: the same answer
   // is then the honest one (r54 #95, a dead town asked four times).
   const askedAgain = playerAskedAgain(campaignId);
+  // An id the model copied into its story reads as its figure's name, after
+  // the player's own line is cut by its words (the echo is read as written),
+  // and in the spoken lines too, so the speech stays the text's own.
+  const asNames = idsAsNames(campaignId, turn.createdAt);
+  spoken = spoken.map((line) => ({ ...line, line: asNames(line.line) }));
   let narrationParts = withoutRepeatedParagraphs(withoutEarlierPassages(
     withoutPlayerEchoes(
       tableNarrationParts(
@@ -169,9 +174,9 @@ export function finalize(context: TurnContext, turn: DmTurn, failed: string, spo
         fightNames(campaignId, turn.createdAt),
         campaignLanguage(campaignId),
         listSheets(campaignId).map((sheet) => sheet.name),
-      ).map(tableProse(campaignId, campaignLanguage(campaignId), turn.createdAt, tableNames(context.campaign).concat(fightNames(campaignId, turn.createdAt)))),
+      ),
       playerLinesSinceDm(campaignId).map((line) => line.content),
-    ),
+    ).map(asNames),
     askedAgain ? [] : recentGmNarrations(campaignId),
   ), askedAgain ? [] : recentGmMessages(campaignId));
   // Both cuts above leave a reply that is nothing but old paragraphs as it

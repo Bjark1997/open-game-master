@@ -10,7 +10,8 @@ import {
 import { withoutAsides, withoutUntoldTime } from "@/lib/dm/claims-logic";
 import { takeWithoutUnconfirmedArrival } from "@/lib/dm/confirmed-travel-arrival";
 import { fightNames } from "@/lib/db/encounters";
-import { withoutCombatBookkeeping, withoutOrphanClosers, withoutToolTalk } from "@/lib/dm/narration-tidy-logic";
+import { tableNarrationParts, withoutCombatBookkeeping, withoutOrphanClosers, withoutToolTalk } from "@/lib/dm/narration-tidy-logic";
+import { idsAsNames } from "@/lib/dm/prose-names";
 import { readAsides } from "@/lib/dm/claims";
 import { enqueueDmJob } from "@/lib/dm/queue";
 import { storyReplyCap } from "@/lib/dm/turn-fit";
@@ -94,7 +95,12 @@ export async function runContinueScene(input: {
     return { error: "This narration has no stored conversation to replay.", status: 400 };
   }
 
-  const currentTake = extractFinalTake(turn.narrationParts, turn.rollIds, message.content);
+  // The parts as the table read them (finalize tidied them on the way to the
+  // message, ids as names included), or the take's start is not found.
+  const asNames = idsAsNames(campaign.id, turn.createdAt);
+  const language = campaign.gameSettings.tableLanguage;
+  const parts = tableNarrationParts(turn.narrationParts, fightNames(campaign.id, turn.createdAt), language, listSheets(campaign.id).map((sheet) => sheet.name)).map(asNames);
+  const currentTake = extractFinalTake(parts, turn.rollIds, message.content);
   const prompt = buildContinueMessages(turn.conversation, currentTake);
 
   let continuation = "";
@@ -132,7 +138,7 @@ export async function runContinueScene(input: {
     continuation = withoutUntoldTime(withoutAsides(continuation, read, campaign.gameSettings.tableLanguage), read);
     // And the fight's bookkeeping and tool talk, as a turn's own parts lose
     // them before the table reads them (turn.ts, narration-tidy-logic.ts).
-    continuation = withoutOrphanClosers(withoutToolTalk(withoutCombatBookkeeping(continuation, fightNames(campaign.id, turn.createdAt), campaign.gameSettings.tableLanguage))).trim();
+    continuation = asNames(withoutOrphanClosers(withoutToolTalk(withoutCombatBookkeeping(continuation, fightNames(campaign.id, turn.createdAt), language)))).trim();
     // And an arrival the turn never made: a continuation has no tools to
     // move with.
     continuation = takeWithoutUnconfirmedArrival(campaign, message, turn.conversation, continuation);
@@ -154,13 +160,13 @@ export async function runContinueScene(input: {
   if (index < 0) {
     return { error: "Could not find the take to continue.", status: 500 };
   }
-  const freshTake = extractFinalTake(turn.narrationParts, turn.rollIds, variants[index]);
+  const freshTake = extractFinalTake(parts, turn.rollIds, variants[index]);
   const merged = mergeContinuation(freshTake, continuation);
   if (!merged.appended) {
     return { error: merged.reason ?? "Nothing to add.", status: 409 };
   }
 
-  const content = assembleVariantContent(turn.narrationParts, turn.rollIds, merged.take);
+  const content = assembleVariantContent(parts, turn.rollIds, merged.take);
   const updated = setMessageVariants(
     input.messageId,
     replaceSelectedVariant(variants, index, content),

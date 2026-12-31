@@ -1,79 +1,121 @@
-// What the table reads when a model copies the engine's own words into the
-// story: a raw id (a75118bc-...) and an English name of the game ("Witch
-// Hunter bin ich", "Bjarks Second Wind") at a German table. Play runs r65c and
-// q4b, 2026-12-30 (offene Fehler 1 und 7): the fixtures below are the runs' own
-// sentences. An id reads as the figure's name by the campaign's sheets and
-// fight, or goes; an English name of the game reads in the table's own words,
-// from the name tables and the catalog the interface already has. Names the
-// table's own people carry, and English tables, are left alone.
+// What the table reads when a model copies an id into the story
+// ("a75118bc-f44c-4e8b-b49d-8918ec595639 schlägt zu"; play runs r65c and q4b,
+// 2026-12-30). An id reads as the figure's name by the campaign's sheets,
+// NPCs and fight, and one nobody holds is cut with its brackets; the server's
+// own [roll:<id>] marker stays. The same cut holds in every path that writes
+// the story the table reads: a turn (its spoken lines too, and after the
+// player's echo is cut), a reroll (the new take as well as the parts before
+// it) and a continued scene (whose parts must match the stored text).
+// The English names of the game in the model's prose are not translated: a
+// name table reads no sentence, and "Lance", "Glaive" or a place's name are
+// words of the story as well (review of ec0efc963).
 import assert from "node:assert/strict";
 import { openWorld } from "./lib/enforce-world.mjs";
 import { suite } from "./lib/enforce-harness.mjs";
-import { fakeModel, reply } from "./lib/enforce-narrator.mjs";
-import { withoutBareIds, withoutEnglishGameNames } from "../src/lib/dm/prose-names-logic.ts";
+import { call, fakeModel, reply, settleQueue } from "./lib/enforce-narrator.mjs";
+import { withoutBareIds } from "../src/lib/dm/prose-names-logic.ts";
 
 const { test, finish } = suite("test-enforce-prose-names");
-await import("../src/lib/i18n/de-catalog.ts");
-
-// q4b #58 (model prose) and r65c #27.
-const WITCH = "Kael tippt auf ihren Riemen, wo der Zündstein hängt, und sagt leise, ein Witch Hunter bin sie geworden, weil man etwas tun musste, als niemand es tat.";
-const WIND = "Bjarks Second Wind ist bereits vollständig regeneriert, und er atmet tief durch.";
+const ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 const HERO = "a75118bc-f44c-4e8b-b49d-8918ec595639";
+const { runRenarrate } = await import("../src/lib/dm/renarrate.ts");
+const { runContinueScene } = await import("../src/lib/dm/continue-scene.ts");
+const messages = await import("../src/lib/db/messages.ts");
 
-for (const language of ["german"]) {
-  const world = await openWorld({ gameSettings: { ttsEnabled: false, narrationGuard: false, tableLanguage: language } });
-  const model = await fakeModel();
-  model.pointAt(world);
-  const kael = world.addHero({ name: "Kael", class: "fighter", level: 1 });
-  world.addHero({ name: "Slayer", class: "fighter", level: 1 });
+const world = await openWorld({ gameSettings: { ttsEnabled: false, narrationGuard: false, tableLanguage: "german" } });
+const model = await fakeModel();
+model.pointAt(world);
+const kael = world.addHero({ name: "Kael", class: "fighter", level: 1 });
+const { createCompanionUser } = await import("../src/lib/db/users.ts");
+const { createSheet, markSheetAsCompanion } = await import("../src/lib/db/sheets.ts");
+const wix = createSheet(world.campaignId, createCompanionUser("Wix").id, 1, { ...world.sheet(kael.id), name: "Wix", class: "rogue", level: 1 });
+markSheetAsCompanion(wix.id, "party", "steady");
 
-  async function turn(narration) {
-    model.script([reply({ text: narration })]);
-    model.claims([[]]);
-    return (await model.turn(world, "Ich sehe mich um.", kael.id))?.content ?? "";
-  }
-
-  await test("An id the model copied into the story reads as the figure's name", async () => {
-    const out = await turn(`Die Klinge von ${kael.id} fährt in die Gestalt. Dann sagt ${kael.id}: „Ruhig.“`);
-    assert.doesNotMatch(out, /[0-9a-f]{8}-[0-9a-f]{4}-/, `an id reached the table: ${out}`);
-    assert.match(out, /Die Klinge von Kael fährt/);
-    assert.match(out, /Dann sagt Kael:/);
-  });
-
-  await test("An id nobody holds goes, with its brackets and its space", async () => {
-    const out = await turn(`Der Schattenläufer (${HERO}) taumelt zurück und fällt ${HERO}, ohne einen Laut.`);
-    assert.doesNotMatch(out, /[0-9a-f]{8}-[0-9a-f]{4}-/, out);
-    assert.match(out, /Der Schattenläufer taumelt zurück und fällt, ohne einen Laut\./);
-  });
-
-  await test("An English class name in a German story reads in the table's word", async () => {
-    const out = await turn(WITCH);
-    assert.match(out, /ein Hexenjäger bin sie/, out);
-    assert.doesNotMatch(out, /Witch Hunter/);
-  });
-
-  await test("An English rule term of two words reads from the catalog", async () => {
-    const out = await turn(WIND);
-    assert.match(out, /Bjarks Durchschnaufen ist/, out);
-  });
-
-  await test("A hero named like an English word is left as the sheet spells it", async () => {
-    const out = await turn("Die Wachen rufen nach Slayer, doch Slayer antwortet nicht.");
-    assert.match(out, /nach Slayer, doch Slayer/, out);
-  });
-  model.close();
+async function turn(narration, line = "Ich sehe mich um.", claims = [[]]) {
+  model.script([reply({ text: narration })]);
+  model.claims(claims);
+  const message = await model.turn(world, line, kael.id);
+  await settleQueue(world.campaignId);
+  return message;
 }
 
-await test("The cuts: ids by lookup, names by the table's word, German words untouched", () => {
-  const known = (id) => (id === HERO ? "Bjark" : null);
-  assert.equal(withoutBareIds(`${HERO} hebt das Schwert.`, known), "Bjark hebt das Schwert.");
-  assert.equal(withoutBareIds("Nichts davon.", known), "Nichts davon.");
-  assert.equal(withoutBareIds("Die [roll:78d7c377-4d86-405b-bc60-641b3a604d38] bleibt.", () => null), "Die [roll:78d7c377-4d86-405b-bc60-641b3a604d38] bleibt.", "the server's own marker stays");
-  const table = new Map([["Witch Hunter", "Hexenjäger"], ["Longsword", "Langschwert"]]);
-  const translated = (phrase) => table.get(phrase) ?? phrase;
-  assert.equal(withoutEnglishGameNames("Der Hexenjäger zieht das Longsword. Witch Hunter!", translated, new Set()), "Der Hexenjäger zieht das Langschwert. Hexenjäger!");
-  assert.equal(withoutEnglishGameNames("Witch Hunter Kael wartet.", translated, new Set(["Witch Hunter"])), "Witch Hunter Kael wartet.");
-  assert.equal(withoutEnglishGameNames("Der Vorhof hält den Atem. Rest bleibt.", translated, new Set()), "Der Vorhof hält den Atem. Rest bleibt.");
+await test("An id the model copied into the story reads as the figure's name", async () => {
+  const out = (await turn(`Die Klinge von ${kael.id} fährt in die Gestalt. Dann sagt ${kael.id}: „Ruhig.“`))?.content ?? "";
+  assert.doesNotMatch(out, ID, `an id reached the table: ${out}`);
+  assert.match(out, /Die Klinge von Kael fährt/);
+  assert.match(out, /Dann sagt Kael:/);
 });
 
+await test("An id nobody holds goes, with its brackets and its space", async () => {
+  const out = (await turn(`Der Schattenläufer (${HERO}) taumelt zurück und fällt ${HERO}, ohne einen Laut.`))?.content ?? "";
+  assert.doesNotMatch(out, ID, out);
+  assert.match(out, /Der Schattenläufer taumelt zurück und fällt, ohne einen Laut\./);
+});
+
+await test("A spoken line with an id in it stays the text's own line", async () => {
+  const quote = `Seht doch, ${kael.id} ist schon da`;
+  const message = await turn(`Wix lehnt sich vor. „${quote}“, flüstert Wix und deutet zur Tür.`, "Ich warte.", [[{ kind: "speaker", ref: wix.id, quote }], [{ kind: "speaker", ref: wix.id, quote }]]);
+  assert.doesNotMatch(message?.content ?? "", ID);
+  assert.match(message?.content ?? "", /Seht doch, Kael ist schon da/);
+  for (const entry of message?.speech ?? []) {
+    assert.doesNotMatch(entry.line, ID, "an id stayed in the stored speech");
+    assert.ok((message?.content ?? "").includes(entry.line), `the speech line is not in the text: ${entry.line}`);
+  }
+});
+
+await test("The player's own line copied out is still cut as an echo, whatever id it holds", async () => {
+  const said = `Ich trete zu ${kael.id} hinüber und lege ihm die Hand auf die Schulter, damit er ruhig bleibt.`;
+  const out = (await turn(`${said}\n\nDer Wind zieht durch die Gassen und wirbelt Asche auf.`, said))?.content ?? "";
+  assert.doesNotMatch(out, /lege ihm die Hand/, `the echo stayed: ${out}`);
+  assert.match(out, /Der Wind zieht/);
+});
+
+// A turn of two parts: a call between two stretches of prose.
+async function twoParts() {
+  model.script([
+    reply({ text: `Die Fackel von ${kael.id} flackert über dem Tor.`, calls: [call("modify_gold", { characterId: kael.id, delta: 1, reason: "ein Fund" })] }),
+    reply({ text: "Dahinter liegt der Hof still und leer." }),
+  ]);
+  model.claims([[]]);
+  return model.turn(world, "Ich gehe zum Tor.", kael.id);
+}
+
+await test("A continued scene finds the take's start in the cleaned parts: no doubled text, no raw id", async () => {
+  const first = await twoParts();
+  assert.ok(first && !ID.test(first.content) && /Die Fackel von Kael/.test(first.content), first?.content);
+  model.script([reply({ text: `Ein Knirschen kommt von ${kael.id}, dann ist es wieder still.` })]);
+  model.claims([[]]);
+  const continued = await runContinueScene({ campaignId: world.campaignId, messageId: first.id });
+  assert.ok("message" in continued, JSON.stringify(continued));
+  const out = continued.message.content;
+  assert.doesNotMatch(out, ID, out);
+  assert.equal(out.split("Die Fackel von Kael").length - 1, 1, `the first part was told twice: ${out}`);
+  assert.match(out, /Ein Knirschen kommt von Kael/);
+  assert.match(out, /Dahinter liegt der Hof/);
+});
+
+await test("A reroll's new take is cleaned as the parts before it are", async () => {
+  const first = await twoParts();
+  model.script([reply({ text: `Der Hof schweigt, und ${kael.id} lauscht ins Dunkel.` })]);
+  const rerolled = await runRenarrate({ campaignId: world.campaignId, messageId: first.id, guidance: "" });
+  assert.ok("message" in rerolled, JSON.stringify(rerolled));
+  const out = rerolled.message.content;
+  assert.doesNotMatch(out, ID, out);
+  assert.match(out, /Die Fackel von Kael/);
+  assert.match(out, /Der Hof schweigt, und Kael lauscht/);
+  for (const variant of messages.getCampaignMessage(first.id).variants ?? []) {
+    assert.doesNotMatch(variant, ID, "a variant kept an id");
+  }
+});
+
+await test("The cut: ids by lookup, an unknown id gone, the server's marker kept, other words untouched", () => {
+  const known = (id) => (id === HERO ? "Bjark" : null);
+  assert.equal(withoutBareIds(`${HERO} hebt das Schwert.`, known), "Bjark hebt das Schwert.");
+  assert.equal(withoutBareIds("Nichts davon. Witch Hunter und Lance.", known), "Nichts davon. Witch Hunter und Lance.");
+  assert.equal(withoutBareIds("Die [roll:78d7c377-4d86-405b-bc60-641b3a604d38] bleibt.", () => null), "Die [roll:78d7c377-4d86-405b-bc60-641b3a604d38] bleibt.");
+  assert.equal(withoutBareIds("Er (78d7c377-4d86-405b-bc60-641b3a604d38) fällt.", () => null), "Er fällt.");
+});
+
+model.close();
+world.close();
 finish();

@@ -4864,7 +4864,6 @@
     "lib/dm/cast-asked.ts#keyed": [["key",1,"the kept readings, by a hash of the model route and the question"]],
     "lib/dm/turned-down-logic.ts#partial": [["pattern",2,"a table language's words of refusing and of joining clauses (withoutRefused), fixed lists: which clause of a player's line to leave out, no record's name"]],
     "lib/dice/dice-sound.ts#number": [["key",1,"the Sound panel's stored volume, a number the app wrote itself"]],
-    "lib/dm/prose-names-logic.ts#partial": [["pattern", 2, "withoutBareIds / withoutEnglishGameNames (table prose): an id found in the model's story by its fixed shape, and a run of capitalised English words handed to the table's own name lookup, its word read back or the run kept; the names of the table's people kept by exact phrase; no record is chosen by a text, and a miss leaves the prose as it is"]],
-    "lib/dm/prose-names.ts#partial": [["pattern", 3, "withoutBareIds / withoutEnglishGameNames (table prose): an id found in the model's story by its fixed shape, and a run of capitalised English words handed to the table's own name lookup, its word read back or the run kept; the names of the table's people kept by exact phrase; no record is chosen by a text, and a miss leaves the prose as it is"]]
+    "lib/dm/prose-names-logic.ts#partial": [["pattern", 1, "withoutBareIds: an id found in the model's story by its fixed shape, and the cut that follows it (brackets, space); an id the campaign holds reads as its figure's name by an exact lookup in a map of ids, an id nobody holds is cut, so no raw id reaches the table; no record is chosen by a text"]]
   }
 }
