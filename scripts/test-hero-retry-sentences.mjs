@@ -65,4 +65,34 @@ assert.equal(found("spanish", "Bjark tira de la palanca. Nada se mueve. Bjark lo
 assert.equal(found("italian", "Bjark tira la leva. Niente si muove. Bjark prova di nuovo, ma la leva resiste.", ["Tiro la leva."]).length, 1);
 assert.equal(found("german", "Du ziehst am Hebel. Nichts rührt sich. Du versuchst es erneut, doch der Hebel hält.", ["Ich ziehe am Hebel."]).length, 1);
 
-console.log("test-hero-retry-sentences: ok");
+// ---- review of 366de9066 --------------------------------------------------
+const MIRA = [{ name: "Bjark" }, { name: "Mira" }];
+const two = (text) => heroRetrySentences([text], MIRA, "german", ["Wir ziehen."]);
+// A repeat as the first thing told is the declared deed's own result.
+assert.deepEqual(found("german", "Bjark zieht erneut am Hebel und er gibt nach.", ["Ich ziehe am Hebel."]), []);
+assert.deepEqual(found("german", "Bjark versucht es erneut und der Hebel gibt nach.", ["Ich ziehe am Hebel."]), []);
+// "again" with no try is no retry; a combat blow is left to the caller.
+assert.deepEqual(found("english", "Bjark pulls the lever. The stone moves. Bjark pulls again.", ["I pull."]), []);
+assert.deepEqual(found("german", "Bjark schlägt zu. Der Goblin taumelt. Bjark greift erneut an und verfehlt.", ["Ich greife an."]), []);
+// A gesture before, and a run-up that belongs to the one deed.
+assert.deepEqual(found("german", "Bjark nickt. Bjark versucht die Tür aufzudrücken. Das Holz klemmt.", ["Ich öffne die Tür."]), []);
+assert.deepEqual(found("german", "Bjark tritt an die Truhe. Er versucht, sie zu öffnen, doch das Schloss hält.", ["Ich öffne die Truhe."]), []);
+// Each hero is counted alone.
+assert.deepEqual(two("Bjark zieht am Hebel. Mira versucht, die Tür aufzudrücken."), []);
+assert.deepEqual(two("Bjark zieht den Hebel. Die Truhe klemmt. Mira versucht, sie zu öffnen."), []);
+assert.deepEqual(two("Bjark zieht den Hebel. Die Truhe klemmt. Bjark versucht, sie aufzubrechen."), ["Bjark versucht, sie aufzubrechen."]);
+// The result of a roll between two parts of the telling is a new beginning.
+assert.deepEqual(heroRetrySentences(["Bjark packt die Truhe.", "Die Truhe ist verschlossen. Bjark versucht, sie aufzubrechen."], BJARK, "german", ["Ich öffne die Truhe."]), []);
+// The player's own words ask for it: "noch mal" apart, "wieder".
+assert.deepEqual(found("german", "Bjark zieht am Hebel. Es klemmt. Bjark versucht es erneut.", ["Ich ziehe noch mal am Hebel."]), []);
+assert.deepEqual(found("german", "Bjark zieht am Hebel. Es klemmt. Bjark versucht es erneut.", ["Ich probiere es wieder."]), []);
+// Only the verb right after the subject counts, and ambiguous verbs need their preposition.
+assert.deepEqual(found("german", "Bjark zieht am Hebel. Nichts rührt sich. Bjark zieht am Seil und versucht dabei, die Balance zu halten.", ["Ich ziehe."]), []);
+assert.deepEqual(found("german", "Bjark sagt, dass er es erneut versucht. Es klemmt. Bjark zieht.", ["Ich ziehe."]), []);
+assert.deepEqual(found("french", "Bjark tire le levier. Rien ne bouge. Bjark tente le levier du coin.", ["Je tire."]), []);
+assert.deepEqual(found("italian", "Bjark tira la leva. Niente si muove. Bjark prova la leva accanto.", ["Tiro."]), []);
+assert.deepEqual(found("spanish", "Bjark tira de la palanca. Nada se mueve. Bjark trata la herida de Kael.", ["Tiro."]), []);
+assert.equal(found("spanish", "Bjark tira de la palanca. Nada se mueve. Bjark trata de abrirla de nuevo.", ["Tiro."]).length, 1);
+assert.equal(found("french", "Bjark tire le levier. Rien ne bouge. Bjark tente de le tirer à nouveau.", ["Je tire."]).length, 1);
+
+console.log("test-hero-retry-sentences: review ok");

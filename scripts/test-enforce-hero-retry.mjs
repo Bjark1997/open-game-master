@@ -49,11 +49,11 @@ await test("a second try after the declared deed is sent back once and told with
 
 await test("a retelling that keeps the second try has it cut at the end", async () => {
   scene([DO]);
-  const told = "Der Riegel rutscht ab. Bjark versucht es erneut, aber der Stein gibt nicht nach. Kael zuckt mit den Schultern. Was tut ihr?";
+  const told = "Der Riegel rutscht Bjarks Griff. Bjark versucht es erneut, aber der Stein gibt nicht nach. Kael zuckt mit den Schultern. Was tut ihr?";
   model.script([reply({ text: told }), reply({ text: told })]);
   const dm = await model.turn(world, spokenLine(`Ich schiebe den Riegel vor die Tür. (${n})`), hero.id, hero.userId);
   assert.ok(!dm.content.includes("erneut"), dm.content);
-  assert.ok(dm.content.includes("Der Riegel rutscht ab") && dm.content.includes("Kael zuckt"), dm.content);
+  assert.ok(dm.content.includes("Der Riegel rutscht Bjarks Griff") && dm.content.includes("Kael zuckt"), dm.content);
 });
 
 await test("the declared deed, its result and a companion's try are told as before", async () => {
@@ -70,6 +70,33 @@ await test("a retry the player asked for stays", async () => {
   model.script([reply({ text: "Bjark versucht es erneut, und der Riegel schnappt ein. Was tut ihr?" })]);
   const dm = await model.turn(world, spokenLine(`Ich versuche es noch einmal. (${n})`), hero.id, hero.userId);
   assert.ok(dm.content.includes("versucht es erneut"), dm.content);
+});
+
+await test("a retry beside a deed nothing rolled still sends the deed to the dice", async () => {
+  scene([DO]);
+  const quote = "Bjark stemmt den schweren Deckel der Truhe auf";
+  const claim = { kind: "settled", actor: hero.id, skill: "athletics", quote };
+  model.claims([[claim], [claim]]);
+  const told = `${quote}. Der Deckel knarrt. Bjark versucht es erneut, aber er klemmt. Was tut ihr?`;
+  model.script([reply({ text: told }), reply({ text: `${quote}. Der Deckel knarrt. Was tut ihr?` }), reply({ text: "Der Deckel gibt nach. Was tut ihr?" })]);
+  await model.turn(world, spokenLine(`Ich stemme die Truhe auf. (${n})`), hero.id, hero.userId);
+  const said = (pattern) => model.requests.some((request) => request.messages.some((message) => pattern.test(String(message.content ?? ""))));
+  assert.ok(said(/second try of their own/), `the retry was not sent back, requests: ${model.requests.length}`);
+  assert.ok(model.requests.some((request) => request.messages.some((message) => /with no check this turn/.test(String(message.content)))), "the dice send-back was switched off");
+});
+
+await test("in a running fight a try again is the attack's result and stays", async () => {
+  const { combatKit, TRAINED } = await import("./lib/enforce-combat.mjs");
+  await combatKit(world);
+  await world.beginFight([{ monster: "goblin" }], { heroFaces: { [hero.id]: 20 } });
+  assert.ok(world.encounter(), "no fight");
+  scene([DO]);
+  const told = "Bjark schlägt zu und trifft. Der Goblin taumelt. Bjark versucht es erneut, aber der Hieb geht fehl. Was tut ihr?";
+  model.script([reply({ text: told }), reply({ text: told })]);
+  const before = model.requests.length;
+  const dm = await model.turn(world, spokenLine(`Ich greife den Goblin an. (${n})`), hero.id, hero.userId);
+  assert.ok(dm.content.includes("versucht es erneut"), dm.content);
+  assert.ok(!model.requests.slice(before).some((request) => request.messages.some((message) => /second try of their own/.test(String(message.content)))), "sent back in a fight");
 });
 
 finish();

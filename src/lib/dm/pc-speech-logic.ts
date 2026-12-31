@@ -790,29 +790,44 @@ export function heroDeedSentences(
 // r65c: after the result, a second go ("Bjark versucht es erneut, aber der
 // Stein gibt nicht nach") or an escalation of a failed deed ("Bjark versucht,
 // sie mit seinen Händen aufzubrechen"): new tries no player wrote. Read off the
-// shape, the same way as the deeds of a turn of talk: a sentence the hero is the
-// subject of (heroDeedSentences) that says it is a repeat, or that is an
-// attempt and is not the first thing the hero does in the telling (the first is
-// the declared deed's own try). What stays: the declared deed and its result,
-// offers ("Er könnte es erneut versuchen"), quotations, what companions and
-// others do, and a repeat or a try the player's own words ask for.
+// shape, like the deeds of a turn of talk, one hero and one passage at a time
+// (a roll's result opens the next passage): a sentence the hero is the subject
+// of whose verb, right after the subject, is a try, and
+//  - that says "again", after a sentence that already told the hero (their
+//    name, or a deed of theirs): the deed was told and this is a second go;
+//  - or that follows the hero's first deed (a try of its own is the declared
+//    one) with a sentence of someone or something else between, the result.
+// Sentences that follow straight on belong to the one deed; gestures, offers,
+// quotations and what others do count for nothing. Better to miss one than to
+// cut what the story may tell: callers leave a running fight alone and never
+// cut a telling to nothing. A repeat or a try the player's own words ask for
+// stays.
 
 const attemptEntries: Record<string, readonly string[]> = {
   english: ["try", "tries", "tried", "attempt", "attempts", "attempted"],
   german: ["versuche", "versuchst", "versucht", "versuchte", "versuchten", "probiere", "probierst", "probiert"],
-  french: ["essaie", "essaies", "essaye", "essayes", "essayez", "tente", "tentes", "tentez"],
-  spanish: ["intenta", "intentas", "intentáis", "intento", "trata", "tratas"],
-  italian: ["prova", "provi", "provate", "provo", "tenta", "tenti", "tentate"],
-  portuguese: ["tenta", "tentas", "tentam", "tento", "experimenta"],
+  french: ["essaie", "essaies", "essaye", "essayes", "essayez"],
+  spanish: ["intenta", "intentas", "intentáis", "intento"],
+  italian: [],
+  portuguese: ["experimenta"],
   russian: ["пытается", "пытаешься", "пытаетесь", "пробует", "пробуешь", "пытаюсь", "пробую"],
   dutch: ["probeert", "probeer", "poogt", "tracht", "probeerde"],
+};
+
+// Verbs that are also nouns or other verbs ("la tente", "la prova", "trata la
+// herida" is "treats"): a try only with its preposition right after.
+const attemptWithPreposition: Record<string, Readonly<Record<string, readonly string[]>>> = {
+  french: { tente: ["de", "d'"], tentes: ["de"], tentez: ["de"] },
+  spanish: { trata: ["de"], tratas: ["de"] },
+  italian: { prova: ["a", "di", "ad"], provi: ["a", "di"], provate: ["a", "di"], tenta: ["di", "a"], tenti: ["di", "a"] },
+  portuguese: { tenta: ["de", "a"], tentas: ["de", "a"], tentam: ["de", "a"] },
 };
 
 // Only the adverbs that always say "once more": a "wieder" or "ancora" may
 // mean "back" or "still".
 const REPEAT_PHRASES: Record<string, readonly string[]> = {
   english: ["again", "once more", "another time", "a second time"],
-  german: ["erneut", "noch einmal", "nochmal", "ein weiteres mal", "ein zweites mal", "abermals"],
+  german: ["erneut", "noch einmal", "noch mal", "nochmal", "ein weiteres mal", "ein zweites mal", "abermals"],
   french: ["de nouveau", "encore une fois", "à nouveau", "une seconde fois"],
   spanish: ["de nuevo", "otra vez", "una vez más", "nuevamente"],
   italian: ["di nuovo", "ancora una volta", "nuovamente", "una seconda volta"],
@@ -821,10 +836,24 @@ const REPEAT_PHRASES: Record<string, readonly string[]> = {
   dutch: ["opnieuw", "nog eens", "nogmaals", "weer eens"],
 };
 
+// What a player's words may say to ask for it.
+const ASKED_REPEAT: Record<string, readonly string[]> = {
+  english: ["retry", "re-try"],
+  german: ["wieder", "weiter"],
+  french: ["encore", "toujours"],
+  spanish: ["otra", "sigo"],
+  italian: ["ancora", "riprovo"],
+  portuguese: ["outra", "ainda"],
+  russian: ["ещё", "еще"],
+  dutch: ["weer", "nog"],
+};
+
 const hasPhrase = (text: string, phrases: readonly string[]) => {
   const low = ` ${text.toLowerCase().replace(/[^\p{L}\p{M}'’\s-]/gu, " ").replace(/\s+/g, " ")} `;
   return phrases.some((phrase) => low.includes(` ${phrase} `));
 };
+
+const SENTENCE = /[^.!?\n]+(?:[.!?]+|(?=\n)|$)/gu;
 
 export function heroRetrySentences(
   parts: readonly string[],
@@ -833,16 +862,69 @@ export function heroRetrySentences(
   playerWords: readonly string[],
 ): string[] {
   const attempts = new Set(attemptEntries[language] ?? attemptEntries.english);
+  const prepositional = attemptWithPreposition[language] ?? {};
   const repeats = REPEAT_PHRASES[language] ?? REPEAT_PHRASES.english;
   const asked = playerWords.join(" ");
-  const askedRepeat = hasPhrase(asked, repeats);
-  const askedTry = asked.toLowerCase().split(/[^\p{L}\p{M}'’-]+/u).some((word) => attempts.has(word));
-  const deeds = heroDeedSentences(parts, heroes, language);
-  return deeds.filter((sentence, at) => {
-    if (hasPhrase(sentence, repeats)) {
-      return !askedRepeat;
+  const askedRepeat = hasPhrase(asked, [...repeats, ...(ASKED_REPEAT[language] ?? [])]);
+  const askedTry = asked.toLowerCase().split(/[^\p{L}\p{M}'’-]+/u).some((word) => attempts.has(word) || word in prepositional);
+  const found = new Set<string>();
+  // The words of a sentence that make it a try: the verb right after the
+  // subject (an object pronoun in between is passed over).
+  const isTry = (sentence: string): boolean => {
+    const tokens = stripOpening(sentence).split(/\s+/);
+    let at = 1;
+    while (at < tokens.length - 1 && at < 3 && (OBJECT_CLITIC.has(bare(tokens[at]).toLowerCase()) || REFLEXIVE.has(bare(tokens[at]).toLowerCase()))) {
+      at += 1;
     }
-    const words = sentence.split(/\s+/).slice(1, 4).map((word) => bare(word).toLowerCase());
-    return at > 0 && !askedTry && words.some((word) => attempts.has(word));
-  });
+    const verb = bare(tokens[at] ?? "").toLowerCase();
+    if (attempts.has(verb)) {
+      return true;
+    }
+    const needs = prepositional[verb];
+    return Boolean(needs && needs.includes(bare(tokens[at + 1] ?? "").toLowerCase().replace(/^d'.*/u, "d'")));
+  };
+  for (const hero of heroes) {
+    const first = hero.name.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+    const named = (text: string) =>
+      !/[“”"„«»]/u.test(text) && text.toLowerCase().split(/[^\p{L}\p{M}'’-]+/u).some((word) => word === first || (word.startsWith(first) && word.length <= first.length + 2));
+    for (const part of parts) {
+      const all = heroDeedSentences([part], [hero], language);
+      const deeds = heroDeedSentences([part], [hero], language, { gestures: false });
+      let allAt = 0;
+      let deedAt = 0;
+      const rows = [...part.matchAll(SENTENCE)].map((match) => {
+        const text = match[0].trim();
+        const isHero = text !== "" && text === all[allAt];
+        if (isHero) {
+          allAt += 1;
+        }
+        const deed = isHero && text === deeds[deedAt];
+        if (deed) {
+          deedAt += 1;
+        }
+        return { text, hero: isHero, deed };
+      });
+      // The first deed of the hero in this passage, and whether it is a try.
+      const firstDeed = rows.findIndex((row) => row.deed);
+      rows.forEach((row, at) => {
+        if (!row.deed || !isTry(row.text)) {
+          return;
+        }
+        if (hasPhrase(row.text, repeats)) {
+          const told = rows.slice(0, at).some((earlier) => earlier.deed || (!earlier.hero && named(earlier.text)));
+          if (told && !askedRepeat) {
+            found.add(row.text);
+          }
+          return;
+        }
+        if (askedTry || firstDeed < 0 || firstDeed >= at || isTry(rows[firstDeed].text)) {
+          return;
+        }
+        if (rows.slice(firstDeed + 1, at).some((between) => !between.hero)) {
+          found.add(row.text);
+        }
+      });
+    }
+  }
+  return [...found];
 }

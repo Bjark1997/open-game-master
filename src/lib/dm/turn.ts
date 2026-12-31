@@ -2120,7 +2120,11 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       if (heroDeed) {
         // One correction for every deed the players only talked: the others
         // below say the same ("tell it again without it").
-        heroActNudged = attemptNudged = arrivalNudged = true;
+        // A second try asks nothing else off: the dice and a move are still owed.
+        heroActNudged = true;
+        if (!heroDeed.retry) {
+          attemptNudged = arrivalNudged = true;
+        }
         holdBack();
         turn.conversation.push({
           role: "assistant",
@@ -2724,7 +2728,10 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // And a rest or hours told beside calls that passed no time.
     const timeOwed = deedOwed || asksOwed.length || arrivalOwed || getActiveEncounter(campaignId) ? null : timeUntold();
     if (heroOwed) {
-      heroActNudged = attemptNudged = arrivalNudged = true;
+      heroActNudged = true;
+      if (!heroOwed.retry) {
+        attemptNudged = arrivalNudged = true;
+      }
       withdraw();
       turn.conversation.push({ role: "user", content: heroOwed.retry ? heroRetryPrompt(heroOwed.name, heroOwed.quote) : talkedOnlyPrompt(heroOwed.name, heroOwed.quote) });
     } else if (deedOwed || asksOwed.length) {
@@ -2878,9 +2885,18 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // never cut.
     // After a declared deed the hero's second try of their own (again, an
     // escalation) is cut the same way (pc-speech-logic.ts heroRetrySentences).
+    // Never in a running fight (the repeated blow is the attack's result), and
+    // never when nothing would be left of the telling.
+    const retryCut = (): string[] => {
+      if (getActiveEncounter(campaignId) || calledToolNames(turn.conversation).some((name) => ENCOUNTER_NAMES.has(name))) {
+        return [];
+      }
+      const cuts = heroRetrySentences(cutParts, heroSheets.map((sheet) => ({ name: sheet.name })), tableLanguage, playerWords);
+      return cutParts.some((part) => withoutSentences(part, cuts).trim()) ? cuts : [];
+    };
     const heroDeeds = talkedForCut(campaignId)
       ? heroDeedSentences(cutParts, heroSheets.map((sheet) => ({ name: sheet.name })), tableLanguage)
-      : heroRetrySentences(cutParts, heroSheets.map((sheet) => ({ name: sheet.name })), tableLanguage, playerWords);
+      : retryCut();
     if (heroDeeds.length) {
       console.warn(`[dm-turn] turn ${turn.id}: cut ${heroDeeds.length} sentence(s) that told a player's character doing something their player only talked about`);
     }
