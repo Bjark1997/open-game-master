@@ -120,7 +120,7 @@ import { resumeBackstop } from "@/lib/dm/backstop-resume";
 import { aiPlaysSheet } from "@/lib/dm/companion-command";
 import { personRunsTable } from "@/lib/dm/enemies-due";
 import { beatClosedUnasked } from "@/lib/dm/ai-gate";
-import { declaredAttackWords, playerOnlyTalked, playerOnlyTalkedRead, talkedHeroes, moveHeldOff, moveUnstated, playerDeclaresDeedInWords, playerEndsTurnInWords, prepareWordFor, snapshotAsksOnly, keptTalkReading, startTalkRead, talkedForCut, withoutLookedGains, wordsSnapshot } from "@/lib/dm/player-word";
+import { declaredAttackWords, declaredDeedWords, playerOnlyTalked, playerOnlyTalkedRead, talkedHeroes, moveHeldOff, moveUnstated, playerDeclaresDeedInWords, playerEndsTurnInWords, prepareWordFor, snapshotAsksOnly, keptTalkReading, startTalkRead, talkedForCut, withoutLookedGains, wordsSnapshot } from "@/lib/dm/player-word";
 import { declaredAttackPrompt, declaredTurnPrompt } from "@/lib/dm/turn-end-words-logic";
 import {
   narratorKeepsPromptStart,
@@ -1391,9 +1391,11 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // the one send-back is unspent and only of a telling that has a sentence
     // with a player's character for its subject (shape alone, no word list).
     const playerHeroes = sheets.filter((sheet) => !sheet.isCompanion && !aiPlaysSheet(campaign, sheet));
+    // Measured against the words the one kept reading found a deed in: none
+    // (a lead's direction, a card, a whisper, an opening) asks nothing.
+    const declaredWords = replyRead && !inEncounter ? declaredDeedWords(campaignId, turn) : null;
     const extraAsked =
-      replyRead &&
-      !inEncounter &&
+      Boolean(declaredWords) &&
       turn.actor === "ai" &&
       !heroActNudged &&
       !finalCall &&
@@ -1419,10 +1421,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
           ...(extraAsked
             ? {
                 extraHeroes: playerHeroes.map((sheet) => sheet.id),
-                extraWords: playerLinesSinceDm(campaignId)
-                  .filter((line) => Date.parse(line.createdAt) <= Date.parse(turn.createdAt))
-                  .map((line) => line.content)
-                  .join("\n\n"),
+                extraWords: declaredWords ?? "",
               }
             : {}),
         })

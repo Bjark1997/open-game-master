@@ -141,6 +141,75 @@ await test("r67 turn 59 as a whole turn: the blow is refused, the method told al
   assert.ok(!said(/not part of what their player declared/));
 });
 
+await test("the reader's rules, with and without a bond, let hero_extra measure the narration against the player's words, starting like the base rule", async () => {
+  const { readerSystem, readerAdditions } = await import("../src/lib/dm/claims-logic.ts");
+  const plain = { speakers: false, alongside: false, bonds: null, attempts: false, arrivals: false, clock: false };
+  const measure = /For hero_extra: the Player's words are the measure of what was declared; the claim and its quote still come from the narration\./;
+  for (const bonds of [null, "romance"]) {
+    const system = readerSystem(["athletics"], false, false, bonds, false, false, false, false, true);
+    assert.match(system, measure, `bonds ${bonds}`);
+    assert.doesNotMatch(readerSystem(["athletics"], false, false, bonds), measure);
+    const added = readerAdditions({ ...plain, bonds, heroExtra: true });
+    assert.match(added, measure, "not carried in the shared-prefix path");
+    assert.match(added, /- A passage headed "Player's words"/, "the rule must begin like the base rule");
+    assert.equal(readerAdditions({ ...plain, bonds }).includes("hero_extra"), false);
+  }
+  assert.match(readerSystem(["athletics"], false, false, null, false, false, false, false, true), /every deed the words name counts|Every deed the words name counts as declared, also several in a row/i);
+});
+
+await test("hero_extra is asked only against words the kept reading found a deed in: no line, a card, a lead's direction, a whisper, a fight", async () => {
+  const { declaredDeedWords } = await import("../src/lib/dm/player-word.ts");
+  const { insertCampaignMessage } = await import("../src/lib/db/messages.ts");
+  const { allocateSeq } = await import("../src/lib/db/campaigns.ts");
+  const { LEAD_NOTE_PREFIX } = await import("../src/lib/campaign-types.ts");
+  const turn = { actor: "ai" };
+  const post = (content, extra = {}) => insertCampaignMessage({ campaignId: world.campaignId, seq: allocateSeq(world.campaignId), authorType: "player", userId: hero.userId, characterId: hero.id, content, ...extra });
+  const begin = (reading) => {
+    updateGameSettings(world.campaignId, { tableLanguage: "german" });
+    world.say("dm", "Eine schwere Truhe steht am Ende des Gangs.");
+    model.words(reading ? [reading] : []);
+  };
+  // No player line: an opening, or a turn the DM starts on its own.
+  begin();
+  assert.equal(declaredDeedWords(world.campaignId, turn), null);
+  // A line with a kept reading that finds a deed.
+  post("Ich gehe zur Tür und öffne sie.");
+  model.words([DO]);
+  const { readWords } = await import("../src/lib/dm/player-word-read.ts");
+  const campaign = (await import("../src/lib/db/campaigns.ts")).getCampaignById(world.campaignId);
+  await readWords(campaign, "Ich gehe zur Tür und öffne sie.");
+  assert.equal(declaredDeedWords(world.campaignId, turn), "Ich gehe zur Tür und öffne sie.");
+  assert.equal(declaredDeedWords(world.campaignId, { ...turn, playerWhisperIds: ["w1"] }), null, "a whisper turn");
+  assert.equal(declaredDeedWords(world.campaignId, { actor: "player" }), null, "not the AI's turn");
+  // The lead's direction.
+  world.say("system", `${LEAD_NOTE_PREFIX} the party goes through the door.`);
+  assert.equal(declaredDeedWords(world.campaignId, turn), null, "a lead's direction");
+  // A Hand card.
+  begin();
+  post("Ich öffne die Truhe vorsichtig.", { intent: { card: "basic", action: "dodge" } });
+  assert.equal(declaredDeedWords(world.campaignId, turn), null, "a card");
+});
+
+await test("the word reader's flag for breaking covers a shot rope, a cut net, a kick at the door and going on again", async () => {
+  const { WORD_READER_SYSTEM } = await import("../src/lib/dm/player-word-read.ts");
+  for (const phrase of ["I shoot the rope", "I cut through the net", "Ich schlage gegen die Tür", "nochmal", "weiter, bis sie nachgibt"]) {
+    assert.ok(WORD_READER_SYSTEM.includes(phrase), phrase);
+  }
+});
+
+await test("damage_object passes for words read as breaking (a rope shot, a net cut, again), whatever they name", async () => {
+  const blow = (name) => ai.invoke("damage_object", { characterId: hero.id, weapon: "Longsword", material: "wood", size: "large", name, reason: "x" });
+  for (const [text, i] of [["Ich schieße auf das Seil.", 1], ["Ich schneide das Netz durch.", 2], ["Ich schlage gegen die Tür.", 3], ["Ich versuche es nochmal, weiter, bis sie nachgibt.", 4]]) {
+    updateGameSettings(world.campaignId, { tableLanguage: "german" });
+    world.say("dm", "Eine schwere Truhe steht am Ende des Gangs.");
+    world.say("player", spokenLine(text), hero);
+    model.words([{ ...DO, breaks: true }]);
+    ai.fresh();
+    world.dice(15, 6);
+    assert.equal((await blow(`Ding ${i}`)).ok, true, text);
+  }
+});
+
 await test("in a fight the kind is not asked and nothing is sent back", async () => {
   await combatKit(world);
   await world.beginFight([{ monster: "goblin" }], { heroFaces: { [hero.id]: 20 } });
