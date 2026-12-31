@@ -10,7 +10,9 @@ import assert from "node:assert/strict";
 import { heroRetrySentences } from "../src/lib/dm/pc-speech-logic.ts";
 
 const BJARK = [{ name: "Bjark" }];
-const found = (language, text, said = ["Ich tue etwas."]) => heroRetrySentences([text], BJARK, language, said);
+// The send-back reads with escalations; the cut only the "again" ones.
+const found = (language, text, said = ["Ich tue etwas."]) => heroRetrySentences([text], BJARK, language, said, { escalation: true });
+const cutOf = (language, text, said = ["Ich tue etwas."]) => heroRetrySentences([text], BJARK, language, said);
 
 // r65c turn 51: told as written there.
 const T51 = [
@@ -67,7 +69,7 @@ assert.equal(found("german", "Du ziehst am Hebel. Nichts rührt sich. Du versuch
 
 // ---- review of 366de9066 --------------------------------------------------
 const MIRA = [{ name: "Bjark" }, { name: "Mira" }];
-const two = (text) => heroRetrySentences([text], MIRA, "german", ["Wir ziehen."]);
+const two = (text) => heroRetrySentences([text], MIRA, "german", ["Wir ziehen."], { escalation: true });
 // A repeat as the first thing told is the declared deed's own result.
 assert.deepEqual(found("german", "Bjark zieht erneut am Hebel und er gibt nach.", ["Ich ziehe am Hebel."]), []);
 assert.deepEqual(found("german", "Bjark versucht es erneut und der Hebel gibt nach.", ["Ich ziehe am Hebel."]), []);
@@ -96,3 +98,20 @@ assert.equal(found("spanish", "Bjark tira de la palanca. Nada se mueve. Bjark tr
 assert.equal(found("french", "Bjark tire le levier. Rien ne bouge. Bjark tente de le tirer à nouveau.", ["Je tire."]).length, 1);
 
 console.log("test-hero-retry-sentences: review ok");
+
+// ---- second review ---------------------------------------------------------
+// The declared deed and its result are never an escalation: the try shares a
+// stem with what the player said, and an escalation is never cut anyway.
+assert.deepEqual(found("german", "Bjark kniet sich vor die Truhe. Das Schloss ist alt und rostig. Bjark versucht, es zu knacken, aber der Dietrich bricht ab.", ["Ich knacke das Schloss der Truhe."]), []);
+assert.deepEqual(found("german", "Bjark zieht am Hebel. Ein Klicken ertönt. Bjark versucht, die Tür zu öffnen, doch sie klemmt.", ["Ich ziehe am Hebel und öffne dann die Tür."]), []);
+assert.deepEqual(found("german", "Bjark zieht am Hebel. Er hört nichts. Bjark versucht, die Tür zu öffnen, doch sie klemmt.", ["Ich ziehe am Hebel und öffne dann die Tür."]), []);
+assert.deepEqual(found("german", "Bjark zieht am Hebel. Kael murmelt: \"Na los.\" Bjark versucht, die Tür zu öffnen, doch sie klemmt.", ["Ich ziehe am Hebel und öffne dann die Tür."]), []);
+assert.deepEqual(found("english", "Bjark kneels by the chest. The lock is old. Bjark tries to pick it, but the pick snaps.", ["I pick the lock."]), []);
+// Zug 55 is still sent back (escalation), and never cut.
+assert.equal(found("german", T55, ["Ich öffne die Truhe."]).length, 1);
+assert.deepEqual(cutOf("german", T55, ["Ich öffne die Truhe."]), []);
+// A bare name before is no deed told; a genitive and a deed are.
+assert.deepEqual(found("german", "Kael nickt Bjark zu. Bjark versucht es erneut, und der Hebel gibt nach.", ["Ich ziehe am Hebel."]), []);
+assert.deepEqual(cutOf("german", T51, ["Ich schiebe den Riegel vor."]), ["Bjark versucht es erneut, aber der Stein gibt nicht nach."]);
+
+console.log("test-hero-retry-sentences: second review ok");

@@ -1470,6 +1470,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
             playerLinesSinceDm(campaignId)
               .filter((line) => Date.parse(line.createdAt) <= Date.parse(turn.createdAt))
               .map((line) => line.content),
+            { escalation: true },
           );
       if (!own.length) {
         return null;
@@ -2884,7 +2885,8 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // the server's own words that may add the directive, so a declared deed is
     // never cut.
     // After a declared deed the hero's second try of their own (again, an
-    // escalation) is cut the same way (pc-speech-logic.ts heroRetrySentences).
+    // escalation) is cut the same way (pc-speech-logic.ts heroRetrySentences);
+    // only an "again" is cut, an escalation is only sent back.
     // Never in a running fight (the repeated blow is the attack's result), and
     // never when nothing would be left of the telling.
     const retryCut = (): string[] => {

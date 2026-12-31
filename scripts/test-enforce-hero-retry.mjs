@@ -47,6 +47,14 @@ await test("a second try after the declared deed is sent back once and told with
   assert.match(sentBack, /second try|try again|once more/i, sentBack);
 });
 
+await test("an escalation the retelling keeps is left standing, not cut", async () => {
+  scene([DO]);
+  const told = "Bjark greift nach dem eisernen Deckel. Die Truhe ist verschlossen. Bjark versucht, sie mit seinen Händen aufzubrechen, aber das Schloss hält stand. Was tut ihr?";
+  model.script([reply({ text: told }), reply({ text: told })]);
+  const dm = await model.turn(world, spokenLine(`Ich öffne die Truhe. (${n})`), hero.id, hero.userId);
+  assert.ok(dm.content.includes("aufzubrechen"), dm.content);
+});
+
 await test("a retelling that keeps the second try has it cut at the end", async () => {
   scene([DO]);
   const told = "Der Riegel rutscht Bjarks Griff. Bjark versucht es erneut, aber der Stein gibt nicht nach. Kael zuckt mit den Schultern. Was tut ihr?";
@@ -99,4 +107,6 @@ await test("in a running fight a try again is the attack's result and stays", as
   assert.ok(!model.requests.slice(before).some((request) => request.messages.some((message) => /second try of their own/.test(String(message.content)))), "sent back in a fight");
 });
 
+model.close();
+world.close();
 finish();

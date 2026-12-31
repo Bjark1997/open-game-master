@@ -793,10 +793,13 @@ export function heroDeedSentences(
 // shape, like the deeds of a turn of talk, one hero and one passage at a time
 // (a roll's result opens the next passage): a sentence the hero is the subject
 // of whose verb, right after the subject, is a try, and
-//  - that says "again", after a sentence that already told the hero (their
-//    name, or a deed of theirs): the deed was told and this is a second go;
-//  - or that follows the hero's first deed (a try of its own is the declared
-//    one) with a sentence of someone or something else between, the result.
+//  - that says "again", after a sentence that already told the hero (a deed of
+//    theirs, or their genitive: "Bjarks Griff"): a second go, sent back and
+//    cut;
+//  - or, only with `escalation` (the send-back, never the cut), that follows
+//    the hero's first deed (a try of its own is the declared one) with a
+//    sentence of someone or something else between, the result, and has no
+//    word stem in common with what the player said.
 // Sentences that follow straight on belong to the one deed; gestures, offers,
 // quotations and what others do count for nothing. Better to miss one than to
 // cut what the story may tell: callers leave a running fight alone and never
@@ -860,6 +863,7 @@ export function heroRetrySentences(
   heroes: readonly { name: string; aliases?: readonly string[] }[],
   language: string,
   playerWords: readonly string[],
+  { escalation = false }: { escalation?: boolean } = {},
 ): string[] {
   const attempts = new Set(attemptEntries[language] ?? attemptEntries.english);
   const prepositional = attemptWithPreposition[language] ?? {};
@@ -868,6 +872,9 @@ export function heroRetrySentences(
   const askedRepeat = hasPhrase(asked, [...repeats, ...(ASKED_REPEAT[language] ?? [])]);
   const askedTry = asked.toLowerCase().split(/[^\p{L}\p{M}'’-]+/u).some((word) => attempts.has(word) || word in prepositional);
   const found = new Set<string>();
+  const stems = (text: string) => text.toLowerCase().split(/[^\p{L}\p{M}]+/u).filter((word) => word.length >= 4 && !attempts.has(word));
+  const asking = stems(asked);
+  const sharesStem = (sentence: string) => stems(sentence).some((word) => asking.some((other) => word.slice(0, 4) === other.slice(0, 4)));
   // The words of a sentence that make it a try: the verb right after the
   // subject (an object pronoun in between is passed over).
   const isTry = (sentence: string): boolean => {
@@ -885,8 +892,10 @@ export function heroRetrySentences(
   };
   for (const hero of heroes) {
     const first = hero.name.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+    // A genitive ("Bjarks Griff") tells the hero's deed; a bare name ("Kael
+    // nickt Bjark zu") does not.
     const named = (text: string) =>
-      !/[“”"„«»]/u.test(text) && text.toLowerCase().split(/[^\p{L}\p{M}'’-]+/u).some((word) => word === first || (word.startsWith(first) && word.length <= first.length + 2));
+      !/[“”"„«»]/u.test(text) && text.toLowerCase().split(/[^\p{L}\p{M}'’-]+/u).some((word) => word.startsWith(first) && word.length > first.length && word.length <= first.length + 2);
     for (const part of parts) {
       const all = heroDeedSentences([part], [hero], language);
       const deeds = heroDeedSentences([part], [hero], language, { gestures: false });
@@ -917,10 +926,13 @@ export function heroRetrySentences(
           }
           return;
         }
-        if (askedTry || firstDeed < 0 || firstDeed >= at || isTry(rows[firstDeed].text)) {
+        // An escalation with no "again" is only ever sent back, never cut: a
+        // try the player's own words do not carry (no word stem of the deed
+        // they declared in it, the way "knacken" follows "knacke").
+        if (!escalation || askedTry || firstDeed < 0 || firstDeed >= at || isTry(rows[firstDeed].text)) {
           return;
         }
-        if (rows.slice(firstDeed + 1, at).some((between) => !between.hero)) {
+        if (rows.slice(firstDeed + 1, at).some((between) => !between.hero) && !sharesStem(row.text)) {
           found.add(row.text);
         }
       });
