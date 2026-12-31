@@ -62,3 +62,12 @@ export function splitAtRound(moment: string): { standing: string; round: string 
   const standing = moment.slice(0, at).trimEnd();
   return { standing: standing === THIS_MOMENT_HEADING ? "" : standing, round: moment.slice(at) };
 }
+
+// The heads of the two notes that follow the transcript, at the start of the
+// message the turn's lines are answered from (prompt.ts lateNotes): the
+// director's notes, and the conversation note (conversation-logic.ts). Their
+// numbers are no figure the turn dealt, so the guard against a blow landed in
+// prose reads past them (engine-boundary.ts unrolledFigure), and only them:
+// the rest of that message counts.
+export const DIRECTOR_NOTES_HEADING = "DIRECTOR NOTES (the world moved; weave each into this turn's scene naturally, without announcing it as an event):";
+export const CONVERSATION_NOTE_HEADING = "IN CONVERSATION:";

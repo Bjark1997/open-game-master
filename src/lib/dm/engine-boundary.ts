@@ -14,7 +14,7 @@
 
 import type { NarrationClaim } from "./claims-logic.ts";
 import type { MadeRoll } from "./rolls.ts";
-import { FIGHT_BEGUN_NOTE, THIS_FIGHT_HEADING, THIS_MOMENT_HEADING, THIS_ROUND_HEADING, THIS_TURN_HEADING } from "../prompt-boundary.ts";
+import { CONVERSATION_NOTE_HEADING, DIRECTOR_NOTES_HEADING, FIGHT_BEGUN_NOTE, THIS_FIGHT_HEADING, THIS_MOMENT_HEADING, THIS_ROUND_HEADING, THIS_TURN_HEADING } from "../prompt-boundary.ts";
 import { textKey, WORD_CHAR } from "../language/text-logic.ts";
 import { splitParts } from "./action-parts-logic.ts";
 import { isLanguageNote } from "./table-language-logic.ts";
@@ -992,6 +992,17 @@ export function unfledFoePrompt(foes: readonly FleeingFoe[]): string {
 // notation ("2d6", "a8b1-...") or of a word in any script.
 const BARE_NUMBER = new RegExp(`(?<![${WORD_CHAR}_.-])\\d{1,3}(?![${WORD_CHAR}_-])`, "gu");
 
+// A message without the paragraphs of the director's notes and the
+// conversation note, which open the message the turn's lines are answered from
+// (prompt.ts lateNotes) and hold no figure the turn dealt. A note that holds a
+// blank line leaves its remainder in, which only lets a figure count as shown.
+function withoutNotes(text: string): string {
+  return text
+    .split("\n\n")
+    .filter((paragraph) => !paragraph.startsWith(DIRECTOR_NOTES_HEADING) && !paragraph.startsWith(CONVERSATION_NOTE_HEADING))
+    .join("\n\n");
+}
+
 // The model sometimes resolves a blow it was supposed to ask for: "The
 // Resonance Weaver attacks Alden with Resonance Blast. Hit! 8 damage." with
 // no attack call behind it (issue 91). Nothing happened: the sheet keeps its
@@ -1033,7 +1044,7 @@ export function unrolledFigure(
     ) {
       continue;
     }
-    for (const match of message.content.matchAll(BARE_NUMBER)) {
+    for (const match of withoutNotes(message.content).matchAll(BARE_NUMBER)) {
       shown.add(Number(match[0]));
     }
   }

@@ -52,7 +52,7 @@ import type { LoreTrace } from "@/lib/dm/world-lore-logic";
 import { renderWorldArcsForPrompt } from "@/lib/dm/world-arc-logic";
 import { renderFactsForPrompt, type FactLike } from "@/lib/dm/fact-logic";
 import { companionCapabilityCue } from "@/lib/dm/companion-question";
-import { FIGHT_STATE_CUE, MOMENT_INSTRUCTION, splitAtMoment, splitAtRound, THIS_FIGHT_HEADING, THIS_MOMENT_HEADING, THIS_ROUND_HEADING, THIS_TURN_HEADING } from "@/lib/prompt-boundary";
+import { DIRECTOR_NOTES_HEADING, FIGHT_STATE_CUE, MOMENT_INSTRUCTION, splitAtMoment, splitAtRound, THIS_FIGHT_HEADING, THIS_MOMENT_HEADING, THIS_ROUND_HEADING, THIS_TURN_HEADING } from "@/lib/prompt-boundary";
 import { closingVarietyNote, repeatedClosing, repeatedSpeech, speechVarietyNote, withoutLineLabels } from "@/lib/dm/narration-tidy-logic";
 import { isNarration, isOocAnswer, saidAloud } from "@/lib/dm/ooc-question";
 import { companionMode } from "@/lib/dm/companion-tools";
@@ -1165,7 +1165,7 @@ function notesFollowTranscript(state: DmGameState): boolean {
 
 function directorNotesBlock(state: DmGameState): string {
   return state.directorNotes?.length
-    ? `DIRECTOR NOTES (the world moved; weave each into this turn's scene naturally, without announcing it as an event):\n${state.directorNotes.map((note) => `- ${note}`).join("\n")}`
+    ? `${DIRECTOR_NOTES_HEADING}\n${state.directorNotes.map((note) => `- ${note}`).join("\n")}`
     : "";
 }
 

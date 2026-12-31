@@ -14,6 +14,7 @@
 // name nobody. Pure.
 
 import { QUOTE, quotedText } from "./speech-prose.ts";
+import { CONVERSATION_NOTE_HEADING } from "../prompt-boundary.ts";
 
 // What this module reads of a message and of its attributed lines
 // (src/lib/db/messages.ts, src/lib/dm/speech.ts).
@@ -103,11 +104,11 @@ export function conversationNote(conversation: Conversation): string {
   // is the other player's to give, so the note says so where it says who.
   const notPlayers = "A player's character answers only through their own player: never write their reply.";
   const opening = other
-    ? `IN CONVERSATION: ${who} ${verb} talking, and ${other} spoke last. ` +
+    ? `${CONVERSATION_NOTE_HEADING} ${who} ${verb} talking, and ${other} spoke last. ` +
       `Read the players' words first: whoever they name or call to answers first, not ${other}, and if they turn to something else, answer that. ` +
       `${notPlayers} ` +
       `If they turn to nobody else, this reply is ${other}'s answer, ${answer}. `
-    : `IN CONVERSATION: ${who} ${verb} talking with someone in the scene. ` +
+    : `${CONVERSATION_NOTE_HEADING} ${who} ${verb} talking with someone in the scene. ` +
       `This reply is the answer of whoever the players' words are for, ${answer}. ` +
       `${notPlayers} `;
   // Said plainly that telling is no check: a note asking for "something the

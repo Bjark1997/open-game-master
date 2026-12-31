@@ -33,7 +33,7 @@ const {
   unendedFightPrompt,
   unfledFoePrompt,
 } = await import("../src/lib/dm/engine-boundary.ts");
-const { FIGHT_BEGUN_NOTE, THIS_FIGHT_HEADING } = await import("../src/lib/prompt-boundary.ts");
+const { CONVERSATION_NOTE_HEADING, DIRECTOR_NOTES_HEADING, FIGHT_BEGUN_NOTE, THIS_FIGHT_HEADING } = await import("../src/lib/prompt-boundary.ts");
 
 let passed = 0;
 function test(name, fn) {
@@ -732,6 +732,21 @@ test("a figure no tool rolled and the model was never shown is a blow landed in 
   const rules = `${THIS_FIGHT_HEADING}\nMove up to 30 feet; a DC 10 check; 20 on the die.`;
   assert.equal(unrolledFigure([amount(10)], [...quiet, { role: "user", content: rules }], "english"), amount(10).quote);
   assert.equal(unrolledFigure([amount(30)], [...quiet, { role: "user", content: `${FIGHT_BEGUN_NOTE}${rules}` }], "english"), amount(30).quote);
+});
+
+// The conversation note and the director's notes follow the transcript, in the
+// tail message (prompt.ts lateNotes), and their numbers (a world event's
+// "12 of 45 hit points") are no figure the turn dealt, as in the moment message
+// they were left out of. The rest of that message, a companion's capability cue
+// or the turn's cue, still counts.
+test("the notes at the head of the tail message are no figure shown, the rest of it is", () => {
+  const quiet = conversationOf([]);
+  const notes = `${DIRECTOR_NOTES_HEADING}\n- Rumour says the wolves took 12 of 45 hit points from the guard.\n\n${CONVERSATION_NOTE_HEADING} Osric is talking with someone in the scene. A 12 on the die is no check.`;
+  const tail = (rest) => [...quiet, { role: "user", content: [notes, rest].filter(Boolean).join("\n\n") }];
+  assert.equal(unrolledFigure([amount(12)], tail(""), "english"), amount(12).quote);
+  assert.equal(unrolledFigure([amount(12)], tail("Kara can cast Cure Wounds (heals 12)."), "english"), null);
+  // Without the notes' heading it is a table note, as before.
+  assert.equal(unrolledFigure([amount(12)], [...quiet, { role: "user", content: "[Table] The wolves took 12 hit points." }], "english"), null);
 });
 
 // #932: a d20 check's total is no healing. The GM asked request_roll for a
