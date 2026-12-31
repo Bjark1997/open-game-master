@@ -33,6 +33,9 @@ await test("a reply copied twice ends on the line that says the GM repeated itse
   const last = narrations().at(-1)?.content ?? "";
   assert.match(last, /wiederholt/, `the table read: ${last}`);
   assert.doesNotMatch(last, /keine Antwort/);
+  // The dropped copy is never stored as this turn's telling: it stays out of
+  // the log, so nothing it said can reach the table or move the game.
+  assert.equal(narrations().filter((message) => message.content.includes("Pflaster")).length, 1, "only the first telling is in the log");
 });
 
 await test("a turn the model answered with nothing at all keeps the old line", async () => {
