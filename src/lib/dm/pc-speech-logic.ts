@@ -28,7 +28,7 @@
 // spoke ("..., ruft Sera und lässt ihren Streitkolben niedersausen.") stays
 // with it, since the sentence cannot lose the line and keep the blow.
 
-import { searchWords, textKey } from "../language/text-logic.ts";
+import { searchWords, tableLowerCase, textKey } from "../language/text-logic.ts";
 import { QUOTE, quotedText } from "./quote-logic.ts";
 import { withoutSentences } from "./claims-logic.ts";
 import type { SpokenLine } from "./speech.ts";
@@ -853,8 +853,8 @@ const REPEAT_STEMS = [
 ];
 const REPEAT_WORDS = new Set(["bis", "until", "till", "noch", "more", "nog", "tot", "hasta", "até"]);
 
-const hasPhrase = (text: string, phrases: readonly string[]) => {
-  const low = ` ${text.toLowerCase().replace(/[^\p{L}\p{M}'’\s-]/gu, " ").replace(/\s+/g, " ")} `;
+const hasPhrase = (text: string, phrases: readonly string[], language: string) => {
+  const low = ` ${tableLowerCase(text, language).replace(/[^\p{L}\p{M}'’\s-]/gu, " ").replace(/\s+/g, " ")} `;
   return phrases.some((phrase) => low.includes(` ${phrase} `));
 };
 
@@ -873,14 +873,14 @@ export function heroRetrySentences(
   const asked = playerWords.join(" ");
   // What the player wrote may be in any language (English is allowed at every
   // table): a wish to repeat or go on, read generously, never from one case.
-  const askedWords = asked.toLowerCase().split(/[^\p{L}\p{M}'’-]+/u).filter(Boolean);
+  const askedWords = tableLowerCase(asked, language).split(/[^\p{L}\p{M}'’-]+/u).filter(Boolean);
   const askedRepeat =
-    hasPhrase(asked, [...Object.values(REPEAT_PHRASES).flat(), "noch ein", "noch einen", "one more", "once more", "mais um", "una más", "encore un"]) ||
+    hasPhrase(asked, [...Object.values(REPEAT_PHRASES).flat(), "noch ein", "noch einen", "one more", "once more", "mais um", "una más", "encore un"], language) ||
     askedWords.some((word) => REPEAT_STEMS.some((stem) => word.startsWith(stem)) || REPEAT_WORDS.has(word));
   const everyAttempt = new Set([...Object.values(attemptEntries).flat(), ...Object.keys(Object.assign({}, ...Object.values(attemptWithPreposition)))]);
   const askedTry = askedWords.some((word) => attempts.has(word) || everyAttempt.has(word));
   const found = new Set<string>();
-  const stems = (text: string) => text.toLowerCase().split(/[^\p{L}\p{M}]+/u).filter((word) => word.length >= 4 && !attempts.has(word));
+  const stems = (text: string) => tableLowerCase(text, language).split(/[^\p{L}\p{M}]+/u).filter((word) => word.length >= 4 && !attempts.has(word));
   const asking = stems(asked);
   const sharesStem = (sentence: string) => stems(sentence).some((word) => asking.some((other) => word.slice(0, 4) === other.slice(0, 4)));
   // The words of a sentence that make it a try: the verb right after the
@@ -890,28 +890,28 @@ export function heroRetrySentences(
     let at = 1;
     // A full name ("Bjark Eisenfaust versucht ...") is one subject.
     for (const hero of heroes) {
-      const words = hero.name.trim().toLowerCase().split(/\s+/);
-      if (words.length > 1 && words.every((word, index) => bare(tokens[index] ?? "").toLowerCase() === word)) {
+      const words = tableLowerCase(hero.name.trim(), language).split(/\s+/);
+      if (words.length > 1 && words.every((word, index) => tableLowerCase(bare(tokens[index] ?? ""), language) === word)) {
         at = Math.max(at, words.length);
       }
     }
     const from = at;
-    while (at < tokens.length - 1 && at < from + 2 && (OBJECT_CLITIC.has(bare(tokens[at]).toLowerCase()) || REFLEXIVE.has(bare(tokens[at]).toLowerCase()))) {
+    while (at < tokens.length - 1 && at < from + 2 && (OBJECT_CLITIC.has(tableLowerCase(bare(tokens[at]), language)) || REFLEXIVE.has(tableLowerCase(bare(tokens[at]), language)))) {
       at += 1;
     }
-    const verb = bare(tokens[at] ?? "").toLowerCase();
+    const verb = tableLowerCase(bare(tokens[at] ?? ""), language);
     if (attempts.has(verb)) {
       return true;
     }
     const needs = prepositional[verb];
-    return Boolean(needs && needs.includes(bare(tokens[at + 1] ?? "").toLowerCase().replace(/^d'.*/u, "d'")));
+    return Boolean(needs && needs.includes(tableLowerCase(bare(tokens[at + 1] ?? ""), language).replace(/^d'.*/u, "d'")));
   };
   for (const hero of heroes) {
-    const first = hero.name.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+    const first = tableLowerCase(hero.name.trim().split(/\s+/)[0] ?? "", language);
     // A genitive ("Bjarks Griff") tells the hero's deed; a bare name ("Kael
     // nickt Bjark zu") does not.
     const named = (text: string) =>
-      !/[“”"„«»]/u.test(text) && text.toLowerCase().split(/[^\p{L}\p{M}'’-]+/u).some((word) => word.startsWith(first) && word.length > first.length && word.length <= first.length + 2);
+      !/[“”"„«»]/u.test(text) && tableLowerCase(text, language).split(/[^\p{L}\p{M}'’-]+/u).some((word) => word.startsWith(first) && word.length > first.length && word.length <= first.length + 2);
     for (const part of parts) {
       const all = heroDeedSentences([part], [hero], language);
       const deeds = heroDeedSentences([part], [hero], language, { gestures: false });
@@ -935,7 +935,7 @@ export function heroRetrySentences(
         if (!row.deed || !isTry(row.text)) {
           return;
         }
-        if (hasPhrase(row.text, repeats)) {
+        if (hasPhrase(row.text, repeats, language)) {
           const told = rows.slice(0, at).some((earlier) => earlier.deed || (!earlier.hero && named(earlier.text)));
           if (told && !askedRepeat) {
             found.add(row.text);
