@@ -41,6 +41,7 @@ import { abilityMod, findClass, findRace, SRD_SKILLS, suggestedStartingHp, type 
 import { classGrantsFor, offeredBackgrounds, workshopClassIdNamed } from "@/lib/characters/catalog";
 import { tableAuthors } from "@/lib/db/homebrew";
 import { abilityPriority, companionBackground, companionSkillPicks, skillIdOf } from "@/lib/srd/companion-build";
+import { withoutFirearms } from "@/lib/srd/kit-firearms";
 import { startingKitFor } from "@/lib/srd/starting-kit";
 import { legalCompanionSheet, settleCompanionPicks } from "@/lib/dm/companion-level";
 import { portraitStatus, queueCompanionPortrait } from "@/lib/portrait";
@@ -463,7 +464,9 @@ export function handleAddCompanion(
   // choice (src/lib/srd/starting-kit.ts): what a player's character of the
   // class is handed. The armor engine derives the armor class from it when
   // the sheet is written; the figure here is only a starting point.
-  const equipment = startingKitFor(klass, null).items;
+  // A world without gunpowder gets a crossbow for the class's pistol
+  // (src/lib/srd/kit-firearms.ts).
+  const equipment = withoutFirearms(startingKitFor(klass, null).items, campaign.gameSettings.genre);
   const ac = 10 + abilityMod(abilities.dex);
 
   // Where they come from and what they are good at: the background named,

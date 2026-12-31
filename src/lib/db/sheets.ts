@@ -3,7 +3,8 @@ import { bindSequelRelationships } from "@/lib/db/sequel";
 import { withStartingCharges } from "@/lib/srd/item-charge-rules";
 import { rollExpression } from "@/lib/dice";
 import { getDatabase, nowIso, parseJson } from "@/lib/db/core";
-import { touchCampaign } from "@/lib/db/campaigns";
+import { getCampaignById, touchCampaign } from "@/lib/db/campaigns";
+import { withoutFirearms } from "@/lib/srd/kit-firearms";
 import { awaySheet } from "@/lib/db/departures";
 import { effectiveMaxHp, endedByRegain, maxHpRiders, removeConditions, tempHpClaims, withoutTempHpClaims, type ConditionMetaMap } from "@/lib/dm/condition-logic";
 import { settlePact, vanishStrays } from "@/lib/dm/mt-srd-pact";
@@ -557,6 +558,27 @@ export function settleHeldGear(campaignId: string): CharacterSheet[] {
     const equipment = withDefaultHeld(stored, guessed ? unguessed(sheet.equipment) : sheet.equipment, sheet, lastAttackedWith(sheet));
     const same = equipment === stored || (guessed && equipment.every((item, at) => item.equipped === stored[at]?.equipped));
     const updated = same ? null : patchSheet(sheet.id, { equipment }, { guessing: true });
+    if (updated) {
+      changed.push(updated);
+    }
+  }
+  return changed;
+}
+
+// A companion saved with a firearm in a world without gunpowder trades it
+// for a crossbow and its bullets for bolts as a fight begins
+// (src/lib/srd/kit-firearms.ts). Only companions: a player's hero keeps what
+// the player gave it. Idempotent: a sheet with no firearm is not written.
+// The sheets that changed, for the caller to announce.
+export function settleCompanionFirearms(campaignId: string): CharacterSheet[] {
+  const genre = getCampaignById(campaignId)?.gameSettings.genre;
+  const changed: CharacterSheet[] = [];
+  for (const sheet of listSheets(campaignId)) {
+    if (!sheet.isCompanion) {
+      continue;
+    }
+    const equipment = withoutFirearms(sheet.equipment, genre);
+    const updated = equipment === sheet.equipment ? null : patchSheet(sheet.id, { equipment });
     if (updated) {
       changed.push(updated);
     }

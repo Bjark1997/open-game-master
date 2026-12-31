@@ -8,7 +8,7 @@ import type { TurnBudget } from "@/lib/dm/action-budget";
 import { normalizeIntents, type EncounterIntents } from "@/lib/db/encounter-intents";
 import { restoreOwnForm } from "@/lib/db/enemy-form";
 import { normalizeSides, type SideExceptions } from "@/lib/dm/combat-sides-logic";
-import { getSheetById, patchSheet, settleHeldGear } from "@/lib/db/sheets";
+import { getSheetById, patchSheet, settleCompanionFirearms, settleHeldGear } from "@/lib/db/sheets";
 import { endUnsensed } from "@/lib/dm/ar-ws-senses-logic";
 import { endedByRegain } from "@/lib/dm/condition-logic";
 import { noteDominationShift } from "@/lib/db/side-watch";
@@ -440,6 +440,9 @@ export function createEncounter(
   // A sheet saved before every sheet said what it holds says so now, as the
   // fight that makes it matter begins (src/lib/dm/held-default.ts).
   if (kind !== "scene") {
+    for (const sheet of settleCompanionFirearms(campaignId)) {
+      publishPersisted(campaignId, "sheet_updated", { sheet });
+    }
     for (const sheet of settleHeldGear(campaignId)) {
       publishPersisted(campaignId, "sheet_updated", { sheet });
     }
