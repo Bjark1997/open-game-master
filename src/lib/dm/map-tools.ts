@@ -1522,11 +1522,14 @@ export function checkPcAttackRange(
   const sheet = getSheetById(characterId);
   const campaignId = sheet?.campaignId ?? encounter.campaignId;
   const walkLeft = square && sheet && own.refId === sheet.id && encounter.orderReady && (() => { const entry = encounter.order[encounter.turnIndex]; return entry?.kind === "pc" && entry.characterId === sheet.id; })() ? pcMoveBudget(campaignId, encounter, map, sheet, own).tiles : null;
-  const walkTiles = square ? tilesApart(attacker, { ...attacker, x: square.x, y: square.y }) : 0;
+  // What the walk must cover is the distance less the weapon's own reach (a
+  // whip or glaive strikes from 10 ft); straight-line, so a route round
+  // obstacles may be longer.
+  const walkTiles = Math.max(0, distance - options.reachTiles);
   if (square && walkLeft !== null && walkTiles > walkLeft) {
     return {
       ...refusal,
-      closeIn: `The nearest open square beside ${target.name} is (${square.x},${square.y}), ${walkTiles * 5} ft away, and ${attacker.name} has ${walkLeft * 5} ft of movement left: ${attacker.name} cannot close in this turn, so a melee attack cannot happen. Do not send it again. If their player declared the attack, send pc_attack with approach true (it walks them as far as it goes; the attack still cannot happen, so end the turn after it), or attack with a ranged weapon from where they stand; otherwise end the turn.`,
+      closeIn: `With the movement they have left (${walkLeft * 5} ft) ${attacker.name} does not reach ${target.name} (about ${walkTiles * 5} ft to cover). A Dash (take_action dash, or as a bonus action where they have that) adds their speed again; otherwise attack with a ranged weapon from where they stand, or end the turn. pc_attack with approach true walks them as far as it goes.`,
     };
   }
   return square

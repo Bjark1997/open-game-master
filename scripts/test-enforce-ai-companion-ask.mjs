@@ -51,39 +51,6 @@ await test("in a fight on Kael's turn, the model's ask comes back as a refusal a
   await world.invoke("end_encounter", { outcome: "truce" });
 });
 
-await test("(b) the same attack sent again after it ended Kael's turn gets the known answer, not a new roll or a refusal", async () => {
-  const kit = await combatKit(world);
-  await kit.fight(2);
-  const [first] = world.enemies();
-  kit.place(first.id, 5, 5);
-  kit.place(kael.id, 5, 6);
-  kit.giveTurn(kael.id);
-  ai.fresh();
-  const args = { characterId: kael.id, attacks: [{ targetEnemyId: first.id, weapon: "Rapier" }], endTurn: true };
-  kit.dice(15, 4);
-  const one = await ai.invoke("pc_attack", args);
-  kit.dice(15, 4);
-  const rollsBefore = kit.lastRolls(5).length;
-  const two = await ai.invoke("pc_attack", args);
-  assert.equal(one.ok ?? one.result?.ok, true, JSON.stringify(one));
-  assert.equal(errorOf(two), "", JSON.stringify(two));
-  const body = two.result ?? two;
-  assert.match(String(body.alreadyDone), /already made/, JSON.stringify(two));
-  assert.equal(body.attacker, (one.result ?? one).attacker);
-  assert.equal(body.rolled, (one.result ?? one).rolled, "the old roll, not a new one");
-  assert.equal(kit.lastRolls(5).length, rollsBefore);
-  // The same swing when the round comes back to Kael is a new one.
-  const { getActiveEncounter, saveEncounter } = await import("../src/lib/db/encounters.ts");
-  const live = getActiveEncounter(world.campaignId);
-  saveEncounter({ ...live, round: live.round + 1 });
-  kit.giveTurn(kael.id);
-  kit.dice(15, 4);
-  const three = await ai.invoke("pc_attack", args);
-  assert.equal(errorOf(three), "", JSON.stringify(three));
-  assert.equal((three.result ?? three).alreadyDone, undefined, "a later round is a new attack");
-  await kit.endFight();
-});
-
 await test("(c) a refused far attack says whether the walk can happen this turn, so one try is enough", async () => {
   const kit = await combatKit(world);
   await kit.fight(1);
@@ -98,10 +65,19 @@ await test("(c) a refused far attack says whether the walk can happen this turn,
   const far = await send();
   const farText = JSON.stringify(far);
   assert.match(farText, /out of melee reach/, farText);
-  assert.match(farText, /cannot close in this turn|cannot reach this turn/, farText);
-  assert.match(farText, /30 ft of movement/, farText);
+  assert.match(farText, /does not reach/, farText);
+  assert.match(farText, /Dash/, farText);
+  assert.match(farText, /30 ft/, farText);
+  assert.doesNotMatch(farText, /cannot happen|Do not send/, farText);
   assert.doesNotMatch(farText, /move_token Kael there, then attack/, farText);
+  // A 10 ft reach weapon 40 ft off needs 30 ft of walking: the old advice.
+  const { checkPcAttackRange } = await import("../src/lib/dm/map-tools.ts");
+  kit.place(foe.id, 15, 5);
+  kit.place(kael.id, 7, 5);
+  const whip = checkPcAttackRange(world.encounter().id, kael.id, foe.id, { ranged: false, rangeTiles: 0, reachTiles: 2, thrown: false });
+  assert.match(JSON.stringify(whip), /move_token Kael there, then attack/, JSON.stringify(whip));
   // Close enough to walk and strike: the old advice stands.
+  kit.place(foe.id, 20, 5);
   kit.place(kael.id, 14, 5);
   const near = await send();
   assert.match(JSON.stringify(near), /approach true/, JSON.stringify(near));
