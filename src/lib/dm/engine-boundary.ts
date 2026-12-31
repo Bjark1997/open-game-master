@@ -882,8 +882,18 @@ export function initiativeStartsFight(claims: readonly NarrationClaim[]): Narrat
 // testable without a model call.
 const FAKE_ENCOUNTER_OPENING = "[System] Your narration reads as a fight starting";
 
-export function fakeEncounterPrompt(claims: readonly NarrationClaim[]): string {
+// `talked`: the players only talked this turn. A fight they start is their
+// heroes' blow and the talk-only gate refuses it, so the send-back named only
+// the refused way and every one cost a model call and changed nothing (foes
+// stood three metres off for up to fifty turns). A fight the foes spring is the
+// world's, never a hero's deed: ambush "enemies" opens it, the server rolls
+// everyone's initiative and the foes' Stealth against the party's passive
+// Perception (a party that notices them is not surprised).
+export function fakeEncounterPrompt(claims: readonly NarrationClaim[], talked = false): string {
   const quote = claims.find((claim) => claim.kind === "fight_start")?.quote ?? "";
+  if (talked) {
+    return `${FAKE_ENCOUNTER_OPENING}${quote ? ` ("${quote}")` : ""}, but you never called start_encounter, so no encounter exists: no enemies, no initiative, no hit points. The players only talked this turn and their heroes do nothing, so the fight can only be the foes' own attack. If they attack now, call start_encounter now with those enemies and ambush "enemies" (the server rolls initiative for everyone and who is surprised; the heroes make no move of their own), then narrate the fight breaking out from the tool results. If nobody has attacked anyone, call no tool and give the same narration again. Do not restate enemy counts, CR, or stat-block details in prose; the encounter panel shows the table those.`;
+  }
   return `${FAKE_ENCOUNTER_OPENING}${quote ? ` ("${quote}")` : ""}, but you never called start_encounter, so no encounter exists: no enemies, no initiative, no hit points. Combat runs only on server-tracked enemies. If a fight is starting, call start_encounter now with those enemies, then narrate the fight breaking out from the tool results. If nobody has attacked anyone, call no tool and give the same narration again. Do not restate enemy counts, CR, or stat-block details in prose; the encounter panel shows the table those.`;
 }
 

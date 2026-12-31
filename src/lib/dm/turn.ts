@@ -2162,7 +2162,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
           tool_calls: echoedToolCalls,
         });
         answerRanAbove(fightOwnsFloor(campaignId), false);
-        turn.conversation.push({ role: "user", content: fakeEncounterPrompt(claims) });
+        turn.conversation.push({ role: "user", content: fakeEncounterPrompt(claims, playerOnlyTalked(campaignId, turn)) });
         // Saved again: the save above still carried the withheld announcement.
         saveDmTurn(turn);
         continue;

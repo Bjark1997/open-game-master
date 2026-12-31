@@ -923,7 +923,7 @@ export function speechNoDeed(campaignId: string, actor: Pick<DmTurn, "actor"> | 
       return null;
     }
   }
-  return { error: speechNoDeedRefusal(held.named.map((sheet) => sheet.name)), retry: true };
+  return { error: speechNoDeedRefusal(held.named.map((sheet) => sheet.name), name === "start_encounter"), retry: true };
 }
 
 // The refusal of a pc_attack made with another weapon than the one the
