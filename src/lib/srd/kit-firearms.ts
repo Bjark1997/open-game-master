@@ -8,7 +8,9 @@
 // Pure: no "@/" imports besides the weapon table, so
 // scripts/test-companion-firearms.mjs can import it directly.
 import type { Genre } from "@/lib/schemas/game-settings-options";
-import { isWorkshopRow, magicItemBonus, rowName, type RowItem } from "@/lib/srd/item-row";
+import { baseName, isWorkshopRow, magicItemBonus, rowName, type RowItem } from "@/lib/srd/item-row";
+import { ammoCount, ammoKindForItem } from "@/lib/srd/ammunition";
+import { sameItemRow } from "@/lib/dm/mutation-math";
 import { rowWeapon } from "@/lib/srd/weapons";
 
 // The genres whose worlds have no gunpowder. Every other genre (mystery,
@@ -28,6 +30,7 @@ const key = (name: string) => name.trim().toLowerCase();
 
 type Row = RowItem & { qty?: number; equipped?: boolean };
 
+const count = (item: Row) => ammoCount({ ...item, qty: item.qty ?? 1 } as never);
 const bonusOf = (item: Row) => magicItemBonus(item.name);
 const withBonus = (name: string, bonus: number) => (bonus ? `+${bonus} ${name}` : name);
 
@@ -39,13 +42,19 @@ function turned(item: Row, name: string): Row {
   return { ...rest, name: withBonus(name, bonusOf(item)) };
 }
 
-// Plain rows of one name and bonus folded into the first: counts add and a
-// row in hand keeps the fold in hand.
+// Rows of one row and bonus folded into the first when they are the same
+// thing (src/lib/dm/mutation-math.ts sameItemRow: marks, pact, enhancements,
+// slug, spell) and neither is an opened stack of charges, as addRowMath
+// joins them: counts add and a row in hand keeps the fold in hand. An
+// enchanted crossbow beside a turned pistol stays its own row.
 function folded(items: Row[], name: string): Row[] {
-  const same = (item: Row) => !isWorkshopRow(item) && key(rowName(item)) === key(name);
+  const wanted = (item: Row) => !isWorkshopRow(item) && key(rowName(item)) === key(name);
+  const used = (item: Row) => (item as Row & { charges?: number }).charges;
   const out: Row[] = [];
   for (const item of items) {
-    const held = same(item) ? out.find((entry) => same(entry) && bonusOf(entry) === bonusOf(item)) : undefined;
+    const held = wanted(item)
+      ? out.find((entry) => wanted(entry) && sameItemRow(entry as never, item as never) && (used(entry) === undefined || used(item) === undefined))
+      : undefined;
     if (held) {
       held.qty = (held.qty ?? 1) + (item.qty ?? 1);
       held.equipped = held.equipped || item.equipped || undefined;
@@ -58,7 +67,20 @@ function folded(items: Row[], name: string): Row[] {
 }
 
 const isFirearm = (item: Row) => rowWeapon(item)?.category === "firearm";
-const isRounds = (item: Row) => !isWorkshopRow(item) && key(rowName(item)) === key(FIREARM_ROUNDS);
+// The kit's plain "Bullets" carries no tag of its own, so the kind is read
+// from the tag first and from the row's name (a count in brackets aside) next.
+const isRounds = (item: Row) =>
+  !isWorkshopRow(item) && (ammoKindForItem(item as never) === "bullets" || key(baseName(rowName(item))) === key(FIREARM_ROUNDS));
+const isBolts = (item: Row) =>
+  !isWorkshopRow(item) && (ammoKindForItem(item as never) === "bolts" || key(baseName(rowName(item))) === key(FIREARM_ROUNDS_REPLACEMENT));
+
+// A line of bullets turned into bolts: its count read as ammunition counts
+// ("Bullets (20)" is 20), its bullets tag taken off.
+function turnedRounds(item: Row): Row {
+  const { tags, ...rest } = turned(item, FIREARM_ROUNDS_REPLACEMENT) as Row & { tags?: string[] };
+  const left = (tags ?? []).filter((tag) => tag !== "bullets");
+  return { ...rest, qty: count(item), ...(left.length ? { tags: left } : {}) } as Row;
+}
 
 // The rows with every firearm turned into the crossbow and the plain
 // "Bullets" into bolts. Bullets of a sling stay (a Sling in the rows is
@@ -68,19 +90,28 @@ const isRounds = (item: Row) => !isWorkshopRow(item) && key(rowName(item)) === k
 // entry is never touched. Returns the same array when nothing changes, so a
 // caller can tell. Idempotent.
 export function withoutFirearms<T extends Row>(items: T[], genre: string | null | undefined): T[] {
-  if (genreHasFirearms(genre) || !items.some(isFirearm)) {
+  if (genreHasFirearms(genre)) {
     return items;
   }
   const sling = items.some((item) => rowWeapon(item)?.name === "Sling");
+  const firearms = items.some(isFirearm);
+  // A companion already turned to a crossbow whose bullets were left behind
+  // (saved by the first version of this swap): bullets and a crossbow but no
+  // bolts, no sling and no firearm.
+  const stranded =
+    !firearms && !sling && items.some(isRounds) && !items.some(isBolts) && items.some((item) => rowWeapon(item)?.name === FIREARM_REPLACEMENT);
+  if (!firearms && !stranded) {
+    return items;
+  }
   let rows: Row[] = items.map((item) => (isFirearm(item) ? turned(item, FIREARM_REPLACEMENT) : item));
   rows = folded(rows, FIREARM_REPLACEMENT);
   if (sling) {
-    const rounds = rows.filter(isRounds);
-    for (const row of rounds) {
-      rows.push({ name: withBonus(FIREARM_ROUNDS_REPLACEMENT, bonusOf(row)), qty: row.qty ?? 1 });
+    // The sling's bullets stay as they are; bolts come beside them.
+    for (const row of rows.filter(isRounds)) {
+      rows.push({ name: withBonus(FIREARM_ROUNDS_REPLACEMENT, bonusOf(row)), qty: count(row) });
     }
   } else {
-    rows = rows.map((item) => (isRounds(item) ? turned(item, FIREARM_ROUNDS_REPLACEMENT) : item));
+    rows = rows.map((item) => (isRounds(item) ? turnedRounds(item) : item));
   }
   return folded(rows, FIREARM_ROUNDS_REPLACEMENT) as T[];
 }

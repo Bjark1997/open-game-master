@@ -109,6 +109,31 @@ await test("nothing is lost when a firearm meets a crossbow, a bonus, a sling or
   assert.equal(withoutFirearms(sling, g), sling, "idempotent");
 });
 
+await test("only the same thing folds; bullets are read by what they are", () => {
+  const g = "dark_fantasy";
+  // An enchanted crossbow keeps its marks, the turned pistol stays its own row.
+  const rare = { name: "Light Crossbow", qty: 1, enhancements: [{ id: "keen", name: "Keen" }], pact: { by: "x" } };
+  const a = withoutFirearms([{ name: "Pistol", qty: 1 }, rare], g);
+  assert.equal(a.length, 2);
+  assert.deepEqual(a.find((i) => i.enhancements), rare);
+  const keen = { name: "Pistol", qty: 1, enhancements: [{ id: "keen", name: "Keen" }] };
+  const b = withoutFirearms([keen, { name: "Light Crossbow", qty: 1 }], g);
+  assert.equal(b.length, 2);
+  assert.ok(b.some((i) => i.enhancements && i.qty === 1) && b.some((i) => !i.enhancements && i.qty === 1));
+  // Bullets by kind: a bracketed count and a tag.
+  const c = withoutFirearms([{ name: "Pistol", qty: 1 }, { name: "Bullets (20)", qty: 1 }], g);
+  assert.deepEqual(c.map((i) => [i.name, i.qty]), [["Light Crossbow", 1], ["Crossbow Bolts", 20]]);
+  const d = withoutFirearms([{ name: "Pistol", qty: 1 }, { name: "Kugeln", qty: 12, tags: ["bullets"] }], g);
+  assert.deepEqual(d[1], { name: "Crossbow Bolts", qty: 12 });
+  // A crossbow companion saved by the first swap, bullets left behind.
+  const e = withoutFirearms([{ name: "Light Crossbow", qty: 1 }, { name: "Bullets", qty: 20 }], g);
+  assert.deepEqual(e.map((i) => [i.name, i.qty]), [["Light Crossbow", 1], ["Crossbow Bolts", 20]]);
+  // Nothing stranded with a sling, with bolts, or in a gun world.
+  const keep = [{ name: "Light Crossbow", qty: 1 }, { name: "Crossbow Bolts", qty: 5 }, { name: "Bullets", qty: 20 }];
+  assert.equal(withoutFirearms(keep, g), keep);
+  assert.equal(withoutFirearms(e, "steampunk"), e);
+});
+
 await test("a turn that opens with no fight settles the companion before the prompt is built", async () => {
   const { getDatabase } = await import("../src/lib/db/core.ts");
   const model = await fakeModel();
@@ -128,6 +153,7 @@ await test("a turn that opens with no fight settles the companion before the pro
   assert.ok(!names(world.sheet(kael.id)).includes("Pistol"));
   assert.equal(qty(world.sheet(kael.id), "Crossbow Bolts"), 20);
   world.close();
+  model.close();
 });
 
 finish();
