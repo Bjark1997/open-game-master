@@ -115,3 +115,17 @@ assert.deepEqual(found("german", "Kael nickt Bjark zu. Bjark versucht es erneut,
 assert.deepEqual(cutOf("german", T51, ["Ich schiebe den Riegel vor."]), ["Bjark versucht es erneut, aber der Stein gibt nicht nach."]);
 
 console.log("test-hero-retry-sentences: second review ok");
+
+// ---- third review ----------------------------------------------------------
+const AGAIN = "Bjark zieht am Hebel. Es klemmt. Bjark versucht es erneut, und diesmal gibt der Hebel nach.";
+for (const said of ["Ich versuche es nochmals.", "Ich mache einen zweiten Versuch am Hebel.", "Noch ein Versuch am Hebel!", "Ich wiederhole das.", "Ich rüttle am Hebel, bis er nachgibt.", "Ich ziehe immer wieder.", "I keep trying the lever.", "One more try at the lever.", "I pull until it moves.", "I try the lever again."]) {
+  assert.deepEqual(found("german", AGAIN, [said]), [], said);
+  assert.deepEqual(cutOf("german", AGAIN, [said]), [], said);
+}
+assert.equal(cutOf("german", AGAIN, ["Ich ziehe am Hebel."]).length, 1);
+// English at a German table: the try stem is read in English too.
+assert.deepEqual(found("german", "Bjark kniet vor der Truhe. Das Schloss ist alt. Bjark versucht, es zu picken.", ["I try to pick the lock of the chest with my tools."]), []);
+// A full name is one subject.
+assert.deepEqual(heroRetrySentences(["Bjark Eisenfaust zieht am Hebel. Es klemmt. Bjark Eisenfaust versucht es erneut, aber er klemmt."], [{ name: "Bjark Eisenfaust" }], "german", ["Ich ziehe."]), ["Bjark Eisenfaust versucht es erneut, aber er klemmt."]);
+
+console.log("test-hero-retry-sentences: third review ok");

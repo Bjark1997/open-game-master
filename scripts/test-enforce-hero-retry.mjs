@@ -73,6 +73,22 @@ await test("the declared deed, its result and a companion's try are told as befo
   assert.equal(model.requests.length, 1);
 });
 
+await test("an English line at the German table that asks for it again keeps the retry", async () => {
+  scene([DO]);
+  model.script([reply({ text: "Bjark zieht am Hebel. Es klemmt. Bjark versucht es erneut, und der Hebel gibt nach. Was tut ihr?" })]);
+  const dm = await model.turn(world, spokenLine(`I try the lever again. (${n})`), hero.id, hero.userId);
+  assert.ok(dm.content.includes("versucht es erneut"), dm.content);
+  assert.equal(model.requests.length, 1);
+});
+
+await test("a line written in English gets no escalation sent back", async () => {
+  scene([DO]);
+  model.script([reply({ text: "Bjark greift nach dem Deckel. Die Truhe ist verschlossen. Bjark versucht, sie aufzubrechen, aber das Schloss hält. Was tut ihr?" })]);
+  const dm = await model.turn(world, spokenLine(`I open the chest and look at the lock of it. (${n})`), hero.id, hero.userId);
+  assert.ok(dm.content.includes("aufzubrechen"), dm.content);
+  assert.equal(model.requests.length, 1);
+});
+
 await test("a retry the player asked for stays", async () => {
   scene([DO]);
   model.script([reply({ text: "Bjark versucht es erneut, und der Riegel schnappt ein. Was tut ihr?" })]);

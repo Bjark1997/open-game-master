@@ -1461,16 +1461,19 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       // A turn with a declared deed: only a second try of the hero's own
       // (again, or an escalation after the result) is sent back
       // (pc-speech-logic.ts heroRetrySentences).
+      const playerWordsNow = playerLinesSinceDm(campaignId)
+        .filter((line) => Date.parse(line.createdAt) <= Date.parse(turn.createdAt))
+        .map((line) => line.content);
       const own = talked
         ? told
         : heroRetrySentences(
             [narration],
             heroes.map((sheet) => ({ name: sheet.name })),
             campaign.gameSettings.tableLanguage,
-            playerLinesSinceDm(campaignId)
-              .filter((line) => Date.parse(line.createdAt) <= Date.parse(turn.createdAt))
-              .map((line) => line.content),
-            { escalation: true },
+            playerWordsNow,
+            // A line written in English is read in the table's language no
+            // more than the cut reads it: no escalation is sent back for it.
+            { escalation: !writtenInEnglish(playerWordsNow, stopWordsFor(campaign.gameSettings.tableLanguage), stopWordsFor("english")) },
           );
       if (!own.length) {
         return null;

@@ -839,17 +839,19 @@ const REPEAT_PHRASES: Record<string, readonly string[]> = {
   dutch: ["opnieuw", "nog eens", "nogmaals", "weer eens"],
 };
 
-// What a player's words may say to ask for it.
-const ASKED_REPEAT: Record<string, readonly string[]> = {
-  english: ["retry", "re-try"],
-  german: ["wieder", "weiter"],
-  french: ["encore", "toujours"],
-  spanish: ["otra", "sigo"],
-  italian: ["ancora", "riprovo"],
-  portuguese: ["outra", "ainda"],
-  russian: ["ещё", "еще"],
-  dutch: ["weer", "nog"],
-};
+// What a player's words may say to ask for it, in any language: stems that
+// begin a word, and whole short words ("bis er nachgibt", "until it moves").
+const REPEAT_STEMS = [
+  "nochmal", "wiederhol", "wieder", "erneut", "zweit", "weiter", "immer", "abermals",
+  "again", "keep", "repeat", "retry", "another", "second", "continu",
+  "encore", "nouveau", "répèt", "répét", "jusqu", "toujours",
+  "otra", "nuevo", "repit", "hasta", "sigo",
+  "ancora", "nuovo", "ripet", "finché", "continuo",
+  "outra", "novo", "repet", "continuo",
+  "снова", "опять", "ещё", "еще", "повтор", "пока",
+  "weer", "opnieuw", "herhaal", "nogmaals",
+];
+const REPEAT_WORDS = new Set(["bis", "until", "till", "noch", "more", "nog", "tot", "hasta", "até"]);
 
 const hasPhrase = (text: string, phrases: readonly string[]) => {
   const low = ` ${text.toLowerCase().replace(/[^\p{L}\p{M}'’\s-]/gu, " ").replace(/\s+/g, " ")} `;
@@ -869,8 +871,14 @@ export function heroRetrySentences(
   const prepositional = attemptWithPreposition[language] ?? {};
   const repeats = REPEAT_PHRASES[language] ?? REPEAT_PHRASES.english;
   const asked = playerWords.join(" ");
-  const askedRepeat = hasPhrase(asked, [...repeats, ...(ASKED_REPEAT[language] ?? [])]);
-  const askedTry = asked.toLowerCase().split(/[^\p{L}\p{M}'’-]+/u).some((word) => attempts.has(word) || word in prepositional);
+  // What the player wrote may be in any language (English is allowed at every
+  // table): a wish to repeat or go on, read generously, never from one case.
+  const askedWords = asked.toLowerCase().split(/[^\p{L}\p{M}'’-]+/u).filter(Boolean);
+  const askedRepeat =
+    hasPhrase(asked, [...Object.values(REPEAT_PHRASES).flat(), "noch ein", "noch einen", "one more", "once more", "mais um", "una más", "encore un"]) ||
+    askedWords.some((word) => REPEAT_STEMS.some((stem) => word.startsWith(stem)) || REPEAT_WORDS.has(word));
+  const everyAttempt = new Set([...Object.values(attemptEntries).flat(), ...Object.keys(Object.assign({}, ...Object.values(attemptWithPreposition)))]);
+  const askedTry = askedWords.some((word) => attempts.has(word) || everyAttempt.has(word));
   const found = new Set<string>();
   const stems = (text: string) => text.toLowerCase().split(/[^\p{L}\p{M}]+/u).filter((word) => word.length >= 4 && !attempts.has(word));
   const asking = stems(asked);
@@ -880,7 +888,15 @@ export function heroRetrySentences(
   const isTry = (sentence: string): boolean => {
     const tokens = stripOpening(sentence).split(/\s+/);
     let at = 1;
-    while (at < tokens.length - 1 && at < 3 && (OBJECT_CLITIC.has(bare(tokens[at]).toLowerCase()) || REFLEXIVE.has(bare(tokens[at]).toLowerCase()))) {
+    // A full name ("Bjark Eisenfaust versucht ...") is one subject.
+    for (const hero of heroes) {
+      const words = hero.name.trim().toLowerCase().split(/\s+/);
+      if (words.length > 1 && words.every((word, index) => bare(tokens[index] ?? "").toLowerCase() === word)) {
+        at = Math.max(at, words.length);
+      }
+    }
+    const from = at;
+    while (at < tokens.length - 1 && at < from + 2 && (OBJECT_CLITIC.has(bare(tokens[at]).toLowerCase()) || REFLEXIVE.has(bare(tokens[at]).toLowerCase()))) {
       at += 1;
     }
     const verb = bare(tokens[at] ?? "").toLowerCase();
