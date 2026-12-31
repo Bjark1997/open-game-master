@@ -45,7 +45,7 @@ export type WordLine = {
 // `declines`: they turn an action down, and `ends`: they end the turn, read
 // as englishDeclines and englishEndsTurn read English (absent from a reply
 // that left them out: then neither is said).
-export type WordReading = { acts: boolean; holds: boolean; declines?: boolean; ends?: boolean; looks?: boolean; attacks?: boolean; moves?: boolean; buys?: boolean; speaks?: boolean; asks?: boolean };
+export type WordReading = { acts: boolean; holds: boolean; declines?: boolean; ends?: boolean; looks?: boolean; attacks?: boolean; moves?: boolean; buys?: boolean; speaks?: boolean; asks?: boolean; breaks?: boolean };
 
 export type PlayerWord = {
   // Any own line since the DM last spoke.
@@ -970,6 +970,14 @@ export function speechNoDeedRefusal(names: readonly string[], fight = false): st
   // A fight the party starts is its heroes' blow; the foes' own attack is the world's.
   const strike = fight ? ` If the foes themselves attack, call start_encounter again with ambush "enemies" (and surprised "none" when the foes already stood in plain view): that fight is the world's, not ${who}'s deed.` : "";
   return `${who}'s ${names.length > 1 ? "players" : "player"} only talked, asked or suggested, and the words declare nothing the character does, so nothing happened: nothing was rolled, moved, struck or taken. Answer in words: let a companion or the world react to what was said, from what the characters see and know, and do not narrate ${who} doing, finding, taking, entering, hiding, throwing or striking anything, or being moved by a companion, and do not give ${who} lines or thoughts: the player only proposed. Narrate only the companions' answers and what is in view. Then end by asking what ${names.length > 1 ? "they do" : "the player does"}. If a player then says their character does it, that is the attempt.${strike}`;
+}
+
+// The refusal of a blow at an object for a hero whose player's words, as read,
+// neither break a thing nor attack (r67 turn 59: "Ich öffne die Truhe" and a
+// damage_object at the chest). The hero does the declared deed, not a harder one.
+export function forceUnaskedRefusal(names: readonly string[]): string {
+  const who = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : (names[0] ?? "The character");
+  return `${who}'s ${names.length > 1 ? "players" : "player"} did not say they break or force anything, so no blow was struck and nothing was rolled. ${who} does the deed as declared (opens, picks, lifts, pushes). If it does not work that way, a check or the story decides that, and the way the player chooses next (forcing it, a tool, help) is theirs to say: tell what stands in the way and ask what the player does.`;
 }
 
 // The refusal of an attack swung with a weapon the player did not name (r55

@@ -19,7 +19,7 @@ import { BOND_MOVES, bondClaim, bondKindLine, type BondClaim } from "./story-mov
 import { ARC_MARKER } from "./tool-text.ts";
 import { speechMarkLeft, withoutCutSentences, type SentenceCut } from "./quote-logic.ts";
 
-export const CLAIM_KINDS = ["hit", "miss", "dies", "downed", "amount", "cast", "fight_start", "fight_end", "flees", "roll_ask", "aside", "speaker", "turn_over", "deed", "bond", "settled", "arrived", "rested", "elapsed", "hero_acts"] as const;
+export const CLAIM_KINDS = ["hit", "miss", "dies", "downed", "amount", "cast", "fight_start", "fight_end", "flees", "roll_ask", "aside", "speaker", "turn_over", "deed", "bond", "settled", "arrived", "rested", "elapsed", "hero_acts", "hero_extra"] as const;
 
 // The skills a deed the narration settles is read for (the settled kind):
 // the body's own checks, which someone or something could stop. A word with
@@ -78,7 +78,12 @@ export type NarrationClaim =
   // someone else (r59 Lauf 5: the players only proposed, the tool gate
   // refused every deed, and the narration told the deed anyway). Asked only
   // of a turn whose players only talked, so it costs no extra read.
-  | { kind: "hero_acts"; character: string; name: string; quote: string };
+  | { kind: "hero_acts"; character: string; name: string; quote: string }
+  // A character a player plays is told doing a separate deed their player's
+  // words of this turn do not name (a repeat, a harder method, an older
+  // declaration made good first), r67 turns 59 and 61. Asked of a turn whose
+  // players declared a deed, with their words in the question.
+  | { kind: "hero_extra"; character: string; name: string; quote: string };
 
 // Which claims a piece of narration could contradict or trigger, from
 // engine state alone. A kind the turn gives no ground truth for is never
@@ -143,6 +148,10 @@ export type ReaderGate = {
   // reading of their lines) and a correction is open: a deed the narration
   // tells for a character a player plays can be asked for.
   heroActs?: boolean;
+  // The players of this turn declared a deed, no fight runs, a correction is
+  // open, and the telling has a sentence with a player's character for its
+  // subject: a deed of theirs beyond the declaration can be asked for.
+  heroExtra?: boolean;
   // No fight runs, nothing moved the clock an hour this turn (take_rest,
   // pass_time, travel), the party has not just finished a rest, and the one
   // correction for time told with no clock is unspent: a night slept or an
@@ -209,6 +218,9 @@ export function claimKindsFor(gate: ReaderGate): ClaimKind[] {
   if (gate.heroActs && gate.party) {
     kinds.push("hero_acts");
   }
+  if (gate.heroExtra && gate.party) {
+    kinds.push("hero_extra");
+  }
   return kinds;
 }
 
@@ -225,6 +237,7 @@ const KIND_LINES: Record<Exclude<ClaimKind, "bond">, string> = {
   // moment again without the deed, so the hero's own words and feelings, a
   // question and what the companions do on their own are listed as none.
   hero_acts: `{"kind":"hero_acts","actor":HERO_REF,"quote":Q}: a character a player plays (a "Player refs" entry, never anyone else) is told doing, finding, taking, entering, striking, throwing, hiding, opening, going or trying something now, or is physically moved, pushed, pulled or carried by someone else, as a fact that changes the scene or their place in it. "you", in any language, counts as that character. For a character moved by someone else, actor is the one moved. One claim for the deed's first sentence; quote is those words. Never for: that character only speaking, answering, listening, looking at or noticing what is in view, or being asked or offered a choice; a plan, wish, offer or possibility ("you could", "wenn du willst"); what the companions or other people do on their own; anything told as past.`,
+  hero_extra: `{"kind":"hero_extra","actor":HERO_REF,"quote":Q}: a character a player plays (a "Player refs" entry) is told doing a deed of their own that "Player's words" do not say: a second try or a repeat, a harder or other method after the first did not work, a step the words did not name, or something an earlier line of the players had them do, made good first. One claim, the deed's first sentence; quote is those words. Never for: the deed the words declare itself, with its manner, tools, duration, detail, result or what follows from it; the character only speaking, looking, noticing or feeling; a gesture; an offer or a possibility ("you could", "wenn du willst"); what the companions or other people do; anything told as past.`,
   // And these send it back to take_rest, pass_time or travel: a pause of
   // minutes is none, nor a rest only planned or broken off.
   rested: `{"kind":"rested","rest":"short"|"long","quote":Q}: the party (or the characters the narration follows) take a rest now, told as done or under way: a night's sleep, or 8 hours of sleep and quiet watch, is "long" ("you sleep until dawn", "ihr schlaft bis zum Morgen"); an hour or so of rest to catch breath, bind wounds or eat is "short". quote is those words. Never for: a breather of minutes; a rest proposed, planned, asked about or only begun ("you lay out your bedrolls. Who takes first watch?"); a rest broken off before it ends; waking from a rest told before this passage; someone outside the party resting.`,
@@ -409,9 +422,10 @@ type ReaderExtras = {
   arrivals: boolean;
   clock: boolean;
   heroActs?: boolean;
+  heroExtra?: boolean;
 };
 
-function kindLinesFor({ speakers, bonds, attempts, arrivals, clock, heroActs }: ReaderExtras): string[] {
+function kindLinesFor({ speakers, bonds, attempts, arrivals, clock, heroActs, heroExtra }: ReaderExtras): string[] {
   return CLAIM_KINDS.filter(
     (kind) =>
       (speakers || kind !== "speaker") &&
@@ -419,7 +433,8 @@ function kindLinesFor({ speakers, bonds, attempts, arrivals, clock, heroActs }: 
       (attempts || kind !== "settled") &&
       (arrivals || kind !== "arrived") &&
       (clock || (kind !== "rested" && kind !== "elapsed")) &&
-      (heroActs || kind !== "hero_acts"),
+      (heroActs || kind !== "hero_acts") &&
+      (heroExtra || kind !== "hero_extra"),
   ).map((kind) => `- ${kind === "bond" ? bondKindLine(bonds === "romance") : KIND_LINES[kind]}`);
 }
 
@@ -478,8 +493,9 @@ export function readerSystem(
   arrivals = false,
   clock = false,
   heroActs = false,
+  heroExtra = false,
 ): string {
-  const extras = { speakers, alongside, bonds, attempts, arrivals, clock, heroActs };
+  const extras = { speakers, alongside, bonds, attempts, arrivals, clock, heroActs, heroExtra };
   return `You read one passage of a tabletop RPG game master's narration and list what it states as happening now, as claims. You do not judge whether a claim is true: the game engine does that. The narration may be in any language; spell names in claims are the English SRD names (the narration may use its own language's name).
 
 Answer with exactly one JSON object, written on one line, and nothing else: {"claims":[ ... ]}. Use only the claim kinds the message lists under "Ask"; with nothing to report, answer {"claims":[]}.
@@ -625,12 +641,12 @@ export function renderReaderQuestion(kinds: readonly ClaimKind[], refs: ReaderRe
       : "";
   const bond = kinds.includes("bond");
   const people = bond ? `\nPeople refs: ${(refs.people ?? []).map((entry) => `"${entry.ref}" for ${entry.name}`).join(", ") || "(none)"}` : "";
-  const said = bond && words.trim() ? `Player's words:\n<<<\n${words}\n>>>\n\n` : "";
+  const said = (bond || kinds.includes("hero_extra")) && words.trim() ? `Player's words:\n<<<\n${words}\n>>>\n\n` : "";
   const ritualHint = ritual && kinds.includes("cast")
     ? `\nRequested ritual: ${JSON.stringify(ritual)}. This request is not evidence. If the narration says this character actually completed the requested ritual or reports what it revealed, file a cast with this caster and English spell name, even if the narration only calls it “the ritual”. A promise, preparation, beginning, refusal, interruption, or hypothetical is not a cast. Quote the actual completion or result, not the request.`
     : "";
   const location = kinds.includes("arrived") && refs.location ? `\nMap location: ${JSON.stringify(refs.location)}` : "";
-  const heroes = kinds.includes("hero_acts") ? `\nPlayer refs: ${(refs.heroes ?? []).map((entry) => `"${entry.ref}" for ${entry.name}`).join(", ") || "(none)"}` : "";
+  const heroes = kinds.includes("hero_acts") || kinds.includes("hero_extra") ? `\nPlayer refs: ${(refs.heroes ?? []).map((entry) => `"${entry.ref}" for ${entry.name}`).join(", ") || "(none)"}` : "";
   const you = refs.you ? `\n"You" in the narration: "${refs.you.ref}" for ${refs.you.name}, whose player wrote this turn.` : "";
   return `Ask: ${kinds.join(", ")}\nCreature refs: ${creatures}\nParty refs: ${party}${spent}${speakers}${people}${location}${heroes}${ritualHint}${you}\n\n${said}`;
 }
@@ -689,6 +705,7 @@ const claimSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("rested"), rest: z.enum(["short", "long"]), quote: quoteField }),
   z.object({ kind: z.literal("elapsed"), hours: z.coerce.number().positive().max(10000), quote: quoteField }),
   z.object({ kind: z.literal("hero_acts"), actor: z.string().min(1).max(120), quote: quoteField }),
+  z.object({ kind: z.literal("hero_extra"), actor: z.string().min(1).max(120), quote: quoteField }),
 ]);
 const replySchema = z.object({ claims: z.array(z.unknown()).max(40) });
 
@@ -1031,6 +1048,14 @@ export function checkClaims(raw: readonly unknown[], context: ClaimContext): Nar
         const name = actor ? context.party.get(actor) : undefined;
         if (actor && name && context.heroes?.has(actor) && !quoteAsks(context.text, claim.quote)) {
           kept.push({ kind: "hero_acts", character: actor, name, quote: claim.quote });
+        }
+        break;
+      }
+      case "hero_extra": {
+        const actor = context.party.has(claim.actor) ? claim.actor : soleHeroAddressed(claim.actor, context.party);
+        const name = actor ? context.party.get(actor) : undefined;
+        if (actor && name && context.heroes?.has(actor) && !quoteAsks(context.text, claim.quote)) {
+          kept.push({ kind: "hero_extra", character: actor, name, quote: claim.quote });
         }
         break;
       }

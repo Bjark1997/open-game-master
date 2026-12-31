@@ -1169,6 +1169,15 @@ export function heroRetryPrompt(who: string, quote: string): string {
   return `[System] Your narration has ${who} make a second try of their own ("${said}"): a try again, or a harder one after the deed failed. Their player declared one deed only, and ${who} never tries again, breaks, forces or escalates unasked. Tell the moment again with the declared deed and its result only, and without that second try or anything that came of it. Offer the next step as a choice to the player (what they could try) and end by asking what the player does.`;
 }
 
+// The send-back for a deed the narration has a player's character do that this
+// turn's declaration does not name (a repeat, a harder method, an older
+// declaration made good first). Only the declared deed, with its manner, its
+// result and what follows from it, is told.
+export function heroExtraPrompt(who: string, quote: string): string {
+  const said = quote.length > 140 ? `${quote.slice(0, 137)}...` : quote;
+  return `[System] Your narration has ${who} do something that is not part of what their player declared this turn ("${said}"). ${who} does only the deed their player's words say, and what that deed brings: how it goes, how long it takes, how it ends. They never repeat it, try again, use a harder method, or make good something an earlier line had them do, unasked, and nothing is rolled or changed for them beyond the declared deed. If the declared deed cannot be done as it stands (the thing is not at hand, it is closed or out of reach), tell what stands in the way and stop. Tell the moment again with the declared deed and its result only, offer the next step to the player as a choice, and end by asking what the player does.`;
+}
+
 export function unmovedArrivalPrompt(
   arrival: Extract<NarrationClaim, { kind: "arrived" }>,
   here: string,

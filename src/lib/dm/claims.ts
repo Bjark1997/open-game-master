@@ -390,6 +390,9 @@ export async function readClaims(
     you?: string;
     // The characters players play, for hero_acts (readReply heroActs).
     heroes?: readonly string[];
+    // The words of this turn's players, with hero_extra (what the declared
+    // deed is, so a deed beyond it can be told from its manner and result).
+    heroWords?: string;
   },
 ): Promise<NarrationClaim[]> {
   if (!input.kinds.length || !input.text.trim()) {
@@ -445,6 +448,7 @@ export async function readClaims(
     arrivals: kinds.includes("arrived"),
     clock: kinds.includes("rested"),
     heroActs: kinds.includes("hero_acts"),
+    heroExtra: kinds.includes("hero_extra"),
   };
   const heroIds = new Set(input.heroes ?? []);
   const { refs, back } = shortenRefs({
@@ -458,10 +462,10 @@ export async function readClaims(
     ...(input.you && party.has(input.you) ? { you: { ref: input.you, name: party.get(input.you) as string } } : {}),
   });
   const heading = input.heading ?? "Narration";
-  const words = bonds?.words ?? "";
+  const words = bonds?.words ?? (kinds.includes("hero_extra") ? (input.heroWords ?? "") : "");
   const reading = messagesForReader(campaign.settings, {
     own: [
-      { role: "system", content: readerSystem(SKILL_IDS, extras.speakers, extras.alongside, extras.bonds, extras.attempts, extras.arrivals, extras.clock, extras.heroActs) },
+      { role: "system", content: readerSystem(SKILL_IDS, extras.speakers, extras.alongside, extras.bonds, extras.attempts, extras.arrivals, extras.clock, extras.heroActs, extras.heroExtra) },
       { role: "user", content: renderReaderInput(kinds, refs, input.text, heading, words, input.ritual) },
     ],
     heading,
@@ -522,7 +526,7 @@ export async function readClaims(
     speakers: named,
     ...(bonds ? { companions: bonds.companions, people: bonds.people, words: input.words ?? [] } : {}),
     ...(input.location ? { location: input.location } : {}),
-    ...(kinds.includes("hero_acts") ? { heroes: heroIds } : {}),
+    ...(kinds.includes("hero_acts") || kinds.includes("hero_extra") ? { heroes: heroIds } : {}),
   });
   if (process.env.DM_DEBUG) {
     console.log(`[dm-debug] claims ${input.label}: asked ${kinds.join(",")}; ${JSON.stringify(claims)}`);
@@ -583,6 +587,11 @@ export async function readReply(
     // The characters players play, when this turn's players only talked and
     // a deed the narration tells for them can be asked (turn.ts).
     heroes?: readonly string[];
+    // The characters players play when this turn's players declared a deed
+    // and a deed beyond it can be asked (hero_extra), with the words that
+    // declared it.
+    extraHeroes?: readonly string[];
+    extraWords?: string;
   },
 ): Promise<PartRead & { outcomes: ResolvedOutcomes }> {
   const outcomes = guardOutcomes(turn.conversation, liveStateFor(campaign.id), campaign.gameSettings.tableLanguage);
@@ -600,6 +609,7 @@ export async function readReply(
     arrival: !state.inEncounter && Boolean(state.arrival),
     clock: !state.inEncounter && Boolean(state.clock),
     heroActs: !state.inEncounter && Boolean(state.heroes?.length),
+    heroExtra: !state.inEncounter && !state.heroes?.length && Boolean(state.extraHeroes?.length),
   });
   let unread = false;
   const claims = await readClaims(campaign, {
@@ -611,7 +621,8 @@ export async function readReply(
     registering: state.registering,
     ritual: state.ritual,
     location: state.arrival,
-    heroes: state.heroes,
+    heroes: state.heroes?.length ? state.heroes : state.extraHeroes,
+    heroWords: state.extraWords,
     onUnread: () => {
       unread = true;
     },
