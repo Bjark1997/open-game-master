@@ -22,7 +22,7 @@ const { spokenLine } = await import("../src/lib/dm/speech.ts");
 const { getActiveEncounter } = await import("../src/lib/db/encounters.ts");
 const { insertCampaignMessage } = await import("../src/lib/db/messages.ts");
 const { allocateSeq } = await import("../src/lib/db/campaigns.ts");
-const { fakeEncounterPrompt } = await import("../src/lib/dm/engine-boundary.ts");
+const { talkedOnlyPrompt, fakeEncounterPrompt } = await import("../src/lib/dm/engine-boundary.ts");
 const hero = world.addHero({ name: "Bjark", class: "fighter", level: 3, maxHp: 40, equipment: [{ name: "Longsword", qty: 1, tags: ["equipped"] }] });
 const TALK = { acts: false, holds: false, declines: false, ends: false, looks: false, attacks: false, moves: false, buys: false, speaks: true, asks: false };
 const QUOTE = "Die Goblins ziehen ihre Klingen und stürzen sich auf Bjark";
@@ -64,6 +64,63 @@ await test("a party-started fight in a talk turn is refused with the way the foe
   const sprung = await ai.invoke("start_encounter", { enemies: [{ monster: "goblin", count: 2 }], summary: "x", ambush: "enemies" });
   assert.doesNotMatch(sprung.error ?? sprung.result?.error ?? "", /only talked/);
   assert.equal((await world.invoke("end_encounter", { outcome: "victory" })).ok, true);
+});
+
+const say = () => insertCampaignMessage({ campaignId: world.campaignId, seq: allocateSeq(world.campaignId), authorType: "player", userId: hero.userId, characterId: hero.id, content: spokenLine("Wir wollen keinen Streit, Freunde.") });
+const goblins = { enemies: [{ monster: "goblin", count: 2 }], summary: "x" };
+
+await test("foes standing in plain view do not surprise the party: surprised none beats the ambush roll; a hidden ambush still rolls Stealth", async () => {
+  say();
+  model.words([TALK]);
+  ai.fresh();
+  const open = await ai.invoke("start_encounter", { ...goblins, ambush: "enemies", surprised: "none" });
+  assert.equal(open.ok ?? true, true, open.error);
+  assert.deepEqual(getActiveEncounter(world.campaignId).surprisedIds, []);
+  assert.ok(!JSON.stringify(open).includes("Stealth"), "no Stealth was rolled for foes in plain view");
+  assert.equal((await world.invoke("end_encounter", { outcome: "victory" })).ok, true);
+  const hidden = await ai.invoke("start_encounter", { ...goblins, ambush: "enemies" });
+  assert.match(JSON.stringify(hidden), /Stealth/);
+  assert.equal((await world.invoke("end_encounter", { outcome: "victory" })).ok, true);
+});
+
+await test("the send-back and the refusal tell visible foes to add surprised none", () => {
+  assert.match(fakeEncounterPrompt([{ kind: "fight_start", quote: QUOTE }], true), /surprised "none"/);
+});
+
+await test("a fight the foes open in a talk turn: a hero deed in the telling that follows is not let through", async () => {
+  world.say("dm", "Drei Goblins stehen drei Meter entfernt und starren euch feindselig an.");
+  say();
+  const deed = "Bjark reißt sein Schwert heraus und springt hinter einen Felsen";
+  const retold = "Die Goblins brüllen und die Klingen blitzen. Was tut Bjark?";
+  model.words([TALK]);
+  model.claims([
+    { for: "stürzen sich", claims: [{ kind: "fight_start", quote: QUOTE }] },
+    { for: "hinter einen Felsen", claims: [{ kind: "hero_acts", actor: hero.id, quote: deed }] },
+  ]);
+  model.script([
+    reply({ text: `${QUOTE}.` }),
+    reply({ calls: [call("start_encounter", { ...goblins, ambush: "enemies", surprised: "none" })] }),
+    reply({ text: `${deed}. Die Goblins brüllen.` }),
+    reply({ text: retold }),
+  ]);
+  const dm = await model.turn(world, spokenLine("Wir wollen keinen Streit, Freunde."), hero.id, hero.userId);
+  await settleQueue(world.campaignId);
+  // Sent back or cut, the deed is gone from what the players read.
+  assert.ok(!dm?.content.includes("Felsen"), dm?.content);
+  assert.ok(getActiveEncounter(world.campaignId), "the fight stands");
+  assert.equal((await world.invoke("end_encounter", { outcome: "victory" })).ok, true);
+});
+
+await test("a bare threat in a talk turn starts no fight and calls no tool", async () => {
+  world.say("dm", "Drei Goblins stehen drei Meter entfernt und starren euch feindselig an.");
+  say();
+  model.words([TALK]);
+  model.claims([]);
+  model.script([reply({ text: "Die Goblins knurren leise und rühren sich nicht. Was tut Bjark?" })]);
+  await model.turn(world, spokenLine("Wir wollen keinen Streit, Freunde."), hero.id, hero.userId);
+  await settleQueue(world.campaignId);
+  assert.equal(getActiveEncounter(world.campaignId), null);
+  assert.ok(!model.requests.some((request) => (request.messages ?? []).some((entry) => (entry.tool_calls ?? []).length)), "no tool was called");
 });
 
 model.close();
