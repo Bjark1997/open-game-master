@@ -538,8 +538,8 @@ function handleStartEncounter(
     encounter.surprisedIds = sheets
       .filter((sheet) => !cannotBeSurprised(sheet, enemies))
       .map((sheet) => sheet.id);
-  } else if (args.ambush && args.surprised !== "none") {
-    // surprised "none" with an ambush: the foes stood in plain view, so
+  } else if (args.ambush && !(args.ambush === "enemies" && args.surprised === "none")) {
+    // surprised "none" with the foes' ambush: the foes stood in plain view, so
     // nobody is caught off guard and no Stealth is rolled (5e: seen is not
     // surprised). One lying knocked out lies in wait for nobody.
     const ambush = decideAmbush(campaign, args.ambush, enemies.filter((enemy) => !isKnockedOut(enemy)), sheets);
@@ -570,7 +570,7 @@ function handleStartEncounter(
   // (src/lib/dm/party-npcs-fight.ts): the captain, her guards, the prisoners
   // on the cart, struck and striking like anyone on the board.
   const allies = fieldPartyNpcs(campaign, encounter, new Set(resolved.flatMap((entry) => (entry.npcId ? [entry.npcId] : []))));
-  const caughtUnawares = (Boolean(args.ambush) && args.surprised !== "none") || (args.surprised !== undefined && args.surprised !== "none");
+  const caughtUnawares = (Boolean(args.ambush) && !(args.ambush === "enemies" && args.surprised === "none")) || (args.surprised !== undefined && args.surprised !== "none");
   // A board that could not be written ends the fight it was for: an open fight
   // with no board has nobody to move and no way to go on (issue 741).
   let placed: ReturnType<typeof createBattleMapForEncounter>;

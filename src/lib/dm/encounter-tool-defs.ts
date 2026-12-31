@@ -72,7 +72,7 @@ export const startEncounterTool: ToolDef = {
           type: "string",
           enum: ["none", "enemies", "party"],
           description:
-            "A whole side the story already caught off guard, overriding ambush. Default: 'none'.",
+            "A whole side the story already caught off guard, overriding ambush. Leave out when unsure; 'none' with ambush 'enemies' = the foes stood in plain view, no Stealth roll, nobody surprised.",
         },
         scene: {
           type: "string",

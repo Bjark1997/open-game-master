@@ -66,7 +66,7 @@ await test("a party-started fight in a talk turn is refused with the way the foe
   assert.equal((await world.invoke("end_encounter", { outcome: "victory" })).ok, true);
 });
 
-const say = () => insertCampaignMessage({ campaignId: world.campaignId, seq: allocateSeq(world.campaignId), authorType: "player", userId: hero.userId, characterId: hero.id, content: spokenLine("Wir wollen keinen Streit, Freunde.") });
+const say = (line = "Wir wollen keinen Streit, Freunde.") => insertCampaignMessage({ campaignId: world.campaignId, seq: allocateSeq(world.campaignId), authorType: "player", userId: hero.userId, characterId: hero.id, content: spokenLine(line) });
 const goblins = { enemies: [{ monster: "goblin", count: 2 }], summary: "x" };
 
 await test("foes standing in plain view do not surprise the party: surprised none beats the ambush roll; a hidden ambush still rolls Stealth", async () => {
@@ -108,6 +108,32 @@ await test("a fight the foes open in a talk turn: a hero deed in the telling tha
   // Sent back or cut, the deed is gone from what the players read.
   assert.ok(!dm?.content.includes("Felsen"), dm?.content);
   assert.ok(getActiveEncounter(world.campaignId), "the fight stands");
+  assert.equal((await world.invoke("end_encounter", { outcome: "victory" })).ok, true);
+});
+
+await test("surprised none only lifts the foes' ambush: the party's own ambush still rolls its Stealth", async () => {
+  say("Ich schleiche mich an und lege den Hinterhalt.");
+  model.words([{ ...TALK, acts: true, speaks: false }]);
+  ai.fresh();
+  const party = await ai.invoke("start_encounter", { ...goblins, ambush: "party", surprised: "none" });
+  assert.match(JSON.stringify(party), /Stealth/);
+  assert.equal((await world.invoke("end_encounter", { outcome: "victory" })).ok, true);
+});
+
+await test("a fight the foes opened in a talk turn: a blow the hero suffers and the turn call stay, only the reader's hero deed goes", async () => {
+  world.say("dm", "Drei Goblins stehen drei Meter entfernt und starren euch feindselig an.");
+  say();
+  const hit = "Der Goblin schlägt zu. Bjark wird am Arm getroffen und verliert Trefferpunkte. Bjark ist an der Reihe.";
+  model.words([TALK]);
+  model.claims([{ for: "stürzen sich", claims: [{ kind: "fight_start", quote: QUOTE }] }]);
+  model.script([
+    reply({ text: `${QUOTE}.` }),
+    reply({ calls: [call("start_encounter", { ...goblins, ambush: "enemies", surprised: "none" })] }),
+    reply({ text: hit }),
+  ]);
+  const dm = await model.turn(world, spokenLine("Wir wollen keinen Streit, Freunde."), hero.id, hero.userId);
+  await settleQueue(world.campaignId);
+  assert.ok(dm?.content.includes("Bjark wird am Arm getroffen") && dm.content.includes("Bjark ist an der Reihe"), dm?.content);
   assert.equal((await world.invoke("end_encounter", { outcome: "victory" })).ok, true);
 });
 

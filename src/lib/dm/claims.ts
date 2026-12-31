@@ -599,7 +599,7 @@ export async function readReply(
     attempts: !state.inEncounter && Boolean(state.attempts),
     arrival: !state.inEncounter && Boolean(state.arrival),
     clock: !state.inEncounter && Boolean(state.clock),
-    heroActs: !state.inEncounter && Boolean(state.heroes?.length),
+    heroActs: Boolean(state.heroes?.length),
   });
   let unread = false;
   const claims = await readClaims(campaign, {

@@ -1453,6 +1453,12 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       if (claim) {
         return (await talkedOnce()) ? claim : null;
       }
+      // A fight opened in this talk turn: only what the reader marked as the
+      // hero's deed is sent back, never the broad sentence finder, which
+      // cannot tell a hero acting from one struck or called to act.
+      if (inEncounter) {
+        return null;
+      }
       // A deed sentence the claims reader did not label (or no read was made
       // of this reply) is found by its opening, as the cut at the turn's end
       // finds it (pc-speech-logic.ts heroDeedSentences): sent back once, the
@@ -2908,9 +2914,16 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       const cuts = heroRetrySentences(cutParts, heroSheets.map((sheet) => ({ name: sheet.name })), tableLanguage, playerWords);
       return cutParts.some((part) => withoutSentences(part, cuts).trim()) ? cuts : [];
     };
-    const heroDeeds = talkedForCut(campaignId) || talkedBeforeFight
+    // A fight this talk turn opened: only the sentences the claims reader
+    // marked as a hero's deed (never the broad finder, which cannot tell a
+    // blow suffered or "Bjark, you are up" from a deed), and never to nothing.
+    const fightDeeds = (): string[] =>
+      cutParts.some((part) => withoutSentences(part, heroActQuotes).trim()) ? [...heroActQuotes] : [];
+    const heroDeeds = talkedForCut(campaignId)
       ? heroDeedSentences(cutParts, heroSheets.map((sheet) => ({ name: sheet.name })), tableLanguage)
-      : retryCut();
+      : talkedBeforeFight && getActiveEncounter(campaignId)
+        ? fightDeeds()
+        : retryCut();
     if (heroDeeds.length) {
       console.warn(`[dm-turn] turn ${turn.id}: cut ${heroDeeds.length} sentence(s) that told a player's character doing something their player only talked about`);
     }
