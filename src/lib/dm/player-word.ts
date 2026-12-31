@@ -30,7 +30,7 @@ import type { CharacterSheet } from "@/lib/schemas/sheet";
 import type { ToolError } from "@/lib/dm/tool-errors";
 import type { Campaign } from "@/lib/db/campaigns";
 import { listEnemies } from "@/lib/db/encounters";
-import { englishAttacks, movedUnstatedRefusal, statesNoGoing, askedBuyRefusal, boughtAlreadyRefusal, askedCloseRefusal, lookedOnlyRefusal, lookedGiftRefusal, lookedLootRefusal, onlyLooks, onlyLooksNotAsks, onlyProposes, onlyTalks, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, partySwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, speechNoDeedRefusal, forceUnaskedRefusal, unaskedRefusal, weaponNamedElsewhereRefusal, type PlayerWord } from "@/lib/dm/player-word-logic";
+import { englishAttacks, movedUnstatedRefusal, statesNoGoing, askedBuyRefusal, boughtAlreadyRefusal, askedCloseRefusal, lookedOnlyRefusal, lookedGiftRefusal, lookedLootRefusal, onlyLooks, onlyLooksNotAsks, onlyProposes, onlyTalks, askedDeedRefusal, askedSpendRefusal, askedSwayRefusal, partySwayRefusal, deedCheck, heldOff, heldOffRefusal, heldRefusal, onlyAsked, onlyAskedAbout, onlySpoke, readPlayerWord, spokenDeedRefusal, speechNoDeedRefusal, unaskedRefusal, weaponNamedElsewhereRefusal, type PlayerWord } from "@/lib/dm/player-word-logic";
 import { keptWordReading, readWords } from "@/lib/dm/player-word-read";
 import { matchWeapon } from "@/lib/srd/weapons";
 import { contentName } from "@/lib/content/names";
@@ -937,24 +937,6 @@ export function speechNoDeed(campaignId: string, actor: Pick<DmTurn, "actor"> | 
     }
   }
   return { error: speechNoDeedRefusal(held.named.map((sheet) => sheet.name), name === "start_encounter"), retry: true };
-}
-
-// The refusal of a blow at an object (damage_object) for a hero whose player's
-// words were read as neither breaking a thing nor attacking: the hero does the
-// deed as declared, and forcing it is for the player to say. Only a reading
-// that says so refuses, a reading without the flag or none lets the call
-// through (never blocked on uncertainty); out of a fight, as speechNoDeed.
-export function forceUnasked(campaignId: string, actor: Pick<DmTurn, "actor"> | null, name: string, args: Record<string, unknown>, sheets: readonly CharacterSheet[]): ToolError | null {
-  const campaign = getCampaignById(campaignId);
-  const held = campaign && name === "damage_object" ? governedByWords(campaign, actor, name, args, sheets) : null;
-  if (!campaign || !held) {
-    return null;
-  }
-  const reading = keptWordReading(campaign, held.lines.map((line) => line.content).join("\n\n"));
-  if (!reading || reading.breaks !== false || reading.attacks || reading.acts === false) {
-    return null;
-  }
-  return { error: forceUnaskedRefusal(held.named.map((sheet) => sheet.name)), retry: true };
 }
 
 // The refusal of a pc_attack made with another weapon than the one the

@@ -2590,7 +2590,7 @@
     "lib/dm/table-language-logic.ts#str-eq": [["key",1,"a conversation message's role (engine vocabulary), to find the engine's own table-language note"]],
     "lib/dm/turn-warmup.ts#str-eq": [["key",1,"a conversation message's role or the engine's own heading (engine vocabulary), never text a person wrote"]],
     "lib/dm/turn.ts#str-eq": [["key",1,"tool schema enums and field names, statuses, condition labels and ids (engine vocabulary)"]],
-    "lib/dm/turn.ts#str-list": [["key",2,"tool schema enums and field names, statuses, condition labels and ids (engine vocabulary)"]],
+    "lib/dm/turn.ts#str-list": [["key",2,"tool schema enums and field names, statuses, condition labels and ids (engine vocabulary)"],["key",1,"STATE_CALLS in heroActed: the engine's own tool names (move_party, damage_object, take_rest ...) whose successful call this turn keeps the hero_extra send-back from being made; never a name a text carries"]],
     "lib/dm/turn-casts.ts#str-list": [["key",1,"supported locale codes for exact spell-name matches in explicit ritual orders"]],
     "lib/dm/turn-encounter-state.ts#str-list": [["key",1,"tool schema enums and field names, statuses, condition labels and ids (engine vocabulary)"]],
     "lib/dm/turn-encounter-state.ts#toUpperCase": [["display",1,"ability abbreviation shown"]],

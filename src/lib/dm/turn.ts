@@ -88,6 +88,7 @@ import {
   unmovedArrival,
   unmovedArrivalPrompt,
   talkedOnlyPrompt,
+  collectExchanges,
   heroExtraPrompt,
   heroRetryPrompt,
   fellUntold,
@@ -1389,7 +1390,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // A deed of the hero's beyond what their player declared is asked of the
     // reader (hero_extra), in the one read the reply gets anyway, only while
     // the one send-back is unspent and only of a telling that has a sentence
-    // with a player's character for its subject (shape alone, no word list).
+    // with a player's character for its subject (the shape of the sentence, by heroDeedSentences' own per-language lists of subjects).
     const playerHeroes = sheets.filter((sheet) => !sheet.isCompanion && !aiPlaysSheet(campaign, sheet));
     // Measured against the words the one kept reading found a deed in: none
     // (a lead's direction, a card, a whisper, an opening) asks nothing.
@@ -1457,6 +1458,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // Asked of every reply while the one send-back is unspent, so a retelling
     // another send-back asked for (a fight in words, a repeat, a plan aloud)
     // is held to it too (r63: the deed came in the second answer).
+    const STATE_CALLS = new Set(["move_party", "damage_object", "take_rest", "pass_time", "travel", "move_token", "lift", "party_stash", "handle_item"]);
     const heroActed = async (): Promise<{ name: string; quote: string; retry?: true; extra?: true } | null> => {
       if (turn.actor !== "ai" || finalCall || !toolsLeft || heroActNudged || inEncounter || !keptProse() || !rewriteFits(turn.createdAt)) {
         return null;
@@ -1465,7 +1467,10 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       // A deed beyond the declaration, as the reader (asked of a declared
       // turn only) found it: sent back once, never cut.
       const extra = read ? claims.find((found): found is Extract<NarrationClaim, { kind: "hero_extra" }> => found.kind === "hero_extra") : undefined;
-      if (extra) {
+      // Not after a state-changing call of this turn that went through (a
+      // grant_item, a move): the retelling would part from the sheet.
+      const changed = collectExchanges(turn.conversation).some((exchange) => (MUTATION_NAMES.has(exchange.name) || STATE_CALLS.has(exchange.name)) && exchange.result !== null && exchange.result.error === undefined);
+      if (extra && !changed) {
         return { name: extra.name, quote: extra.quote, extra: true };
       }
       // The reading of the players' lines decides, read here when the early

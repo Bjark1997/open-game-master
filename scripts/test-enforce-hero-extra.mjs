@@ -7,9 +7,12 @@
 //    turn whose players declared a deed, out of a fight, and only of a telling
 //    that has a sentence with the hero as its subject) sends the narrator back
 //    once; nothing is cut on the reader's word.
-//  - damage_object (r67 turn 59: "Ich öffne die Truhe" and a blow at the
-//    chest) is refused for a hero whose player's words, as read, neither break
-//    a thing nor attack.
+//  - r67 turn 59 ("Ich öffne die Truhe" and a damage_object at the chest that
+//    took no damage) is left alone: the call is harmless, and refusing it
+//    risks a declared deed.
+//  - nothing is sent back after a successful state-changing call of the
+//    reply: the sheet and the story would part (a grant_item that went
+//    through, then "Darin liegt ein Silberkelch" told again).
 import assert from "node:assert/strict";
 import { openWorld } from "./lib/enforce-world.mjs";
 import { suite } from "./lib/enforce-harness.mjs";
@@ -101,44 +104,42 @@ await test("a turn the players only talked is the hero_acts reader's: hero_extra
   assert.equal(asked(), before);
 });
 
-await test("damage_object for a hero whose player said 'open', not 'break', is refused; breaking and attacking, and an unread line, pass", async () => {
-  const blow = (name) => ai.invoke("damage_object", { characterId: hero.id, weapon: "Longsword", material: "wood", size: "large", name, reason: "aufbrechen" });
-  const errorOf = (out) => out.error ?? out.result?.error ?? "";
-  const say = (text, reading) => {
-    updateGameSettings(world.campaignId, { tableLanguage: "german" });
-    world.say("dm", "Eine schwere Truhe steht am Ende des Gangs.");
-    world.say("player", spokenLine(text), hero);
-    model.words(reading ? [reading] : []);
-    ai.fresh();
-  };
-  say("Ich öffne die Truhe.", { ...DO, breaks: false });
-  const refused = await blow("Truhe eins");
-  assert.equal(refused.ok ?? false, false, JSON.stringify(refused));
-  assert.match(errorOf(refused), /did not say|only said|not .*break/i, errorOf(refused));
-  say("Ich schlage die Truhe auf.", { ...DO, breaks: true });
-  world.dice(15, 6);
-  assert.equal((await blow("Truhe zwei")).ok, true);
-  say("Ich greife die Truhe an.", { ...DO, attacks: true, breaks: false });
-  world.dice(15, 6);
-  assert.equal((await blow("Truhe drei")).ok, true);
-  say("Ich öffne die Truhe mit dem Schlüssel.", DO);
-  world.dice(15, 6);
-  assert.equal((await blow("Truhe vier")).ok, true, "a reading without the flag must never block");
-});
-
-await test("r67 turn 59 as a whole turn: the blow is refused, the method told alone passes, nothing is sent back", async () => {
-  scene({ ...DO, breaks: false });
+await test("r67 turn 59 as a whole turn: the harmless blow goes through, the method told alone passes, nothing is sent back", async () => {
+  scene();
   const method = "Bjark zieht seine Schmiedezangen hervor und arbeitet vorsichtig an den Verschlüssen. Nach einigen Minuten gibt einer nach. Was tut ihr?";
   model.script([
     reply({ calls: [call("damage_object", { characterId: hero.id, weapon: "Longsword", material: "wood", size: "large", name: "Truhe 59", reason: "aufbrechen" })] }),
     reply({ text: method }),
   ]);
   model.claims([]);
+  world.dice(15, 6);
   const dm = await model.turn(world, spokenLine(`Ich öffne die Truhe vorsichtig. (${n})`), hero.id, hero.userId);
   const told = model.requests.at(-1).messages.filter((entry) => entry.role === "tool").map((entry) => String(entry.content));
-  assert.ok(told.some((text) => /did not say they break/.test(text)), told.join("\n"));
+  assert.ok(!told.some((text) => /did not say they break/.test(text)), "the blow was refused");
   assert.ok(dm.content.includes("Schmiedezangen"), dm.content);
   assert.ok(!said(/not part of what their player declared/));
+});
+
+await test("nothing is sent back after a successful state-changing call of the reply (grant_item), or the sheet and the story part", async () => {
+  scene();
+  const told = "Bjark hebt den Deckel an. Darin liegt ein Silberkelch. Er steckt ihn ein.\n\nKael pfeift leise. Was tut ihr?".replace(/\\n/g, "\n");
+  model.script([
+    reply({ calls: [call("grant_item", { characterId: hero.id, items: [{ item: "Silver chalice", tags: [] }], reason: "aus der Truhe" })] }),
+    reply({ text: told }),
+  ]);
+  model.claims([{ for: "Kael pfeift", claims: [{ kind: "hero_extra", actor: hero.id, quote: "Er steckt ihn ein" }] }]);
+  const before = model.requests.length;
+  const dm = await model.turn(world, spokenLine(`Ich öffne die Truhe. (${n})`), hero.id, hero.userId);
+  assert.ok(!said(/not part of what their player declared/), "sent back after the item was granted");
+  assert.equal(model.requests.length - before, 2);
+  assert.ok(dm.content.includes("Silberkelch"), dm.content);
+});
+
+await test("the reader is told that words pointing back at the game master's offer or the previous deed count as declared", async () => {
+  const { readerSystem } = await import("../src/lib/dm/claims-logic.ts");
+  const system = readerSystem(["athletics"], false, false, null, false, false, false, false, true);
+  assert.match(system, /only point back at something the game master offered or at the previous deed/);
+  assert.match(system, /report only a deed that nothing in the words points to/);
 });
 
 await test("the reader's rules, with and without a bond, let hero_extra measure the narration against the player's words, starting like the base rule", async () => {
@@ -190,20 +191,15 @@ await test("hero_extra is asked only against words the kept reading found a deed
   assert.equal(declaredDeedWords(world.campaignId, turn), null, "a card");
 });
 
-await test("the word reader's flag for breaking covers a shot rope, a cut net, a kick at the door and going on again", async () => {
+await test("the word reader no longer carries a breaking flag, and damage_object is no gate of the words", async () => {
   const { WORD_READER_SYSTEM } = await import("../src/lib/dm/player-word-read.ts");
-  for (const phrase of ["I shoot the rope", "I cut through the net", "Ich schlage gegen die Tür", "nochmal", "weiter, bis sie nachgibt"]) {
-    assert.ok(WORD_READER_SYSTEM.includes(phrase), phrase);
-  }
-});
-
-await test("damage_object passes for words read as breaking (a rope shot, a net cut, again), whatever they name", async () => {
+  assert.doesNotMatch(WORD_READER_SYSTEM, /breaks/);
   const blow = (name) => ai.invoke("damage_object", { characterId: hero.id, weapon: "Longsword", material: "wood", size: "large", name, reason: "x" });
-  for (const [text, i] of [["Ich schieße auf das Seil.", 1], ["Ich schneide das Netz durch.", 2], ["Ich schlage gegen die Tür.", 3], ["Ich versuche es nochmal, weiter, bis sie nachgibt.", 4]]) {
+  for (const [text, i] of [["Ja, genau das mache ich mit dem Schwert.", 1], ["Ich öffne die Truhe.", 2]]) {
     updateGameSettings(world.campaignId, { tableLanguage: "german" });
     world.say("dm", "Eine schwere Truhe steht am Ende des Gangs.");
     world.say("player", spokenLine(text), hero);
-    model.words([{ ...DO, breaks: true }]);
+    model.words([{ ...DO, breaks: false }]);
     ai.fresh();
     world.dice(15, 6);
     assert.equal((await blow(`Ding ${i}`)).ok, true, text);
