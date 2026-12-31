@@ -125,13 +125,42 @@ await test("only the same thing folds; bullets are read by what they are", () =>
   assert.deepEqual(c.map((i) => [i.name, i.qty]), [["Light Crossbow", 1], ["Crossbow Bolts", 20]]);
   const d = withoutFirearms([{ name: "Pistol", qty: 1 }, { name: "Kugeln", qty: 12, tags: ["bullets"] }], g);
   assert.deepEqual(d[1], { name: "Crossbow Bolts", qty: 12 });
-  // A crossbow companion saved by the first swap, bullets left behind.
-  const e = withoutFirearms([{ name: "Light Crossbow", qty: 1 }, { name: "Bullets", qty: 20 }], g);
-  assert.deepEqual(e.map((i) => [i.name, i.qty]), [["Light Crossbow", 1], ["Crossbow Bolts", 20]]);
+  // No firearm in the rows: nothing is guessed, bullets beside a crossbow stay.
+  const e = [{ name: "Light Crossbow", qty: 1 }, { name: "Bullets", qty: 20 }];
+  assert.equal(withoutFirearms(e, g), e);
   // Nothing stranded with a sling, with bolts, or in a gun world.
   const keep = [{ name: "Light Crossbow", qty: 1 }, { name: "Crossbow Bolts", qty: 5 }, { name: "Bullets", qty: 20 }];
   assert.equal(withoutFirearms(keep, g), keep);
   assert.equal(withoutFirearms(e, "steampunk"), e);
+});
+
+await test("only plain bullets and plain firearms turn; the slug goes", async () => {
+  const { findAmmo } = await import("../src/lib/srd/ammunition.ts");
+  const g = "dark_fantasy";
+  for (const special of [
+    { name: "Flash Bullet", qty: 5 },
+    { name: "Silvered Bullets", qty: 5, tags: ["silvered"] },
+    { name: "Bullet of Slaying", qty: 1 },
+    { name: "Bullets", qty: 5, worth: 50 },
+    { name: "Bullets", qty: 5, tags: ["bullets", "silvered"] },
+  ]) {
+    const out = withoutFirearms([{ name: "Pistol", qty: 1 }, special], g);
+    assert.deepEqual(out, [{ name: "Light Crossbow", qty: 1 }, special], special.name);
+  }
+  // Only specials beside a crossbow and no firearm: untouched.
+  const lone = [{ name: "Light Crossbow", qty: 1 }, { name: "Silvered Bullets", qty: 5, tags: ["silvered"] }];
+  assert.equal(withoutFirearms(lone, g), lone);
+  // A silvered pistol stays a pistol, with its bullets; the crossbow is not doubled.
+  const silver = [{ name: "Silberpistole", srdName: "Pistol", tags: ["silvered"], qty: 1 }, { name: "Light Crossbow", qty: 1 }, { name: "Bullets", qty: 20 }];
+  assert.equal(withoutFirearms(silver, g), silver);
+  // Sling Bullets with their slug become bolts a bow can draw.
+  const out = withoutFirearms([{ name: "Sling Bullets", slug: "srd_sling-bullets", qty: 20 }, { name: "Pistol", qty: 1 }], g);
+  const bolts = out.find((i) => i.name === "Crossbow Bolts");
+  assert.ok(bolts && bolts.slug === undefined && bolts.qty === 20, JSON.stringify(out));
+  assert.equal(findAmmo(out, "bolts")?.count, 20);
+  // Bracketed counts and a +N in front are plain too.
+  const plus = withoutFirearms([{ name: "Pistol", qty: 1 }, { name: "Sling Bullets (20)", qty: 1 }], g);
+  assert.deepEqual(plus.map((i) => [i.name, i.qty]), [["Light Crossbow", 1], ["Crossbow Bolts", 20]]);
 });
 
 await test("a turn that opens with no fight settles the companion before the prompt is built", async () => {

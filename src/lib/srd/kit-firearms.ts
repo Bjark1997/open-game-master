@@ -9,6 +9,7 @@
 // scripts/test-companion-firearms.mjs can import it directly.
 import type { Genre } from "@/lib/schemas/game-settings-options";
 import { baseName, isWorkshopRow, magicItemBonus, rowName, type RowItem } from "@/lib/srd/item-row";
+import { itemTags } from "@/lib/srd/item-tags";
 import { ammoCount, ammoKindForItem } from "@/lib/srd/ammunition";
 import { sameItemRow } from "@/lib/dm/mutation-math";
 import { rowWeapon } from "@/lib/srd/weapons";
@@ -38,7 +39,8 @@ const withBonus = (name: string, bonus: number) => (bonus ? `+${bonus} ${name}` 
 // its name the plain one with the bonus the old name declared, and no
 // srdName left over naming the old row.
 function turned(item: Row, name: string): Row {
-  const { srdName: _gone, ...rest } = item;
+  // The slug goes too: itemRow reads it before the name.
+  const { srdName: _gone, slug: _slug, ...rest } = item;
   return { ...rest, name: withBonus(name, bonusOf(item)) };
 }
 
@@ -47,13 +49,27 @@ function turned(item: Row, name: string): Row {
 // slug, spell) and neither is an opened stack of charges, as addRowMath
 // joins them: counts add and a row in hand keeps the fold in hand. An
 // enchanted crossbow beside a turned pistol stays its own row.
+const tagsKey = (item: Row) => JSON.stringify([...itemTags(item as never)].sort());
+const worthOf = (item: Row) => (item as Row & { worth?: number }).worth;
+const SPECIAL = ["infusion", "storedSpells", "conjured", "pact", "attuned", "attunedBy", "transmuted", "enhancements", "growth", "spell", "gear", "worth", "charges"];
+
+// A line is plain when it carries no tag beyond its reference row's (a
+// silvered or magic line has one more) and no mark of its own. Anything else
+// is left exactly as it is.
+function plainLike(item: Row, reference: string, ignoreMarks: boolean): boolean {
+  const allowed = new Set<string>(itemTags({ name: reference } as never));
+  const extra = itemTags(item as never).some((tag) => !allowed.has(tag));
+  const own = ignoreMarks ? false : SPECIAL.some((field) => (item as Record<string, unknown>)[field] !== undefined);
+  return !extra && !own;
+}
+
 function folded(items: Row[], name: string): Row[] {
   const wanted = (item: Row) => !isWorkshopRow(item) && key(rowName(item)) === key(name);
   const used = (item: Row) => (item as Row & { charges?: number }).charges;
   const out: Row[] = [];
   for (const item of items) {
     const held = wanted(item)
-      ? out.find((entry) => wanted(entry) && sameItemRow(entry as never, item as never) && (used(entry) === undefined || used(item) === undefined))
+      ? out.find((entry) => wanted(entry) && sameItemRow(entry as never, item as never) && tagsKey(entry) === tagsKey(item) && worthOf(entry) === worthOf(item) && (used(entry) === undefined || used(item) === undefined))
       : undefined;
     if (held) {
       held.qty = (held.qty ?? 1) + (item.qty ?? 1);
@@ -66,11 +82,21 @@ function folded(items: Row[], name: string): Row[] {
   return out;
 }
 
-const isFirearm = (item: Row) => rowWeapon(item)?.category === "firearm";
-// The kit's plain "Bullets" carries no tag of its own, so the kind is read
-// from the tag first and from the row's name (a count in brackets aside) next.
-const isRounds = (item: Row) =>
-  !isWorkshopRow(item) && (ammoKindForItem(item as never) === "bullets" || key(baseName(rowName(item))) === key(FIREARM_ROUNDS));
+const firearmRow = (item: Row) => rowWeapon(item)?.category === "firearm";
+// A firearm turned only when it is plain for its row: a silvered or
+// otherwise tagged one is left alone.
+const isFirearm = (item: Row) => firearmRow(item) && plainLike(item, rowWeapon(item)?.name ?? "", true);
+// Plain bullets only: the kit's "Bullets", a "Sling Bullets" (a count in
+// brackets or a +N in front aside), or an unnamed line tagged bullets and
+// nothing else. Flash, silvered or slaying ammunition, magic pack items and
+// priced lines are not plain and stay as they are.
+const isRounds = (item: Row) => {
+  if (isWorkshopRow(item)) return false;
+  const bare = key(baseName(rowName(item)));
+  const named = bare === key(FIREARM_ROUNDS) || bare === "sling bullets";
+  const tagged = ammoKindForItem(item as never) === "bullets" && itemTags(item as never).length === 1;
+  return (named || tagged) && plainLike(item, "Sling Bullets", false);
+};
 const isBolts = (item: Row) =>
   !isWorkshopRow(item) && (ammoKindForItem(item as never) === "bolts" || key(baseName(rowName(item))) === key(FIREARM_ROUNDS_REPLACEMENT));
 
@@ -90,19 +116,11 @@ function turnedRounds(item: Row): Row {
 // entry is never touched. Returns the same array when nothing changes, so a
 // caller can tell. Idempotent.
 export function withoutFirearms<T extends Row>(items: T[], genre: string | null | undefined): T[] {
-  if (genreHasFirearms(genre)) {
+  // A firearm left as it is (a silvered one) keeps its bullets too.
+  if (genreHasFirearms(genre) || !items.some(isFirearm) || items.some((item) => firearmRow(item) && !isFirearm(item))) {
     return items;
   }
   const sling = items.some((item) => rowWeapon(item)?.name === "Sling");
-  const firearms = items.some(isFirearm);
-  // A companion already turned to a crossbow whose bullets were left behind
-  // (saved by the first version of this swap): bullets and a crossbow but no
-  // bolts, no sling and no firearm.
-  const stranded =
-    !firearms && !sling && items.some(isRounds) && !items.some(isBolts) && items.some((item) => rowWeapon(item)?.name === FIREARM_REPLACEMENT);
-  if (!firearms && !stranded) {
-    return items;
-  }
   let rows: Row[] = items.map((item) => (isFirearm(item) ? turned(item, FIREARM_REPLACEMENT) : item));
   rows = folded(rows, FIREARM_REPLACEMENT);
   if (sling) {
