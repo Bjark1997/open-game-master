@@ -108,12 +108,57 @@ await test("A reroll's new take is cleaned as the parts before it are", async ()
   }
 });
 
+// A turn whose first part opens on the player's own line, copied out: finalize
+// cuts that echo, so the stored text no longer opens on the raw parts.
+await test("A scene continued or rerolled after finalize cut an echo from an earlier part keeps the stored text, with nothing set before it", async () => {
+  const said = "Ich trete an das schwere Tor und prüfe vorsichtig die rostigen Beschläge und Riegel.";
+  model.script([
+    reply({ text: `${said}\n\nDie Fackel flackert über dem Tor.`, calls: [call("modify_gold", { characterId: kael.id, delta: 1, reason: "ein Fund" })] }),
+    reply({ text: "Dahinter liegt der Hof still und leer." }),
+  ]);
+  model.claims([[]]);
+  const first = await model.turn(world, said, kael.id);
+  assert.ok(first && !first.content.includes("prüfe vorsichtig"), `the echo stayed: ${first?.content}`);
+  model.script([reply({ text: "Ein Knirschen kommt von den Angeln, dann ist es wieder still." })]);
+  model.claims([[]]);
+  const continued = await runContinueScene({ campaignId: world.campaignId, messageId: first.id });
+  assert.ok("message" in continued, JSON.stringify(continued));
+  assert.equal(continued.message.content, `${first.content}\n\nEin Knirschen kommt von den Angeln, dann ist es wieder still.`);
+  assert.ok(!continued.message.content.includes("prüfe vorsichtig"), "the echo came back");
+  model.script([reply({ text: "Der Hof schweigt." })]);
+  const rerolled = await runRenarrate({ campaignId: world.campaignId, messageId: first.id, guidance: "" });
+  assert.ok("message" in rerolled, JSON.stringify(rerolled));
+  assert.ok(!rerolled.message.content.includes("prüfe vorsichtig"), `the echo came back: ${rerolled.message.content}`);
+  assert.ok(rerolled.message.content.startsWith(first.content), rerolled.message.content);
+});
+
 await test("The cut: ids by lookup, an unknown id gone, the server's marker kept, other words untouched", () => {
   const known = (id) => (id === HERO ? "Bjark" : null);
+  const FOE = "78d7c377-4d86-405b-bc60-641b3a604d38";
   assert.equal(withoutBareIds(`${HERO} hebt das Schwert.`, known), "Bjark hebt das Schwert.");
   assert.equal(withoutBareIds("Nichts davon. Witch Hunter und Lance.", known), "Nichts davon. Witch Hunter und Lance.");
-  assert.equal(withoutBareIds("Die [roll:78d7c377-4d86-405b-bc60-641b3a604d38] bleibt.", () => null), "Die [roll:78d7c377-4d86-405b-bc60-641b3a604d38] bleibt.");
-  assert.equal(withoutBareIds("Er (78d7c377-4d86-405b-bc60-641b3a604d38) fällt.", () => null), "Er fällt.");
+  assert.equal(withoutBareIds(`Die [roll:${FOE}] bleibt.`, () => null), `Die [roll:${FOE}] bleibt.`);
+  assert.equal(withoutBareIds(`Er (${FOE}) fällt.`, () => null), "Er fällt.");
+});
+
+await test("An id in brackets beside a name goes whole, known or not, and leaves nothing empty behind", () => {
+  const known = (id) => (id === HERO ? "Kael" : null);
+  const cut = (text) => withoutBareIds(text, known);
+  const FOE = "78d7c377-4d86-405b-bc60-641b3a604d38";
+  assert.equal(cut(`Kael (${HERO}) lacht.`), "Kael lacht.");
+  assert.equal(cut(`Der Goblin (ID: ${FOE}) faucht.`), "Der Goblin faucht.");
+  assert.equal(cut(`Kael (Kämpfer, ${FOE}) lacht.`), "Kael (Kämpfer) lacht.");
+  assert.equal(cut(`Kael (${FOE}, Kämpfer) lacht.`), "Kael (Kämpfer) lacht.");
+  assert.equal(cut(`Kael [${HERO}] lacht.`), "Kael lacht.");
+  assert.equal(cut(`**${FOE}** faucht.`), "faucht.");
+  assert.equal(cut(`Er sagt „${FOE}“ und geht.`), "Er sagt und geht.");
+  assert.equal(cut(`**${HERO}** faucht.`), "**Kael** faucht.");
+});
+
+await test("Only the place of an id is tidied: the rest of the text is left as written", () => {
+  const FOE = "78d7c377-4d86-405b-bc60-641b3a604d38";
+  assert.equal(withoutBareIds(`« Attention ! » crie ${FOE} .`, () => null), "« Attention ! » crie .");
+  assert.equal(withoutBareIds(`Wer ?  Hier  ! ${FOE}`, () => null), "Wer ?  Hier  !");
 });
 
 model.close();

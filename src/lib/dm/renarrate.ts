@@ -28,6 +28,7 @@ import {
   assembleVariantContent,
   buildRenarrateMessages,
   extractFinalTake,
+  opensOnParts,
   seedVariants,
   resolveVariantIndex,
   MAX_VARIANTS,
@@ -185,7 +186,10 @@ export async function runRenarrate(input: {
     return { error: "The GM returned nothing; try again.", status: 502 };
   }
 
-  const content = assembleVariantContent(parts, turn.rollIds, narration);
+  // The message as stored does not open on the rebuilt parts when finalize cut
+  // more from them than a rebuild repeats: the take is then set after what is
+  // stored, never after parts the table did not read.
+  const content = opensOnParts(parts, turn.rollIds, message.content) ? assembleVariantContent(parts, turn.rollIds, narration) : `${message.content}\n\n${narration}`;
   const spoken = await modelLines(campaign, narration, `renarrate ${input.messageId}`);
   // Re-read after the model call: the message may have moved on while the
   // model was working (a lore-check rewrite, or a double-tapped reroll).

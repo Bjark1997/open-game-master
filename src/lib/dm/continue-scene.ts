@@ -25,6 +25,7 @@ import { extractStoryText } from "@/lib/story-prompt";
 import {
   assembleVariantContent,
   extractFinalTake,
+  opensOnParts,
   resolveVariantIndex,
   seedVariants,
 } from "@/lib/dm/renarrate-logic";
@@ -166,7 +167,8 @@ export async function runContinueScene(input: {
     return { error: merged.reason ?? "Nothing to add.", status: 409 };
   }
 
-  const content = assembleVariantContent(parts, turn.rollIds, merged.take);
+  // A variant that does not open on the rebuilt parts is added to as stored.
+  const content = opensOnParts(parts, turn.rollIds, variants[index]) ? assembleVariantContent(parts, turn.rollIds, merged.take) : merged.take;
   const updated = setMessageVariants(
     input.messageId,
     replaceSelectedVariant(variants, index, content),

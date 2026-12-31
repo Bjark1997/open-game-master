@@ -2700,7 +2700,7 @@
     "lib/dm/relationship-tools.ts#partial": [["identity",1,"a deed's witnesses taken once each, by whole name (textKey)"],["identity",4,"a deed's victims taken once each and kept out of its witnesses, by the name written and by the person it resolves to (textKey) (issue 580)"]],
     "lib/dm/relationship-tools.ts#whole": [["identity",2,"a player's character named among a deed's witnesses, by id or whole name (textKey)"],["identity",2,"a player's character named among those who objected to a deed, by id or whole name (textKey) (issue 563)"],["identity",2,"a player's character named among a deed's victims, by id or whole name (textKey) (issue 580)"]],
     "lib/dm/relationship-tools.ts#whole-single": [["identity",1,"concentration, spells, downtime subjects, relationships, trade lines and zones by textKey (zoneKey is textKey plus ODM's English spell aliases) or normalizeName; turn and order keys"]],
-    "lib/dm/renarrate-logic.ts#partial": [["parse",1,"a take's prefix"]],
+    "lib/dm/renarrate-logic.ts#partial": [["parse",2,"a take's prefix, and whether a stored variant opens on it (opensOnParts): the turn's own parts held against stored text, no record is named"]],
     "lib/dm/resource-tools.ts#bypass": [["identity",1,"removing the used line by its own name"]],
     "lib/dm/resource-tools.ts#fallback": [["key",1,"a held unlimited feature's counter state when none was written (no text names a record)"]],
     "lib/dm/resource-tools.ts#keyed": [["key",5,"ids, refs, slugs, tool names, field names, env names, event kinds, UI keys, caches, door and map keys; a sheet's conditionMeta by the condition key it was written under; the usage route's gear map by the sheet's own stored item names (src/: every site read)"],["identity",1,"a Metamagic option's price by its whole name through textKey"]],
@@ -4864,6 +4864,6 @@
     "lib/dm/cast-asked.ts#keyed": [["key",1,"the kept readings, by a hash of the model route and the question"]],
     "lib/dm/turned-down-logic.ts#partial": [["pattern",2,"a table language's words of refusing and of joining clauses (withoutRefused), fixed lists: which clause of a player's line to leave out, no record's name"]],
     "lib/dice/dice-sound.ts#number": [["key",1,"the Sound panel's stored volume, a number the app wrote itself"]],
-    "lib/dm/prose-names-logic.ts#partial": [["pattern", 1, "withoutBareIds: an id found in the model's story by its fixed shape, and the cut that follows it (brackets, space); an id the campaign holds reads as its figure's name by an exact lookup in a map of ids, an id nobody holds is cut, so no raw id reaches the table; no record is chosen by a text"]]
+    "lib/dm/prose-names-logic.ts#partial": [["pattern", 5, "withoutBareIds: an id found in the model's story by its fixed shape, and the brackets and marks it leaves empty cut beside it; an id the campaign holds reads as its figure's name by an exact lookup in a map of ids, an id nobody holds is cut, so no raw id reaches the table; no record is chosen by a text"]]
   }
 }

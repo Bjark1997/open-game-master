@@ -144,12 +144,25 @@ export function extractFinalTake(
   rollIds: string[],
   content: string,
 ): string {
+  const prefix = takePrefix(narrationParts, rollIds);
+  return prefix && content.startsWith(prefix) ? content.slice(prefix.length) : content;
+}
+
+function takePrefix(narrationParts: string[], rollIds: string[]): string {
   const earlier = narrationParts.slice(0, -1);
   const markers = rollIds.length
     ? `${rollIds.map((id) => `[roll:${id}]`).join("\n")}\n\n`
     : "";
-  const prefix = earlier.length ? `${earlier.join("\n\n")}\n\n${markers}` : markers;
-  return prefix && content.startsWith(prefix) ? content.slice(prefix.length) : content;
+  return earlier.length ? `${earlier.join("\n\n")}\n\n${markers}` : markers;
+}
+
+// Whether a stored variant opens on the parts ahead of the take as they are
+// rebuilt. A turn's finalize cuts more from them than a rebuild can repeat
+// (the player's echo, passages told before), and a variant that does not open
+// on them is not rebuilt from them: what is added goes after what is stored.
+export function opensOnParts(narrationParts: string[], rollIds: string[], content: string): boolean {
+  const prefix = takePrefix(narrationParts, rollIds);
+  return !prefix || content.startsWith(prefix);
 }
 
 // Variant 0 is always the prose the table already read, so selecting back to
