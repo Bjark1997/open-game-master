@@ -824,6 +824,26 @@ export function talkTurnCue(campaignId: string): string {
   return onlyTalks(found.lines.map((line) => ({ content: line.content, card: null })), found.campaign.gameSettings.tableLanguage ?? "english") ? TALK_ONLY_CUE : "";
 }
 
+// Whether the lines since the GM spoke only speak, ask, suggest or look, by a
+// character a player plays, out of a fight: the one kept reading says no deed
+// (a look is no deed), or, with none kept, the server's own readers of the
+// words. Unknown is false. It starts no read and asks no model: the world's
+// encounter spark waits on it (world-tick.ts), nothing else.
+export function playerOnlySpoke(campaignId: string): boolean {
+  const found = talkLines(campaignId);
+  if (!found) {
+    return false;
+  }
+  const reading = keptWordReading(found.campaign, found.text);
+  if (reading) {
+    return declaresNoDeed({ ...reading, looks: false });
+  }
+  const said = found.lines.map((line) => ({ content: line.content, card: null }));
+  return english(found.campaign)
+    ? onlySpoke(said, true) || onlyLooks(said, true, false)
+    : onlyTalks(said, found.campaign.gameSettings.tableLanguage ?? "english");
+}
+
 // Whether a cut of the hero's deed may rest on the players only talking: the
 // one kept reading of their lines says so, or, at an English table, the line
 // is a bare proposal no read is made of (startTalkRead), as before r63. The

@@ -182,7 +182,10 @@ export function tickWorldTimeskip(campaignId: string, ticks: number, kind?: Time
 
 // Pending sparks are consumed on read: the caller is about to put them in a
 // prompt, and a spark lost to a failed turn simply re-rolls later.
-export function consumePendingSparks(campaignId: string): Spark[] {
+// `holdEncounter`: the players only spoke, asked or looked, so a chance
+// encounter waits, still queued, for a turn that is not that; the other
+// sparks are consumed as ever.
+export function consumePendingSparks(campaignId: string, options: { holdEncounter?: boolean } = {}): Spark[] {
   try {
     const campaign = getCampaignById(campaignId);
     if (!campaign?.gameSettings.worldSimulation) {
@@ -192,8 +195,9 @@ export function consumePendingSparks(campaignId: string): Spark[] {
     if (!state.sparks.length) {
       return [];
     }
-    setWorldTickJson(campaignId, JSON.stringify(drainSparks(state)));
-    return state.sparks;
+    const held = options.holdEncounter ? state.sparks.filter((spark) => spark.kind === "encounter") : [];
+    setWorldTickJson(campaignId, JSON.stringify({ ...drainSparks(state), sparks: held }));
+    return state.sparks.filter((spark) => !held.includes(spark));
   } catch {
     return [];
   }

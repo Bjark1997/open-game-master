@@ -104,7 +104,7 @@ import { factionsBlockFor } from "@/lib/dm/faction-attention";
 import { getActiveEncounter } from "@/lib/db/encounters";
 import { suggestEnemies } from "@/lib/bestiary";
 import { heroFell } from "@/lib/characters/fallen-logic";
-import { awaitTalkRead, talkTurnCue } from "@/lib/dm/player-word";
+import { awaitTalkRead, playerOnlySpoke, talkTurnCue } from "@/lib/dm/player-word";
 import { COMPANION_ANSWER_CUE, companionQuestionOnly } from "@/lib/dm/dialogue-turn-logic";
 import { isNarration } from "@/lib/dm/ooc-question";
 import { buildEncounterState } from "@/lib/dm/turn-encounter-state";
@@ -541,7 +541,7 @@ export async function openTurn(
       directorNotes: oocOnly
         ? []
         : [
-            ...(talk ? [] : [...consumePendingSparks(campaignId).map((spark) => spark.text), ...returnDirectorNotes(campaign), ...romanceSceneNotes(campaign)]),
+            ...(talk ? [] : [...consumePendingSparks(campaignId, { holdEncounter: playerOnlySpoke(campaignId) }).map((spark) => spark.text), ...returnDirectorNotes(campaign), ...romanceSceneNotes(campaign)]),
             ...heldStepNotes(campaign),
           ],
       conversation: talk,
