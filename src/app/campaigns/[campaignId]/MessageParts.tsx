@@ -205,8 +205,8 @@ export function translatePartyNote(t: T, raw: string, join = false): string {
 // space stays in a name); a name the sentence puts between two fixed words
 // ("attacks Mr. Smith with", "takes St. Anna (") may hold ". ". All names are
 // length-bounded so no odd text can make the display slow.
-const NAME = String.raw`((?:[^\n.:;]|\.(?!\s)){1,120}?)`;
-const INNER = String.raw`([^\n:;]{1,120}?)`;
+const NAME = String.raw`((?:[^\n.:;]|\.(?!\s)){1,400}?)`;
+const INNER = String.raw`([^\n:;]{1,400}?)`;
 const SENTENCE = String.raw`(?:^|(?<=[.!?]\s))`;
 const noteRe = (source: string) => new RegExp(source.replaceAll("{NAME}", NAME).replaceAll("{INNER}", INNER).replaceAll("{S}", SENTENCE), "gm");
 
@@ -488,7 +488,11 @@ export function translateSystemNote(t: T, raw: string, calendar?: CalendarDefini
   out = out.replace(noteRe(String.raw`{S}Midnight: {NAME} takes {INNER} \((\d+) poison damage\)\.`), (_, poison, name, dealt) =>
     t("Midnight: {poison} takes {name} ({dealt} poison damage).", { poison, name, dealt }),
   );
-  out = out.replace(/^([^\n.:;]{1,120}?) is free of ([^\n.:;,]{1,120}?)\.$/, (_, name, poison) => t("{name} is free of {poison}.", { name, poison }));
+  // A poison's name is written capitalised ("Spider Venom"): "The prisoner is
+  // free of chains." is no poison's end and stays as it is.
+  out = out.replace(/^([^\n.:;]{1,400}?) is free of ([^\n.:;,]{1,400}?)\.$/, (whole, name, poison) =>
+    /^[\p{Lu}\p{N}]/u.test(poison) ? t("{name} is free of {poison}.", { name, poison }) : whole,
+  );
   out = out.replace(noteRe(String.raw`{S}{NAME} shows the symptoms of {NAME}\.`), (_, name, disease) => t("{name} shows the symptoms of {disease}.", { name, disease }));
   out = out.replace(noteRe(String.raw`{S}{NAME}'s long-term madness passes\.`), (_, name) => t("{name}'s long-term madness passes.", { name }));
   out = out.replace(noteRe(String.raw`{S}{NAME} dismounts\.`), (_, name) => t("{name} dismounts.", { name }));
@@ -562,7 +566,7 @@ export function translateSystemNote(t: T, raw: string, calendar?: CalendarDefini
   };
   if (out.includes(" attacks ") && out.includes(" with ") && out.includes(" (")) {
     out = out.replace(
-      /(?<=^|[:.!?;]\s|\n)((?:(?!\.\s)[^:;\n]){1,80}?) attacks ([^:;\n]{1,80}?) with ([^(:\n]{1,60}?) \(((?:[^()\n]|\([^()\n]*\)){1,600})\)\./g,
+      /(?<=^|[:.!?;]\s|\n)((?:(?!\.\s)[^:;\n]){1,120}?) attacks ([^:;\n]{1,120}?) with ([^(:\n]{1,200}?) \(((?:[^()\n]|\([^()\n]*\)){1,600})\)\./g,
       (whole, enemy, target, weapon, summary) => {
         const swings = String(summary).split("; ");
         if (!swings.some((swing) => swingWords(swing) !== swing)) return whole;
