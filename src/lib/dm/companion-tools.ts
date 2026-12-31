@@ -345,6 +345,23 @@ export function handleAddCompanion(
     };
   }
 
+  // A name already on the table is never given to a new face: two "Kael"s
+  // made a tool call and the initiative pointer name different people (r69).
+  // A hero or a companion or guest who is here counts on every path, the
+  // returning one and the roster's included; a living foe of a running fight
+  // counts only for a wholly new face (a returner may bear a foe's name).
+  const sameName = (name: string) => textKey(name) === textKey(args.name);
+  const present = listSheets(campaign.id).find((sheet) => sameName(sheet.name));
+  if (present) {
+    return present.isCompanion
+      ? { error: `${present.name} is already at this table (characterId ${present.id}): do not create them again. To make a guest stay for good, dismiss_companion first, then add_companion kind party. Nothing was added.`, retry: true }
+      : { error: `The name "${args.name}" is already a hero at this table. Give the newcomer a different name; nothing was added.`, retry: true };
+  }
+  const foeNamed = () => {
+    const live = getActiveEncounter(campaign.id);
+    return live ? listEnemies(live.id).some((enemy) => enemy.status === "alive" && sameName(enemy.displayName)) : false;
+  };
+
   // A party companion who left is the same person coming back: the sheet
   // they left with, at the table's level now (#503 Phase 0.4).
   if (kind === "party") {
@@ -380,19 +397,14 @@ export function handleAddCompanion(
     };
   }
 
-  // A name already on the table is never given to a new face: two "Kael"s
-  // made a tool call and the initiative pointer name different people (r69).
-  // Heroes, guests, companions and the foes of a running fight all count.
-  const taken = [...listSheets(campaign.id).map((sheet) => sheet.name), ...(getActiveEncounter(campaign.id) ? listEnemies(getActiveEncounter(campaign.id)!.id).map((enemy) => enemy.displayName) : [])];
-  if (taken.some((name) => textKey(name) === textKey(args.name))) {
-    return { error: `The name "${args.name}" is already in use at this table (a hero, companion, guest or a foe in the fight). Give the newcomer a different name; nothing was added.`, retry: true };
-  }
-
   // A new party companion travels and talks with the party from the first
   // scene, so their gender is set now, never "Unknown" (review of 4edf344e2:
   // Kael, added Unknown, was "er" and "sie" within the first turn). A guest
   // for one scene may stay Unknown, as an NPC may; one coming back or from
   // the roster keeps the sheet they have.
+  if (foeNamed()) {
+    return { error: `The name "${args.name}" is already a foe in this fight. Give the newcomer a different name; nothing was added.`, retry: true };
+  }
   if (kind === "party" && args.gender === "Unknown") {
     return {
       error: `A party companion needs a gender: call add_companion again with gender Female, Male or Nonbinary, as the story will tell ${args.name}. Nothing was added.`,

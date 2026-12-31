@@ -44,7 +44,7 @@ import { buildingSkin, drawBuilding, holdsBuilding, type BuildingPlan } from "@/
 import { generateBattleMap, fnv1a, spotsBesideParty, spotsForTokens, tilesBetweenSides } from "@/lib/battlemap/generate";
 import { findPath, squeezedAt, walkPathWithBudget } from "@/lib/battlemap/movement";
 import { coverBetweenSpaces, hasLineOfSightBetween } from "@/lib/battlemap/los";
-import { footprintLookup, occupiedTiles, pcMoveBudget } from "@/lib/battlemap/view";
+import { footprintLookup, occupiedTiles } from "@/lib/battlemap/view";
 import { seatMountedParty } from "@/lib/dm/mount-space";
 import { enemyFootprint, spaceRefusal } from "@/lib/battlemap/footprint";
 import { openSquaresBeside } from "@/lib/dm/companion-approach";
@@ -1515,23 +1515,6 @@ export function checkPcAttackRange(
   const enemy = listEnemies(encounterId).find((entry) => entry.id === target.refId);
   const square = openSquaresBeside(encounterId, map, attacker, target, enemyFootprint(enemy))[0];
   const refusal = { error: `${attacker.name} is ${distance * 5} ft from ${target.name}, out of melee reach (${options.reachTiles * 5} ft).${within(options.reachTiles)} They must move their token adjacent first or attack with a ranged weapon.`, retry: true as const };
-  // The walk to that square against the movement this turn has left: a
-  // square the turn cannot reach is no square to retry for (r69: Kael was sent
-  // to a square 65 ft off, stopped at 30, and the attack came back refused
-  // three times).
-  const sheet = getSheetById(characterId);
-  const campaignId = sheet?.campaignId ?? encounter.campaignId;
-  const walkLeft = square && sheet && own.refId === sheet.id && encounter.orderReady && (() => { const entry = encounter.order[encounter.turnIndex]; return entry?.kind === "pc" && entry.characterId === sheet.id; })() ? pcMoveBudget(campaignId, encounter, map, sheet, own).tiles : null;
-  // What the walk must cover is the distance less the weapon's own reach (a
-  // whip or glaive strikes from 10 ft); straight-line, so a route round
-  // obstacles may be longer.
-  const walkTiles = Math.max(0, distance - options.reachTiles);
-  if (square && walkLeft !== null && walkTiles > walkLeft) {
-    return {
-      ...refusal,
-      closeIn: `With the movement they have left (${walkLeft * 5} ft) ${attacker.name} does not reach ${target.name} (about ${walkTiles * 5} ft to cover). A Dash (take_action dash, or as a bonus action where they have that) adds their speed again; otherwise attack with a ranged weapon from where they stand, or end the turn. pc_attack with approach true walks them as far as it goes.`,
-    };
-  }
   return square
     ? { ...refusal, closeIn: `When their player said they close in, send the attack again with approach true: the server walks them to (${square.x},${square.y}), the nearest open square beside ${target.name}, and attacks. The nearest open square beside ${target.name} is (${square.x},${square.y}): move_token ${attacker.name} there, then attack.` }
     : refusal;

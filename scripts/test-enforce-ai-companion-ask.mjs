@@ -51,51 +51,23 @@ await test("in a fight on Kael's turn, the model's ask comes back as a refusal a
   await world.invoke("end_encounter", { outcome: "truce" });
 });
 
-await test("(c) a refused far attack says whether the walk can happen this turn, so one try is enough", async () => {
-  const kit = await combatKit(world);
-  await kit.fight(1);
-  const [foe] = world.enemies();
-  kit.giveTurn(kael.id);
-  ai.fresh();
-  const send = () => ai.invoke("pc_attack", { characterId: kael.id, attacks: [{ targetEnemyId: foe.id, weapon: "Rapier" }] });
-  // Too far for this turn's movement: 65 ft off. The refusal says it will not
-  // happen and what is left to do, rather than "move there, then attack".
-  kit.place(foe.id, 20, 5);
-  kit.place(kael.id, 7, 5);
-  const far = await send();
-  const farText = JSON.stringify(far);
-  assert.match(farText, /out of melee reach/, farText);
-  assert.match(farText, /does not reach/, farText);
-  assert.match(farText, /Dash/, farText);
-  assert.match(farText, /30 ft/, farText);
-  assert.doesNotMatch(farText, /cannot happen|Do not send/, farText);
-  assert.doesNotMatch(farText, /move_token Kael there, then attack/, farText);
-  // A 10 ft reach weapon 40 ft off needs 30 ft of walking: the old advice.
-  const { checkPcAttackRange } = await import("../src/lib/dm/map-tools.ts");
-  kit.place(foe.id, 15, 5);
-  kit.place(kael.id, 7, 5);
-  const whip = checkPcAttackRange(world.encounter().id, kael.id, foe.id, { ranged: false, rangeTiles: 0, reachTiles: 2, thrown: false });
-  assert.match(JSON.stringify(whip), /move_token Kael there, then attack/, JSON.stringify(whip));
-  // Close enough to walk and strike: the old advice stands.
-  kit.place(foe.id, 20, 5);
-  kit.place(kael.id, 14, 5);
-  const near = await send();
-  assert.match(JSON.stringify(near), /approach true/, JSON.stringify(near));
-  assert.match(JSON.stringify(near), /move_token Kael there, then attack/, JSON.stringify(near));
-  await kit.endFight();
-});
-
 await test("(4) add_companion refuses a name a sheet or a foe in the fight already bears", async () => {
   const again = await world.invoke("add_companion", { name: "kael", class: "fighter", race: "human", gender: "Male", level: 3, personality: "Loud.", kind: "party" });
-  assert.match(errorOf(again), /already (?:a|an) .*named|already bears|already in use/i, JSON.stringify(again));
+  assert.match(errorOf(again), /already at this table.*do not create them again.*dismiss_companion first/is, JSON.stringify(again));
+  assert.ok(errorOf(again).includes(kael.id), "names the existing character id");
   const hero = await world.invoke("add_companion", { name: "Bjark", class: "fighter", race: "human", gender: "Male", level: 3, personality: "Loud.", kind: "guest" });
-  assert.ok(errorOf(hero), JSON.stringify(hero));
+  assert.match(errorOf(hero), /different name/, JSON.stringify(hero));
   const kit = await combatKit(world);
   await kit.fight(1);
   const [foe] = world.enemies();
   const foeName = foe.displayName ?? foe.name;
   const foeTwin = await world.invoke("add_companion", { name: foeName, class: "fighter", race: "human", gender: "Male", level: 3, personality: "Loud.", kind: "guest" });
-  assert.ok(errorOf(foeTwin), JSON.stringify(foeTwin));
+  assert.match(errorOf(foeTwin), /different name/, JSON.stringify(foeTwin));
+  // A foe that fell no longer holds its name.
+  const { patchEnemyHp } = await import("../src/lib/db/encounters.ts");
+  patchEnemyHp(foe.id, 0, "dead");
+  const afterFall = await world.invoke("add_companion", { name: foeName, class: "fighter", race: "human", gender: "Male", level: 3, personality: "Loud.", kind: "guest" });
+  assert.equal(errorOf(afterFall), "", JSON.stringify(afterFall));
   await kit.endFight();
   const fresh = await world.invoke("add_companion", { name: "Mira", class: "cleric", race: "human", gender: "Female", level: 3, personality: "Calm.", kind: "guest" });
   assert.equal(errorOf(fresh), "", JSON.stringify(fresh));
