@@ -253,6 +253,7 @@
     "lib/help/monster-block-text.ts#str-eq": [["key",1,"the pack row's own name for walking speed"]],
     "lib/workshop/copy-link-logic.ts#str-key": [["key",1,"the content routes' kind names (fixed choice)"]],
     "app/api/content/[kind]/[slug]/route.ts#str-list": [["english-source",1,"Russian localization: fixed UI labels, codes, source-prose formats and exact read witnesses; existing mechanics and authored values are unchanged."]],
+    "app/campaigns/[campaignId]/MessageParts.tsx#str-includes": [["display",2,"display-only translation of DB-stored English system note templates; a cheap pre-check before the bounded patterns, reads no record's name"]],
     "app/campaigns/[campaignId]/MessageParts.tsx#str-split": [["display",2,"Known stored system-note templates, marker-qualified joins and fixed plural count words; display only, literal names/backstories preserved; no engine facts inferred."]],
     "app/characters/builder/tool-count-logic.ts#str-eq": [["english-source",1,"Known built-in tool-choice category ids; plural read labels only, canonical choices preserved."]],
     "app/characters/builder/tool-count-logic.ts#str-split": [["english-source",1,"Known built-in tool-choice category ids; plural read labels only, canonical choices preserved."]],
