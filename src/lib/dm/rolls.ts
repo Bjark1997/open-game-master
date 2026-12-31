@@ -44,6 +44,7 @@ import { sightRotPenalty } from "@/lib/srd/afflictions";
 import { unknownRef, type ToolError } from "@/lib/dm/tool-errors";
 import { textKey } from "@/lib/language/text-logic";
 import { getActiveEncounter } from "@/lib/db/encounters";
+import { ownTurnOf } from "@/lib/dm/held-turn";
 import { namesRoll } from "@/lib/dm/asked-check-logic";
 import { askedParts, checkParts, deathSaveParts, initiativeParts, rollAbility, rollSkill, type RollParts, type RollSaid } from "@/lib/roll-parts";
 import type { StoredRoll } from "@/lib/db/rolls";
@@ -1131,8 +1132,7 @@ export function resolveSheetRef(
     // Two sheets share the name (worlds from before add_companion refused a
     // taken name): the one whose turn it is in a running fight.
     const encounter = getActiveEncounter(named[1].campaignId);
-    const entry = encounter?.orderReady ? encounter.order[encounter.turnIndex] : undefined;
-    const acting = entry?.kind === "pc" ? named.find((sheet) => sheet.id === entry.characterId) : undefined;
+    const acting = named.find((sheet) => ownTurnOf(encounter, sheet.id));
     if (acting) {
       return acting;
     }
