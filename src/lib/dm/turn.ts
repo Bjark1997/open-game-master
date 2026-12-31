@@ -918,13 +918,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
   const upAtStart = new Set(sheets.filter((sheet) => sheet.currentHp > 0 && !sheet.deathSaves?.dead).map((sheet) => sheet.id));
   const heroActQuotes: string[] = [];
   let talkedRead: Promise<boolean> | null = null;
-  // The players only talked, as it stood before a fight opened in this turn
-  // (the reading is gone once a fight runs): the telling that opens the fight
-  // is held to it too, so the hero does nothing in the opening moves either.
-  // Only a fight opened in a talk turn; a fight running at the turn's start
-  // never sets it.
-  let talkedBeforeFight = false;
-  const talkedOnce = async () => talkedBeforeFight || (await (talkedRead ??= playerOnlyTalkedRead(campaignId, turn)));
+  const talkedOnce = () => (talkedRead ??= playerOnlyTalkedRead(campaignId, turn));
   // And for a rest or hours the prose tells passing while the clock stands:
   // a night slept with no take_rest gave back no slot and brought no dawn.
   let clockNudged = false;
@@ -1076,9 +1070,6 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // built anew within a turn.
     const encounterNow = getActiveEncounter(campaignId);
     const inEncounter = Boolean(encounterNow);
-    if (!inEncounter) {
-      talkedBeforeFight = playerOnlyTalked(campaignId, turn);
-    }
     const sentBefore = sentTools;
     const keptTools: unknown[] | null =
       !compact &&
@@ -1409,7 +1400,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
           attempts: !attemptNudged && turn.callIndex < MAX_MODEL_CALLS - 1,
           arrival: here,
           clock: clockOpen,
-          heroes: inEncounter ? (talkedBeforeFight ? sheets.filter((sheet) => !sheet.isCompanion && !aiPlaysSheet(campaign, sheet)).map((sheet) => sheet.id) : []) : talkedHeroes(campaignId, turn, sheets),
+          heroes: inEncounter ? [] : talkedHeroes(campaignId, turn, sheets),
         })
       : null;
     const claims = inEncounter ? read?.claims ?? [] : initiativeStartsFight(read?.claims ?? []);
@@ -1444,7 +1435,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // another send-back asked for (a fight in words, a repeat, a plan aloud)
     // is held to it too (r63: the deed came in the second answer).
     const heroActed = async (): Promise<{ name: string; quote: string; retry?: true } | null> => {
-      if (turn.actor !== "ai" || finalCall || !toolsLeft || heroActNudged || (inEncounter && !talkedBeforeFight) || !keptProse() || !rewriteFits(turn.createdAt)) {
+      if (turn.actor !== "ai" || finalCall || !toolsLeft || heroActNudged || inEncounter || !keptProse() || !rewriteFits(turn.createdAt)) {
         return null;
       }
       const claim = read ? claims.find((found): found is Extract<NarrationClaim, { kind: "hero_acts" }> => found.kind === "hero_acts") : undefined;
@@ -1452,12 +1443,6 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       // read did not run (kept per text, so a turn reads it once).
       if (claim) {
         return (await talkedOnce()) ? claim : null;
-      }
-      // A fight opened in this talk turn: only what the reader marked as the
-      // hero's deed is sent back, never the broad sentence finder, which
-      // cannot tell a hero acting from one struck or called to act.
-      if (inEncounter) {
-        return null;
       }
       // A deed sentence the claims reader did not label (or no read was made
       // of this reply) is found by its opening, as the cut at the turn's end
@@ -2914,16 +2899,9 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       const cuts = heroRetrySentences(cutParts, heroSheets.map((sheet) => ({ name: sheet.name })), tableLanguage, playerWords);
       return cutParts.some((part) => withoutSentences(part, cuts).trim()) ? cuts : [];
     };
-    // A fight this talk turn opened: only the sentences the claims reader
-    // marked as a hero's deed (never the broad finder, which cannot tell a
-    // blow suffered or "Bjark, you are up" from a deed), and never to nothing.
-    const fightDeeds = (): string[] =>
-      cutParts.some((part) => withoutSentences(part, heroActQuotes).trim()) ? [...heroActQuotes] : [];
     const heroDeeds = talkedForCut(campaignId)
       ? heroDeedSentences(cutParts, heroSheets.map((sheet) => ({ name: sheet.name })), tableLanguage)
-      : talkedBeforeFight && getActiveEncounter(campaignId)
-        ? fightDeeds()
-        : retryCut();
+      : retryCut();
     if (heroDeeds.length) {
       console.warn(`[dm-turn] turn ${turn.id}: cut ${heroDeeds.length} sentence(s) that told a player's character doing something their player only talked about`);
     }
