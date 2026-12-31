@@ -1153,6 +1153,26 @@ function fightStateLast(state: DmGameState): boolean {
   return Boolean(state.stateAfterRules && state.momentApart && state.encounter && !state.momentAfterHistory);
 }
 
+// The conversation note and the director's notes come and go with the talk
+// and with the world's moves (r68: 40 and 17 of the 52 turns that changed the
+// moment message), and in the moment message before the transcript each change
+// had the whole transcript read again, about 9 seconds a turn. Where the
+// moment stands apart before the transcript they follow it instead, with the
+// lines the turn answers, in the same words (lateNotes).
+function notesFollowTranscript(state: DmGameState): boolean {
+  return Boolean(state.stateAfterRules && state.momentApart && !state.momentAfterHistory);
+}
+
+function directorNotesBlock(state: DmGameState): string {
+  return state.directorNotes?.length
+    ? `DIRECTOR NOTES (the world moved; weave each into this turn's scene naturally, without announcing it as an event):\n${state.directorNotes.map((note) => `- ${note}`).join("\n")}`
+    : "";
+}
+
+function lateNotes(state: DmGameState): string {
+  return notesFollowTranscript(state) ? [directorNotesBlock(state), state.conversation ? conversationNote(state.conversation) : ""].filter(Boolean).join("\n\n") : "";
+}
+
 export function buildGameStateBlock(state: DmGameState, playerText = ""): string {
   const { campaign, members, sheets, recentRolls, storySummary } = state;
   const usernamesById = new Map(members.map((member) => [member.userId, member.username]));
@@ -1354,15 +1374,13 @@ export function buildGameStateBlock(state: DmGameState, playerText = ""): string
   if (mountLines.length) {
     passing.push(`Mounted:\n${mountLines.join("\n")}`);
   }
-  if (state.directorNotes?.length) {
-    moment.push(
-      `DIRECTOR NOTES (the world moved; weave each into this turn's scene naturally, without announcing it as an event):\n${state.directorNotes
-        .map((note) => `- ${note}`)
-        .join("\n")}`,
-    );
-  }
-  if (state.conversation) {
-    moment.push(conversationNote(state.conversation));
+  if (!notesFollowTranscript(state)) {
+    if (state.directorNotes?.length) {
+      moment.push(directorNotesBlock(state));
+    }
+    if (state.conversation) {
+      moment.push(conversationNote(state.conversation));
+    }
   }
   if (state.splitBlock) {
     moment.push(state.splitBlock);
@@ -2457,8 +2475,9 @@ export function buildDmMessages(
   // the transcript, beside the question they answer.
   const capability = state.encounter ? "" : [companionCapabilityCue(state.campaign, state.sheets, history), state.factCue ?? ""].filter(Boolean).join("\n\n");
   const turnTail = state.encounter ? "" : (state.turnCue ?? "");
+  const late = lateNotes(state);
   const fixedTokens =
-    estimateTokens(systemParts.join("\n\n")) + estimateTokens(state.directorBlock ?? "") + estimateTokens(capability) + estimateTokens(turnTail);
+    estimateTokens(systemParts.join("\n\n")) + estimateTokens(state.directorBlock ?? "") + estimateTokens(capability) + estimateTokens(turnTail) + estimateTokens(late);
   const historyAllowance = historyAllowanceTokens(state.contextLimitTokens, fixedTokens);
   // With the fight told last the transcript is kept from turn to turn, as
   // long as it begins on the same line: a transcript at its allowance lost
@@ -2509,6 +2528,7 @@ export function buildDmMessages(
       estimateTokens(gapNote) +
       estimateTokens(capability) +
       estimateTokens(turnTail) +
+      estimateTokens(late) +
       estimateTokens(state.directorBlock ?? "") +
       toolTokens,
     blocks: [
@@ -2700,7 +2720,7 @@ export function buildDmMessages(
   const answersAt = historyMessages.findLastIndex((message) => message.role === "assistant") + 1;
   const answersNothing = answersAt === historyMessages.length;
   const roundMessage: ChatMessage[] = round
-    ? [{ role: "user", content: [round, variety, answersNothing ? MOMENT_INSTRUCTION : FIGHT_STATE_CUE].filter(Boolean).join("\n\n") }]
+    ? [{ role: "user", content: [round, late, variety, answersNothing ? MOMENT_INSTRUCTION : FIGHT_STATE_CUE].filter(Boolean).join("\n\n") }]
     : [];
   const messages: ChatMessage[] = [
     { role: "system", content: rules },
@@ -2713,8 +2733,8 @@ export function buildDmMessages(
     // line is still what the model resolves (src/lib/prompt-boundary.ts).
     ...(momentAfter
       ? [{ role: "user" as const, content: [momentAfter, variety, capability, MOMENT_INSTRUCTION, turnTail].filter(Boolean).join("\n\n") }]
-      : !round && (variety || capability || turnTail)
-        ? [{ role: "user" as const, content: [variety, capability, turnTail].filter(Boolean).join("\n\n") }]
+      : !round && (late || variety || capability || turnTail)
+        ? [{ role: "user" as const, content: [late, variety, capability, turnTail].filter(Boolean).join("\n\n") }]
         : []),
     // Last, after the newest player line, so the model reads it closest to
     // the point of generation. Omitted entirely when nothing is armed.

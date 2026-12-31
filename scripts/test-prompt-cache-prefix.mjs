@@ -30,6 +30,7 @@ import { openWorld } from "./lib/enforce-world.mjs";
 import { call, fakeModel, reply, settleQueue } from "./lib/enforce-narrator.mjs";
 
 const { THIS_TURN_HEADING, THIS_MOMENT_HEADING } = await import("../src/lib/prompt-boundary.ts");
+const conversationLogic = await import("../src/lib/dm/conversation-logic.ts");
 const { buildDmMessages, PLAYER_WHISPER_RULES } = await import("../src/lib/dm/prompt.ts");
 const { ARC_TURNING_HEADING, completeBeat, normalizeStoryArc } = await import("../src/lib/dm/arc-logic.ts");
 const { getCampaignById, listMembers, setCampaignScene, setStoryArc } = await import("../src/lib/db/campaigns.ts");
@@ -210,10 +211,12 @@ await test("nothing that comes and goes with talk is in the standing state", () 
   }), [...history, line(4, "dm", "Garrick looks up."), line(5, "player", "Garrick, is Errand 1 done?")]);
   assert.equal(standingOf(busy), standingOf(quiet));
   const moment = momentOf(busy);
-  for (const part of ["WORLD LORE", "HOUSE RULES", "DIRECTOR NOTES", "I pocket the key.", PLAYER_WHISPER_RULES, "Keep them at the inn.", ARC_TURNING_HEADING, "Errand 1: completed", "Recent rolls"]) {
+  for (const part of ["WORLD LORE", "HOUSE RULES", "I pocket the key.", PLAYER_WHISPER_RULES, "Keep them at the inn.", ARC_TURNING_HEADING, "Errand 1: completed", "Recent rolls"]) {
     assert.ok(moment.includes(part), `the moment lacks ${part.slice(0, 40)}`);
   }
   assert.ok(!standingOf(busy).includes("Keep them at the inn."));
+  // The director's notes are not in the moment either: they follow the transcript (below).
+  assert.ok(!moment.includes("DIRECTOR NOTES") && busy.at(-1).content.includes("DIRECTOR NOTES"));
 });
 
 await test("with more people than the list holds, the ones the newest lines pick ride in the moment", () => {
@@ -225,6 +228,39 @@ await test("with more people than the list holds, the ones the newest lines pick
 });
 
 const encounter = { round: 2, orderReady: true, order: [{ name: "Goblin", current: true }], awaitingInitiative: [], turnBudget: null, movementLeft: null, awaitingPlayer: null, enemies: [], map: null };
+
+// The two notes that come and go with the talk and with the world's moves
+// (r68: 40 and 17 of the 52 turns that changed the moment message) rode in
+// the moment message before the transcript, so each change had the whole
+// transcript read again, about 9 seconds a turn. They stand with the lines
+// the turn answers instead, in the same words.
+await test("the conversation note and the director's notes follow the transcript, in the same words, and change nothing before it", () => {
+  const { conversationNote } = conversationLogic;
+  const talk = { with: "Osric", answering: ["Kara"] };
+  const other = { with: "Mira", answering: [] };
+  const asked = (extra) => buildDmMessages(state(extra), history);
+  const first = asked({ conversation: talk, directorNotes: ["The fog thickens."] });
+  const second = asked({ conversation: other, directorNotes: ["The tide turns.", "A bell rings."] });
+  const end = first.length - 1;
+  assert.equal(firstChange(first, second), end, "a changed note changed a message ahead of the last");
+  assert.equal(first.slice(0, end).some((message) => /IN CONVERSATION|DIRECTOR NOTES/.test(message.content)), false, "a note is still ahead of the transcript");
+  const last = first.at(-1).content;
+  assert.ok(last.includes(conversationNote(talk)), "the conversation note's words changed or went");
+  assert.ok(last.includes("DIRECTOR NOTES (the world moved; weave each into this turn's scene naturally, without announcing it as an event):\n- The fog thickens."), "the director's notes' words changed or went");
+  assert.ok(second.at(-1).content.includes("- The tide turns.\n- A bell rings."));
+});
+
+await test("in a fight they follow the transcript too, and the round is as it was", () => {
+  const talk = { with: "Osric", answering: ["Kara"] };
+  const moved = state({ encounter, directorNotes: ["The fog thickens."], conversation: talk });
+  const noted = buildDmMessages(moved, history);
+  const other = buildDmMessages(state({ encounter, directorNotes: ["The tide turns."] }), history);
+  const { historyEnd } = moved.contextTrace.shape;
+  assert.ok(firstChange(noted, other) >= historyEnd, `a changed note changed message ${firstChange(noted, other)}, ahead of the transcript's end ${historyEnd}`);
+  assert.equal(noted.slice(0, historyEnd).some((message) => /IN CONVERSATION|DIRECTOR NOTES/.test(message.content)), false, "a note is still ahead of the transcript");
+  assert.ok(noted.slice(historyEnd).some((message) => message.content.includes(conversationLogic.conversationNote(talk))), "the conversation note went missing");
+  assert.ok(noted.slice(historyEnd).some((message) => message.content.includes("DIRECTOR NOTES (the world moved")), "the director's notes went missing");
+});
 
 await test("the split loses, adds and repeats no line of what the model reads", () => {
   for (const extra of [{}, { pendingPlayerWhispers: [{ from: "Avery", content: "I pocket the key." }], loreBlock: "WORLD LORE: the bell." }]) {
