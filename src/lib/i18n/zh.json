@@ -15797,6 +15797,8 @@
     "{name} shows the symptoms of {disease}.": "{name}出现了{disease}的症状。",
     "{name}'s long-term madness passes.": "{name}的长期疯狂消退了。",
     "{name} dismounts.": "{name}下马。",
+    "{attack} not made: {reason}": "{attack} 未执行：{reason}",
+    "{roll}: strikes a duplicate": "{roll}：击中了复制体",
     "{enemy} attacks {target} with {weapon} ({swings}).": "{enemy}用{weapon}攻击{target}（{swings}）。",
     "{roll} vs AC {ac}: {outcome} for {dmg}": "{roll} 对 AC {ac}：{outcome}，伤害 {dmg}",
     "{roll} vs AC {ac}: {outcome}": "{roll} 对 AC {ac}：{outcome}",

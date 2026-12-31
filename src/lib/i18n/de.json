@@ -15797,6 +15797,8 @@
     "{name} shows the symptoms of {disease}.": "{name} zeigt die Symptome von {disease}.",
     "{name}'s long-term madness passes.": "{name}s langfristiger Wahnsinn vergeht.",
     "{name} dismounts.": "{name} steigt ab.",
+    "{attack} not made: {reason}": "{attack} nicht ausgeführt: {reason}",
+    "{roll}: strikes a duplicate": "{roll}: trifft ein Duplikat",
     "{enemy} attacks {target} with {weapon} ({swings}).": "{enemy} greift {target} mit {weapon} an ({swings}).",
     "{roll} vs AC {ac}: {outcome} for {dmg}": "{roll} gegen RK {ac}: {outcome} für {dmg}",
     "{roll} vs AC {ac}: {outcome}": "{roll} gegen RK {ac}: {outcome}",

@@ -200,12 +200,15 @@ export function translatePartyNote(t: T, raw: string, join = false): string {
   return raw;
 }
 
-// Pieces of the table-note patterns: a name runs to the next fixed word and
-// never takes the sentence before it ("." then a space ends a sentence; a dot
-// inside a name, "Mr. Smith"... is a dot not followed by a space).
-const NAME = String.raw`((?:[^\n.:;]|\.(?!\s))+?)`;
+// Pieces of the table-note patterns. A name that opens a note never takes the
+// sentence before it (". " ends a sentence there; a dot not followed by a
+// space stays in a name); a name the sentence puts between two fixed words
+// ("attacks Mr. Smith with", "takes St. Anna (") may hold ". ". All names are
+// length-bounded so no odd text can make the display slow.
+const NAME = String.raw`((?:[^\n.:;]|\.(?!\s)){1,120}?)`;
+const INNER = String.raw`([^\n:;]{1,120}?)`;
 const SENTENCE = String.raw`(?:^|(?<=[.!?]\s))`;
-const noteRe = (source: string) => new RegExp(source.replaceAll("{NAME}", NAME).replaceAll("{S}", SENTENCE), "gm");
+const noteRe = (source: string) => new RegExp(source.replaceAll("{NAME}", NAME).replaceAll("{INNER}", INNER).replaceAll("{S}", SENTENCE), "gm");
 
 export function translateSystemNote(t: T, raw: string, calendar?: CalendarDefinition | null): string {
   if (hasMessage(t.locale, "Session {n} begins.") || hasMessage(t.locale, "{name}, {identity}, joins the party{replaced}.")) {
@@ -231,29 +234,29 @@ export function translateSystemNote(t: T, raw: string, calendar?: CalendarDefini
   if (raw === "Everyone the proposed travel formation moves has agreed: it is the formation now.") {
     return t("Everyone the proposed travel formation moves has agreed: it is the formation now.");
   }
-  let m = /^([^.\n]+?) set a new travel formation\.(?: ([^:\n]+): see the Party panel to agree or ask for a change\.)?$/.exec(raw);
+  let m = /^([^.\n]{1,120}?) set a new travel formation\.(?: ([^:\n]+): see the Party panel to agree or ask for a change\.)?$/.exec(raw);
   if (m) {
     return m[2]
       ? t("{who} set a new travel formation. {others}: see the Party panel to agree or ask for a change.", { who: m[1], others: namesList(t, m[2]) })
       : t("{who} set a new travel formation.", { who: m[1] });
   }
-  m = /^([^.\n]+?) proposes a new travel formation\.(?: ([^:\n]+): see the Party panel to agree or ask for a change\.)? It takes effect when they agree or when ([^.\n]+?) makes it active; the current one holds until then\.$/.exec(raw);
+  m = /^([^.\n]{1,120}?) proposes a new travel formation\.(?: ([^:\n]+): see the Party panel to agree or ask for a change\.)? It takes effect when they agree or when ([^.\n]{1,120}?) makes it active; the current one holds until then\.$/.exec(raw);
   if (m) {
     return m[2]
       ? t("{who} proposes a new travel formation. {others}: see the Party panel to agree or ask for a change. It takes effect when they agree or when {who} makes it active; the current one holds until then.", { who: m[1], others: namesList(t, m[2]) })
       : t("{who} proposes a new travel formation. It takes effect when they agree or when {who} makes it active; the current one holds until then.", { who: m[1] });
   }
-  m = /^([^.\n]+?) asks for a change to the travel formation for ([^:.\n]+)(?:: "(.+)"|\.)$/.exec(raw);
+  m = /^([^.\n]{1,120}?) asks for a change to the travel formation for ([^:.\n]+)(?:: "(.+)"|\.)$/.exec(raw);
   if (m) {
     return m[3]
       ? t("{who} asks for a change to the travel formation for {name}: \"{note}\"", { who: m[1], name: m[2], note: m[3] })
       : t("{who} asks for a change to the travel formation for {name}.", { who: m[1], name: m[2] });
   }
-  m = /^([^.\n]+?) made the proposed travel formation the one in force\.$/.exec(raw);
+  m = /^([^.\n]{1,120}?) made the proposed travel formation the one in force\.$/.exec(raw);
   if (m) {
     return t("{who} made the proposed travel formation the one in force.", { who: m[1] });
   }
-  m = /^([^.\n]+?) withdrew the proposed travel formation; the current one holds\.$/.exec(raw);
+  m = /^([^.\n]{1,120}?) withdrew the proposed travel formation; the current one holds\.$/.exec(raw);
   if (m) {
     return t("{who} withdrew the proposed travel formation; the current one holds.", { who: m[1] });
   }
@@ -285,7 +288,7 @@ export function translateSystemNote(t: T, raw: string, calendar?: CalendarDefini
   if (m) return t("{name} puts {things} in the party stash.", { name: m[1], things: m[2] });
   m = /^(.+?) takes (.+) from the party stash\.$/.exec(raw);
   if (m) return t("{name} takes {things} from the party stash.", { name: m[1], things: m[2] });
-  m = /^([^.\n]+?) mounts up: (.+)\.$/.exec(raw);
+  m = /^([^.\n]{1,120}?) mounts up: (.+)\.$/.exec(raw);
   if (m) {
     return t("{name} mounts up: {mount}.", { name: m[1], mount: translateMountDesc(t, m[2]) });
   }
@@ -379,7 +382,7 @@ export function translateSystemNote(t: T, raw: string, calendar?: CalendarDefini
     t("It is now {character}'s turn.", { character: ch }),
   );
   out = translateCalendarClause(t, out, calendar);
-  out = out.replace(/([^.\n]+?) ends their turn\./g, (_, ch) =>
+  out = out.replace(/([^.\n]{1,120}?) ends their turn\./g, (_, ch) =>
     t("{character} ends their turn.", { character: ch.trim() }),
   );
   out = out.replace(/([\p{Lu}][^.\n]+?) (acts|act) before ([^.\n]+)\./gu, (_, enemy, verb, ch) =>
@@ -398,7 +401,7 @@ export function translateSystemNote(t: T, raw: string, calendar?: CalendarDefini
   );
   // Death saves (src/lib/dm/death.ts)
   out = out.replace(
-    /([^.\s\n][^.\n]*?) death save: rolled (\d+), (natural 20|success|failure)(?: \(([^)]+)\))?\./g,
+    /([^.\s\n][^.\n]{0,119}?) death save: rolled (\d+), (natural 20|success|failure)(?: \(([^)]+)\))?\./g,
     (_, name, total, result, tally) => {
       const resultFr = t(result);
       return tally
@@ -406,31 +409,31 @@ export function translateSystemNote(t: T, raw: string, calendar?: CalendarDefini
         : t("{name} death save: rolled {total}, {result}.", { name: name.trim(), total, result: resultFr });
     },
   );
-  out = out.replace(/([^.\s\n][^.\n]*?) rolls a natural 20 on their death save and regains 1 HP!/g, (_, name) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?) rolls a natural 20 on their death save and regains 1 HP!/g, (_, name) =>
     t("{name} rolls a natural 20 on their death save and regains 1 HP!", { name: name.trim() }),
   );
   out = out.replace(
-    /([^.\s\n][^.\n]*?) succeeds their third death save and is stable \(unconscious at 0 HP\)\. They regain 1 hit point in (\d+) hours?\./g,
+    /([^.\s\n][^.\n]{0,119}?) succeeds their third death save and is stable \(unconscious at 0 HP\)\. They regain 1 hit point in (\d+) hours?\./g,
     (_, name, hours) =>
       Number(hours) === 1
         ? t("{name} succeeds their third death save and is stable (unconscious at 0 HP). They regain 1 hit point in {hours} hour.", { name: name.trim(), hours })
         : t("{name} succeeds their third death save and is stable (unconscious at 0 HP). They regain 1 hit point in {hours} hours.", { name: name.trim(), hours }),
   );
   out = out.replace(
-    /([^.\s\n][^.\n]*?) succeeds their third death save and is stable at 0 HP, still raging on their feet\./g,
+    /([^.\s\n][^.\n]{0,119}?) succeeds their third death save and is stable at 0 HP, still raging on their feet\./g,
     (_, name) => t("{name} succeeds their third death save and is stable at 0 HP, still raging on their feet.", { name: name.trim() }),
   );
   out = out.replace(
-    /([^.\s\n][^.\n]*?) fails their third death save\. Rage Beyond Death holds the death off: they die when the rage ends, if they are still at 0 hit points then\./g,
+    /([^.\s\n][^.\n]{0,119}?) fails their third death save\. Rage Beyond Death holds the death off: they die when the rage ends, if they are still at 0 hit points then\./g,
     (_, name) => t("{name} fails their third death save. Rage Beyond Death holds the death off: they die when the rage ends, if they are still at 0 hit points then.", { name: name.trim() }),
   );
-  out = out.replace(/([^.\s\n][^.\n]*?) fails their final death save and dies\./g, (_, name) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?) fails their final death save and dies\./g, (_, name) =>
     t("{name} fails their final death save and dies.", { name: name.trim() }),
   );
-  out = out.replace(/([^.\s\n][^.\n]*?)'s rage ends: their turn passed with no attack made and no damage taken\./g, (_, name) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?)'s rage ends: their turn passed with no attack made and no damage taken\./g, (_, name) =>
     t("{name}'s rage ends: their turn passed with no attack made and no damage taken.", { name: name.trim() }),
   );
-  out = out.replace(/([^.\s\n][^.\n]*?) comes round with (\d+) hit points?\./g, (_, name, hp) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?) comes round with (\d+) hit points?\./g, (_, name, hp) =>
     Number(hp) === 1
       ? t("{name} comes round with {hp} hit point.", { name: name.trim(), hp })
       : t("{name} comes round with {hp} hit points.", { name: name.trim(), hp }),
@@ -440,27 +443,27 @@ export function translateSystemNote(t: T, raw: string, calendar?: CalendarDefini
   out = out.replace(/([^.\s\n][^.\n:]*?)'s turn resolves automatically:/g, (_, name) =>
     t("{name}'s turn resolves automatically:", { name: name.trim() }),
   );
-  out = out.replace(/([^.\s\n][^.\n]*?) attacks ([^.\n]+?) with ([^.\n(]+?) and hits for (\d+) damage(?:, slaying ([^.\n!]+)!|\.)/g, (_, name, target, weapon, dmg, slain) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?) attacks ([^.\n]{1,120}?) with ([^.\n(]{1,80}?) and hits for (\d+) damage(?:, slaying ([^.\n!]{1,120})!|\.)/g, (_, name, target, weapon, dmg, slain) =>
     slain
       ? t("{name} attacks {target} with {weapon} and hits for {dmg} damage, slaying {slain}!", { name: name.trim(), target, weapon: weapon.trim(), dmg, slain })
       : t("{name} attacks {target} with {weapon} and hits for {dmg} damage.", { name: name.trim(), target, weapon: weapon.trim(), dmg }),
   );
-  out = out.replace(/([^.\s\n][^.\n]*?) attacks ([^.\n]+?) but misses\./g, (_, name, target) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?) attacks ([^.\n]{1,120}?) but misses\./g, (_, name, target) =>
     t("{name} attacks {target} but misses.", { name: name.trim(), target }),
   );
-  out = out.replace(/([^.\s\n][^.\n]*?) moves toward ([^.\n]+)\./g, (_, name, target) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?) moves toward ([^.\n]+)\./g, (_, name, target) =>
     t("{name} moves toward {target}.", { name: name.trim(), target }),
   );
-  out = out.replace(/([^.\s\n][^.\n]*?) is dying: their turn is a death save\./g, (_, name) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?) is dying: their turn is a death save\./g, (_, name) =>
     t("{name} is dying: their turn is a death save.", { name: name.trim() }),
   );
-  out = out.replace(/([^.\s\n][^.\n]*?) are dying: each of their turns is a death save\./g, (_, names) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?) are dying: each of their turns is a death save\./g, (_, names) =>
     t("{names} are dying: each of their turns is a death save.", { names: namesList(t, names.trim()) }),
   );
-  out = out.replace(/^The fight is over\. ([^.\n]+?) is still dying: their death saves roll as time passes until they are stabilized\./, (_, name) =>
+  out = out.replace(/^The fight is over\. ([^.\n]{1,120}?) is still dying: their death saves roll as time passes until they are stabilized\./, (_, name) =>
     `${t("The fight is over.")} ${t("{name} is still dying: their death saves roll as time passes until they are stabilized.", { name })}`,
   );
-  out = out.replace(/^The fight is over\. ([^.\n]+?) are still dying: their death saves roll as time passes until they are stabilized\./, (_, names) =>
+  out = out.replace(/^The fight is over\. ([^.\n]{1,120}?) are still dying: their death saves roll as time passes until they are stabilized\./, (_, names) =>
     `${t("The fight is over.")} ${t("{names} are still dying: their death saves roll as time passes until they are stabilized.", { names: namesList(t, names) })}`,
   );
   // Frequent table notes of play (news, automatic failures, Medicine,
@@ -482,86 +485,96 @@ export function translateSystemNote(t: T, raw: string, calendar?: CalendarDefini
   );
   out = out.replace(noteRe(String.raw`{S}{NAME} is killed outright by massive damage\.`), (_, name) => t("{name} is killed outright by massive damage.", { name }));
   out = out.replace(noteRe(String.raw`{S}{NAME} has died of their wounds\.`), (_, name) => t("{name} has died of their wounds.", { name }));
-  out = out.replace(noteRe(String.raw`{S}Midnight: {NAME} takes {NAME} \((\d+) poison damage\)\.`), (_, poison, name, dealt) =>
+  out = out.replace(noteRe(String.raw`{S}Midnight: {NAME} takes {INNER} \((\d+) poison damage\)\.`), (_, poison, name, dealt) =>
     t("Midnight: {poison} takes {name} ({dealt} poison damage).", { poison, name, dealt }),
   );
-  out = out.replace(noteRe(String.raw`{S}{NAME} is free of {NAME}\.`), (_, name, poison) => t("{name} is free of {poison}.", { name, poison }));
+  out = out.replace(/^([^\n.:;]{1,120}?) is free of ([^\n.:;,]{1,120}?)\.$/, (_, name, poison) => t("{name} is free of {poison}.", { name, poison }));
   out = out.replace(noteRe(String.raw`{S}{NAME} shows the symptoms of {NAME}\.`), (_, name, disease) => t("{name} shows the symptoms of {disease}.", { name, disease }));
   out = out.replace(noteRe(String.raw`{S}{NAME}'s long-term madness passes\.`), (_, name) => t("{name}'s long-term madness passes.", { name }));
   out = out.replace(noteRe(String.raw`{S}{NAME} dismounts\.`), (_, name) => t("{name} dismounts.", { name }));
   // Stand-still & skipped enemy lines (src/lib/dm/turn-lines-logic.ts)
-  out = out.replace(/([^.\s\n][^.\n]*?) is ([^.\n]+?) and loses (its|their) turn\./g, (_, name, by, pron) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?) is ([^.\n]{1,120}?) and loses (its|their) turn\./g, (_, name, by, pron) =>
     pron === "their"
       ? t("{name} is {by} and loses their turn.", { name: name.trim(), by: translateConditionWord(t, by.trim()) })
       : t("{name} is {by} and loses its turn.", { name: name.trim(), by: translateConditionWord(t, by.trim()) }),
   );
-  out = out.replace(/([^.\s\n][^.\n]*?) is caught by surprise and does nothing this round\./g, (_, name) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?) is caught by surprise and does nothing this round\./g, (_, name) =>
     t("{name} is caught by surprise and does nothing this round.", { name: name.trim() }),
   );
-  out = out.replace(/([^.\s\n][^.\n]*?) has no one left to fight\./g, (_, name) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?) has no one left to fight\./g, (_, name) =>
     t("{name} has no one left to fight.", { name: name.trim() }),
   );
-  out = out.replace(/([^.\s\n][^.\n]*?) closes in on ([^.\n]+?) but cannot reach them this turn\./g, (_, name, target) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?) closes in on ([^.\n]{1,120}?) but cannot reach them this turn\./g, (_, name, target) =>
     t("{name} closes in on {target} but cannot reach them this turn.", { name: name.trim(), target }),
   );
-  out = out.replace(/([^.\s\n][^.\n]*?) cannot reach ([^.\n]+?) this turn\./g, (_, name, target) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?) cannot reach ([^.\n]{1,120}?) this turn\./g, (_, name, target) =>
     t("{name} cannot reach {target} this turn.", { name: name.trim(), target }),
   );
-  out = out.replace(/([^.\s\n][^.\n]*?) moves for a shot at ([^.\n]+?) but is still out of range\./g, (_, name, target) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?) moves for a shot at ([^.\n]{1,120}?) but is still out of range\./g, (_, name, target) =>
     t("{name} moves for a shot at {target} but is still out of range.", { name: name.trim(), target }),
   );
-  out = out.replace(/([^.\s\n][^.\n]*?) cannot get ([^.\n]+?) within range this turn\./g, (_, name, target) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?) cannot get ([^.\n]{1,120}?) within range this turn\./g, (_, name, target) =>
     t("{name} cannot get {target} within range this turn.", { name: name.trim(), target }),
   );
-  out = out.replace(/([^.\s\n][^.\n]*?) moves but still has no clear line to ([^.\n]+)\./g, (_, name, target) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?) moves but still has no clear line to ([^.\n]+)\./g, (_, name, target) =>
     t("{name} moves but still has no clear line to {target}.", { name: name.trim(), target }),
   );
-  out = out.replace(/([^.\s\n][^.\n]*?) has no clear line to ([^.\n]+?) this turn\./g, (_, name, target) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?) has no clear line to ([^.\n]{1,120}?) this turn\./g, (_, name, target) =>
     t("{name} has no clear line to {target} this turn.", { name: name.trim(), target }),
   );
-  out = out.replace(/([^.\s\n][^.\n]*?) is too frightened to close in on ([^.\n]+)\./g, (_, name, target) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?) is too frightened to close in on ([^.\n]+)\./g, (_, name, target) =>
     t("{name} is too frightened to close in on {target}.", { name: name.trim(), target }),
   );
-  out = out.replace(/([^.\s\n][^.\n]*?) does not close in while ([^.\n]+?) holds a readied action\./g, (_, name, holder) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?) does not close in while ([^.\n]{1,120}?) holds a readied action\./g, (_, name, holder) =>
     t("{name} does not close in while {holder} holds a readied action.", { name: name.trim(), holder }),
   );
-  out = out.replace(/([^.\s\n][^.\n]*?) is ([^.\n]+?) and makes no attack\./g, (_, name, by) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?) is ([^.\n]{1,120}?) and makes no attack\./g, (_, name, by) =>
     t("{name} is {by} and makes no attack.", { name: name.trim(), by: translateConditionWord(t, by.trim()) }),
   );
-  out = out.replace(/([^.\s\n][^.\n]*?) finds no one it can attack this turn\./g, (_, name) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?) finds no one it can attack this turn\./g, (_, name) =>
     t("{name} finds no one it can attack this turn.", { name: name.trim() }),
   );
-  out = out.replace(/([^.\s\n][^.\n]*?)'s turn has not come yet\./g, (_, name) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?)'s turn has not come yet\./g, (_, name) =>
     t("{name}'s turn has not come yet.", { name: name.trim() }),
   );
-  out = out.replace(/([^.\s\n][^.\n]*?) does not attack this turn\./g, (_, name) =>
+  out = out.replace(/([^.\s\n][^.\n]{0,119}?) does not attack this turn\./g, (_, name) =>
     t("{name} does not attack this turn.", { name: name.trim() }),
   );
   // Enemy swings (turn-lines-logic.ts attackLine): the swings of one attack
-  // are joined with "; ", each read alone. The space before the name stays.
+  // are joined with "; " and each is read alone; one this reader does not know
+  // stays as it is. Only text with " attacks " and " with " is looked at, and
+  // the enemy's name opens a sentence (so it never takes the one before it).
   const swingWords = (swing: string): string => {
     const m = /^(\d+) vs AC (\d+): (HIT|CRIT|MISS|miss)(?: for (\d+)( \(CRIT\))?)?$/.exec(swing);
-    if (!m) return swing;
-    const [, roll, ac, outcome, hurt, crit] = m;
-    const shown = outcome === "HIT" ? t("HIT") : outcome === "CRIT" ? t("CRIT") : outcome === "miss" && t("MISS") === "MISS" ? "miss" : t("MISS");
-    const dmg = hurt ? `${hurt}${crit ? ` (${t("CRIT")})` : ""}` : "";
-    return dmg
-      ? t("{roll} vs AC {ac}: {outcome} for {dmg}", { roll, ac, outcome: shown, dmg })
-      : t("{roll} vs AC {ac}: {outcome}", { roll, ac, outcome: shown });
+    if (m) {
+      const [, roll, ac, outcome, hurt, crit] = m;
+      const shown = outcome === "HIT" ? t("HIT") : outcome === "CRIT" ? t("CRIT") : outcome === "miss" && t("MISS") === "MISS" ? "miss" : t("MISS");
+      const dmg = hurt ? `${hurt}${crit ? ` (${t("CRIT")})` : ""}` : "";
+      return dmg
+        ? t("{roll} vs AC {ac}: {outcome} for {dmg}", { roll, ac, outcome: shown, dmg })
+        : t("{roll} vs AC {ac}: {outcome}", { roll, ac, outcome: shown });
+    }
+    const made = /^(.{1,80}) not made: (.+)$/.exec(swing);
+    if (made) return t("{attack} not made: {reason}", { attack: made[1], reason: made[2] });
+    const dup = /^(\d+): strikes a duplicate$/.exec(swing);
+    if (dup) return t("{roll}: strikes a duplicate", { roll: dup[1] });
+    return swing;
   };
-  out = out.replace(
-    /(\s*)((?:(?!\.\s)[^:;])+?) attacks ((?:(?!\.\s)[^:;])+?) with ([^(:]+?) \(((?:[^()]|\([^()]*\))+)\)\./g,
-    (whole, space, enemy, target, weapon, summary) => {
-      const swings = String(summary).split("; ");
-      if (!swings.every((swing) => /^\d+ vs AC \d+: /.test(swing))) return whole;
-      return `${space}${t("{enemy} attacks {target} with {weapon} ({swings}).", {
-        enemy: enemy.trim(),
-        target: target.trim(),
-        weapon: weapon.trim(),
-        swings: swings.map(swingWords).join("; "),
-      })}`;
-    },
-  );
+  if (out.includes(" attacks ") && out.includes(" with ") && out.includes(" (")) {
+    out = out.replace(
+      /(?<=^|[:.!?;]\s|\n)((?:(?!\.\s)[^:;\n]){1,80}?) attacks ([^:;\n]{1,80}?) with ([^(:\n]{1,60}?) \(((?:[^()\n]|\([^()\n]*\)){1,600})\)\./g,
+      (whole, enemy, target, weapon, summary) => {
+        const swings = String(summary).split("; ");
+        if (!swings.some((swing) => swingWords(swing) !== swing)) return whole;
+        return t("{enemy} attacks {target} with {weapon} ({swings}).", {
+          enemy: enemy.trim(),
+          target: target.trim(),
+          weapon: weapon.trim(),
+          swings: swings.map(swingWords).join("; "),
+        });
+      },
+    );
+  }
   out = out.replace(/ ([^.\n!]+) falls!/g, (_, target) => ` ${t("{target} falls!", { target })}`);
   out = out.replace(/^Combat begins\. Initiative order: /, () => `${t("Combat begins. Initiative order:")} `);
   return out;
