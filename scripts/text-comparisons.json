@@ -4413,7 +4413,7 @@
         "display-only calendar year/day boundary in translateCalendarClause"
       ]
     ],
-    "app/campaigns/[campaignId]/MessageParts.tsx#re-word": [["display",97,"display-only translation of DB-stored English system note and player action templates"],["display",9,"Known stored system-note templates, marker-qualified joins and fixed plural count words; display only, literal names/backstories preserved; no engine facts inferred."]],
+    "app/campaigns/[campaignId]/MessageParts.tsx#re-word": [["display",108,"display-only translation of DB-stored English system note and player action templates"],["display",9,"Known stored system-note templates, marker-qualified joins and fixed plural count words; display only, literal names/backstories preserved; no engine facts inferred."]],
     "app/campaigns/[campaignId]/MessageParts.tsx#re-affix": [
       [
         "display",
@@ -4428,7 +4428,7 @@
         "display-only: whether the split and the joining lines came back in English (no translation for them), so the server's own sentence is shown"
       ]
     ],
-    "app/campaigns/[campaignId]/MessageParts.tsx#str-eq": [["display",27,"display-only translation of DB-stored English system note and player action templates"],["display",1,"Known stored system-note templates, marker-qualified joins and fixed plural count words; display only, literal names/backstories preserved; no engine facts inferred."]],
+    "app/campaigns/[campaignId]/MessageParts.tsx#str-eq": [["display",29,"display-only translation of DB-stored English system note and player action templates"],["display",1,"Known stored system-note templates, marker-qualified joins and fixed plural count words; display only, literal names/backstories preserved; no engine facts inferred."]],
     "app/campaigns/[campaignId]/MessageParts.tsx#str-key": [
       [
         "display",
