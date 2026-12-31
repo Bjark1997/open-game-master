@@ -23730,6 +23730,7 @@
     "You can also play it from the cards in your hand.": "Вы также можете разыграть это картами из вашей руки.",
     "The GM could not resolve that: {reason}": "Мастер не смог это разрешить: {reason}",
     "The GM had no answer to that. Try again saying plainly what your character does, and to whom or what; for a spell, its name as it is on your sheet, the slot level and the target.": "У Мастера не нашлось ответа. Попробуйте ещё раз, чётко сказав, что делает ваш персонаж и с кем или с чем; для заклинания — его название, как на вашем листе, уровень ячейки и цель.",
+    "The GM repeated itself and told nothing new. Nudge it once more, or put it differently.": "Мастер повторился и не рассказал ничего нового: подтолкните его ещё раз или сформулируйте иначе.",
     "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} on myself.\"": "Мастер не смог разрешить {spell}. Попробуйте ещё раз, явно указав заклинание, ячейку и цель, например: «Я читаю {spell} на себя».",
     "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} using a level {level} slot on myself.\"": "Мастер не смог разрешить {spell}. Попробуйте ещё раз, явно указав заклинание, ячейку и цель, например: «Я читаю {spell} с ячейкой {level}-го уровня на себя».",
     "{source}: +{bonus} damage": "{source}: +{bonus} к урону",

@@ -3196,6 +3196,12 @@ async function narrateAfterToolLeak(context: TurnContext, turn: DmTurn, partRead
     // Not an error: with nothing new in the copy the turn ends empty and the
     // table reads the line its tools' results make (finalize: emptyTurnLine).
     console.warn(`[dm-turn] the tools-closed narration repeated one of the last ${REPEAT_LOOKBACK} GM passages; ${narration ? "its new part stands" : "the turn is answered from what its tools did"}.`);
+    // The copy rides on the turn so finalize drops it as a repeat and says so
+    // (empty-turn.ts REPEATED_TURN_LINE) instead of "no answer" (r70 turn 23).
+    if (!narration && read) {
+      turn.narrationParts.push(read);
+      saveDmTurn(turn);
+    }
     return "";
   }
   // Other rescue errors retain the existing empty-turn fallback. A stopped

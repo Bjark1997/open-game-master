@@ -15776,6 +15776,7 @@
     "You can also play it from the cards in your hand.": "Tu peux aussi la jouer depuis les cartes de ta main.",
     "The GM could not resolve that: {reason}": "Le MJ n'a pas pu résoudre cela : {reason}",
     "The GM had no answer to that. Try again saying plainly what your character does, and to whom or what; for a spell, its name as it is on your sheet, the slot level and the target.": "Le MJ n'a pas de réponse à cela. Réessaie en disant clairement ce que fait ton personnage, et à qui ou à quoi ; pour un sort, son nom tel qu'il figure sur ta feuille, le niveau d'emplacement et la cible.",
+    "The GM repeated itself and told nothing new. Nudge it once more, or put it differently.": "Le MJ s'est répété et n'a rien raconté de nouveau : relance-le une fois, ou reformule.",
     "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} on myself.\"": "Le MJ n'a pas pu résoudre {spell}. Réessaie en précisant le sort, l'emplacement et la cible, par exemple « Je lance {spell} sur moi-même. »",
     "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} using a level {level} slot on myself.\"": "Le MJ n'a pas pu résoudre {spell}. Réessaie en précisant le sort, l'emplacement et la cible, par exemple « Je lance {spell} avec un emplacement de niveau {level} sur moi-même. »",
     "{source}: +{bonus} damage": "{source} : +{bonus} aux dégâts",

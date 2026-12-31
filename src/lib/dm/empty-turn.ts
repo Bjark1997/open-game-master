@@ -108,6 +108,9 @@ function namesPlayersCasting(name: string, rawArguments: unknown): boolean {
 // again.
 const PURCHASE_TOOLS = new Set(["purchase", "buy_item"]);
 
+// A reply the model copied from an earlier passage, twice: the turn did get
+// an answer, with nothing new in it (r70 turns 23 and 34).
+export const REPEATED_TURN_LINE = "The GM repeated itself and told nothing new. Nudge it once more, or put it differently.";
 const CARDS_HINT = "You can also play it from the cards in your hand.";
 const TRY_AGAIN = "The GM had no answer to that. Try again saying plainly what your character does, and to whom or what; for a spell, its name as it is on your sheet, the slot level and the target.";
 const COULD_NOT = "The GM could not resolve that: {reason}";
@@ -125,7 +128,7 @@ export type EmptyTurnPlayer = {
 
 type ToolCallLike = { id?: string; name?: string; function?: { name?: string; arguments?: unknown } };
 
-export function emptyTurnLine(conversation: ChatMessage[], player?: EmptyTurnPlayer | null, rolled = false, t: Say = english, talked = false, waiting = "", previous = ""): string {
+export function emptyTurnLine(conversation: ChatMessage[], player?: EmptyTurnPlayer | null, rolled = false, t: Say = english, talked = false, waiting = "", previous = "", repeated = false): string {
   const outcome = lastActionOutcome(conversation);
   if (outcome?.refusal) {
     return `${t(COULD_NOT, { reason: outcome.refusal })} ${t(CARDS_HINT)}`;
@@ -141,6 +144,9 @@ export function emptyTurnLine(conversation: ChatMessage[], player?: EmptyTurnPla
   // ask them for a deed they never meant to declare.
   if (talked) {
     return talkedLine(waiting, previous, t);
+  }
+  if (repeated) {
+    return t(REPEATED_TURN_LINE);
   }
   if (player && player.text.trim()) {
     return explainLooseAction(player, t);

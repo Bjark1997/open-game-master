@@ -15776,6 +15776,7 @@
     "You can also play it from the cards in your hand.": "你也可以通过手牌来打出它。",
     "The GM could not resolve that: {reason}": "GM 无法处理该操作：{reason}",
     "The GM had no answer to that. Try again saying plainly what your character does, and to whom or what; for a spell, its name as it is on your sheet, the slot level and the target.": "GM 对此没有回应。请再试一次，清楚说明你的角色做什么，对谁或对什么；如果是法术，请写出它在角色卡上的名称、法术位等级和目标。",
+    "The GM repeated itself and told nothing new. Nudge it once more, or put it differently.": "GM 重复了自己，没有讲出新的内容：请再催一次，或换种说法。",
     "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} on myself.\"": "GM 无法处理 {spell}。请再试一次，把法术、法术位和目标写清楚，例如：“我对自己施放 {spell}。”",
     "The GM could not resolve {spell}. Try again with the spell, slot and target spelled out, for example \"I cast {spell} using a level {level} slot on myself.\"": "GM 无法处理 {spell}。请再试一次，把法术、法术位和目标写清楚，例如：“我用 {level} 环法术位对自己施放 {spell}。”",
     "{source}: +{bonus} damage": "{source}：伤害+{bonus}",

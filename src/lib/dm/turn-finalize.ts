@@ -202,7 +202,7 @@ export function finalize(context: TurnContext, turn: DmTurn, failed: string, spo
     // The GM's message before this one, so the same waiting line is never
     // read twice in a row (review of e633dd29c).
     const previous = recentGmMessages(campaignId).at(-1) ?? "";
-    content = emptyTurnLine(turn.conversation, emptyTurnPlayer(context), tableRolls, tableT(context.campaign), talked, waiting, previous);
+    content = emptyTurnLine(turn.conversation, emptyTurnPlayer(context), tableRolls, tableT(context.campaign), talked, waiting, previous, Boolean(dropped.trim()) && repeatsEarlierNarration(dropped, told));
   }
   if (turn.rollIds.length && narrationParts.length > 1) {
     const lastPart = narrationParts[narrationParts.length - 1];
