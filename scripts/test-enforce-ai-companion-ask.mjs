@@ -85,4 +85,34 @@ await test("(c) a refused far attack says whether the walk can happen this turn,
   await kit.endFight();
 });
 
+await test("(4) add_companion refuses a name a sheet or a foe in the fight already bears", async () => {
+  const again = await world.invoke("add_companion", { name: "kael", class: "fighter", race: "human", gender: "Male", level: 3, personality: "Loud.", kind: "party" });
+  assert.match(errorOf(again), /already (?:a|an) .*named|already bears|already in use/i, JSON.stringify(again));
+  const hero = await world.invoke("add_companion", { name: "Bjark", class: "fighter", race: "human", gender: "Male", level: 3, personality: "Loud.", kind: "guest" });
+  assert.ok(errorOf(hero), JSON.stringify(hero));
+  const kit = await combatKit(world);
+  await kit.fight(1);
+  const [foe] = world.enemies();
+  const foeName = foe.displayName ?? foe.name;
+  const foeTwin = await world.invoke("add_companion", { name: foeName, class: "fighter", race: "human", gender: "Male", level: 3, personality: "Loud.", kind: "guest" });
+  assert.ok(errorOf(foeTwin), JSON.stringify(foeTwin));
+  await kit.endFight();
+  const fresh = await world.invoke("add_companion", { name: "Mira", class: "cleric", race: "human", gender: "Female", level: 3, personality: "Calm.", kind: "guest" });
+  assert.equal(errorOf(fresh), "", JSON.stringify(fresh));
+});
+
+await test("(4) a name two sheets share resolves to the one whose turn it is", async () => {
+  const { resolveSheetRef } = await import("../src/lib/dm/rolls.ts");
+  const twin = world.addHero({ name: "Kael", class: "fighter", level: 3 });
+  const kit = await combatKit(world);
+  await kit.fight(1);
+  const sheets = world.sheets();
+  const byId = new Map(sheets.map((sheet) => [sheet.id, sheet]));
+  kit.giveTurn(twin.id);
+  assert.equal(resolveSheetRef("Kael", sheets, byId)?.id, twin.id, "the twin has the turn");
+  kit.giveTurn(kael.id);
+  assert.equal(resolveSheetRef("Kael", sheets, byId)?.id, kael.id, "the companion has the turn");
+  await kit.endFight();
+});
+
 await finish();

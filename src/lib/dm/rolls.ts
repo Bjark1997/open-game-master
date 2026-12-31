@@ -43,6 +43,7 @@ import { senseCheckFailure } from "@/lib/srd/sense-checks";
 import { sightRotPenalty } from "@/lib/srd/afflictions";
 import { unknownRef, type ToolError } from "@/lib/dm/tool-errors";
 import { textKey } from "@/lib/language/text-logic";
+import { getActiveEncounter } from "@/lib/db/encounters";
 import { namesRoll } from "@/lib/dm/asked-check-logic";
 import { askedParts, checkParts, deathSaveParts, initiativeParts, rollAbility, rollSkill, type RollParts, type RollSaid } from "@/lib/roll-parts";
 import type { StoredRoll } from "@/lib/db/rolls";
@@ -1121,11 +1122,23 @@ export function resolveSheetRef(
   if (!trimmed) {
     return null;
   }
-  return (
-    sheetsById.get(trimmed) ??
-    sheets.find((entry) => textKey(entry.name) === textKey(trimmed)) ??
-    null
-  );
+  const byId = sheetsById.get(trimmed);
+  if (byId) {
+    return byId;
+  }
+  const named = sheets.filter((entry) => textKey(entry.name) === textKey(trimmed));
+  if (named.length > 1) {
+    // Two sheets share the name (worlds from before add_companion refused a
+    // taken name): the one whose turn it is in a running fight.
+    const encounter = getActiveEncounter(named[1].campaignId);
+    const entry = encounter?.orderReady ? encounter.order[encounter.turnIndex] : undefined;
+    const acting = entry?.kind === "pc" ? named.find((sheet) => sheet.id === entry.characterId) : undefined;
+    if (acting) {
+      return acting;
+    }
+  }
+  const [match] = named;
+  return match ?? null;
 }
 
 // The refusal of a character ref resolveSheetRef found nothing for, listing

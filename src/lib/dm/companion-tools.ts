@@ -12,7 +12,7 @@ import {
   returnRelationshipsToNpc,
 } from "@/lib/db/relationships";
 import { insertCharacterEvent } from "@/lib/db/character-events";
-import { getActiveEncounter, saveEncounter, type OrderEntry } from "@/lib/db/encounters";
+import { getActiveEncounter, listEnemies, saveEncounter, type OrderEntry } from "@/lib/db/encounters";
 import { activePublicEncounter } from "@/lib/db/encounter-view";
 import {
   getBattleMapForEncounter,
@@ -378,6 +378,14 @@ export function handleAddCompanion(
       summary: `${sheet.name} joins from the Party roster: a level ${sheet.level} ${classWords(sheet.class)}, as written. HP ${sheet.maxHp}, AC ${sheet.ac}.`,
       note: `${hadEncounter ? "They have an initiative slot and a map token. " : ""}Their sheet is the one the roster holds; the class and personality sent were not needed. Introduce them in their own voice.`,
     };
+  }
+
+  // A name already on the table is never given to a new face: two "Kael"s
+  // made a tool call and the initiative pointer name different people (r69).
+  // Heroes, guests, companions and the foes of a running fight all count.
+  const taken = [...listSheets(campaign.id).map((sheet) => sheet.name), ...(getActiveEncounter(campaign.id) ? listEnemies(getActiveEncounter(campaign.id)!.id).map((enemy) => enemy.displayName) : [])];
+  if (taken.some((name) => textKey(name) === textKey(args.name))) {
+    return { error: `The name "${args.name}" is already in use at this table (a hero, companion, guest or a foe in the fight). Give the newcomer a different name; nothing was added.`, retry: true };
   }
 
   // A new party companion travels and talks with the party from the first
