@@ -887,19 +887,6 @@ export function talkedHeroes(campaignId: string, actor: Pick<DmTurn, "actor"> | 
   }).map((sheet) => sheet.id);
 }
 
-// The words of this turn's players when the one kept reading of them finds a
-// deed, or null: no line of a player of their own character, a Hand card, the
-// lead's direction, a fight, a whisper turn, an opening with no line, or a
-// reading not kept (yet) all leave nothing to measure a hero's deeds against.
-// What the claims reader's hero_extra is asked with (turn.ts).
-export function declaredDeedWords(campaignId: string, turn: Pick<DmTurn, "actor"> & Partial<Pick<DmTurn, "playerWhisperIds">>): string | null {
-  if (turn.playerWhisperIds?.length) {
-    return null;
-  }
-  const found = talkedState(campaignId, turn);
-  return found.state === "deed" && found.text?.trim() ? found.text : null;
-}
-
 // The refusal of a call that has a player's character do something, when the
 // one reading of this turn's lines (kept by prepareWordFor, the same single
 // read every other gate uses) found no deed in them: speech, a suggestion

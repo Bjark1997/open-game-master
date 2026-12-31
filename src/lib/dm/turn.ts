@@ -88,8 +88,6 @@ import {
   unmovedArrival,
   unmovedArrivalPrompt,
   talkedOnlyPrompt,
-  collectExchanges,
-  heroExtraPrompt,
   heroRetryPrompt,
   fellUntold,
   fellUntoldPrompt,
@@ -121,7 +119,7 @@ import { resumeBackstop } from "@/lib/dm/backstop-resume";
 import { aiPlaysSheet } from "@/lib/dm/companion-command";
 import { personRunsTable } from "@/lib/dm/enemies-due";
 import { beatClosedUnasked } from "@/lib/dm/ai-gate";
-import { declaredAttackWords, declaredDeedWords, playerOnlyTalked, playerOnlyTalkedRead, talkedHeroes, moveHeldOff, moveUnstated, playerDeclaresDeedInWords, playerEndsTurnInWords, prepareWordFor, snapshotAsksOnly, keptTalkReading, startTalkRead, talkedForCut, withoutLookedGains, wordsSnapshot } from "@/lib/dm/player-word";
+import { declaredAttackWords, playerOnlyTalked, playerOnlyTalkedRead, talkedHeroes, moveHeldOff, moveUnstated, playerDeclaresDeedInWords, playerEndsTurnInWords, prepareWordFor, snapshotAsksOnly, keptTalkReading, startTalkRead, talkedForCut, withoutLookedGains, wordsSnapshot } from "@/lib/dm/player-word";
 import { declaredAttackPrompt, declaredTurnPrompt } from "@/lib/dm/turn-end-words-logic";
 import {
   narratorKeepsPromptStart,
@@ -1387,22 +1385,6 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     if (replyRead && attackAsked()) {
       await declaredAttackWords(campaign).catch(() => null);
     }
-    // A deed of the hero's beyond what their player declared is asked of the
-    // reader (hero_extra), in the one read the reply gets anyway, only while
-    // the one send-back is unspent and only of a telling that has a sentence
-    // with a player's character for its subject (the shape of the sentence, by heroDeedSentences' own per-language lists of subjects).
-    const playerHeroes = sheets.filter((sheet) => !sheet.isCompanion && !aiPlaysSheet(campaign, sheet));
-    // Measured against the words the one kept reading found a deed in: none
-    // (a lead's direction, a card, a whisper, an opening) asks nothing.
-    const declaredWords = replyRead && !inEncounter ? declaredDeedWords(campaignId, turn) : null;
-    const extraAsked =
-      Boolean(declaredWords) &&
-      turn.actor === "ai" &&
-      !heroActNudged &&
-      !finalCall &&
-      turn.callIndex < MAX_MODEL_CALLS - 1 &&
-      playerHeroes.length > 0 &&
-      heroDeedSentences([salvage.text], playerHeroes.map((sheet) => ({ name: sheet.name })), campaign.gameSettings.tableLanguage, { gestures: false }).length > 0;
     const read = replyRead
       ? await readReply(campaign, sheets, turn, salvage.text, {
           inEncounter,
@@ -1419,12 +1401,6 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
           arrival: here,
           clock: clockOpen,
           heroes: inEncounter ? [] : talkedHeroes(campaignId, turn, sheets),
-          ...(extraAsked
-            ? {
-                extraHeroes: playerHeroes.map((sheet) => sheet.id),
-                extraWords: declaredWords ?? "",
-              }
-            : {}),
         })
       : null;
     const claims = inEncounter ? read?.claims ?? [] : initiativeStartsFight(read?.claims ?? []);
@@ -1458,21 +1434,11 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // Asked of every reply while the one send-back is unspent, so a retelling
     // another send-back asked for (a fight in words, a repeat, a plan aloud)
     // is held to it too (r63: the deed came in the second answer).
-    const STATE_CALLS = new Set(["move_party", "damage_object", "take_rest", "pass_time", "travel", "move_token", "lift", "party_stash", "handle_item"]);
-    const heroActed = async (): Promise<{ name: string; quote: string; retry?: true; extra?: true } | null> => {
+    const heroActed = async (): Promise<{ name: string; quote: string; retry?: true } | null> => {
       if (turn.actor !== "ai" || finalCall || !toolsLeft || heroActNudged || inEncounter || !keptProse() || !rewriteFits(turn.createdAt)) {
         return null;
       }
       const claim = read ? claims.find((found): found is Extract<NarrationClaim, { kind: "hero_acts" }> => found.kind === "hero_acts") : undefined;
-      // A deed beyond the declaration, as the reader (asked of a declared
-      // turn only) found it: sent back once, never cut.
-      const extra = read ? claims.find((found): found is Extract<NarrationClaim, { kind: "hero_extra" }> => found.kind === "hero_extra") : undefined;
-      // Not after a state-changing call of this turn that went through (a
-      // grant_item, a move): the retelling would part from the sheet.
-      const changed = collectExchanges(turn.conversation).some((exchange) => (MUTATION_NAMES.has(exchange.name) || STATE_CALLS.has(exchange.name)) && exchange.result !== null && exchange.result.error === undefined);
-      if (extra && !changed) {
-        return { name: extra.name, quote: extra.quote, extra: true };
-      }
       // The reading of the players' lines decides, read here when the early
       // read did not run (kept per text, so a turn reads it once).
       if (claim) {
@@ -2160,7 +2126,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
         // below say the same ("tell it again without it").
         // A second try asks nothing else off: the dice and a move are still owed.
         heroActNudged = true;
-        if (!heroDeed.retry && !heroDeed.extra) {
+        if (!heroDeed.retry) {
           attemptNudged = arrivalNudged = true;
         }
         holdBack();
@@ -2171,7 +2137,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
           tool_calls: echoedToolCalls,
         });
         answerRanAbove(fightOwnsFloor(campaignId), false);
-        turn.conversation.push({ role: "user", content: heroDeed.extra ? heroExtraPrompt(heroDeed.name, heroDeed.quote) : heroDeed.retry ? heroRetryPrompt(heroDeed.name, heroDeed.quote) : talkedOnlyPrompt(heroDeed.name, heroDeed.quote) });
+        turn.conversation.push({ role: "user", content: heroDeed.retry ? heroRetryPrompt(heroDeed.name, heroDeed.quote) : talkedOnlyPrompt(heroDeed.name, heroDeed.quote) });
         saveDmTurn(turn);
         continue;
       }
@@ -2767,11 +2733,11 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     const timeOwed = deedOwed || asksOwed.length || arrivalOwed || getActiveEncounter(campaignId) ? null : timeUntold();
     if (heroOwed) {
       heroActNudged = true;
-      if (!heroOwed.retry && !heroOwed.extra) {
+      if (!heroOwed.retry) {
         attemptNudged = arrivalNudged = true;
       }
       withdraw();
-      turn.conversation.push({ role: "user", content: heroOwed.extra ? heroExtraPrompt(heroOwed.name, heroOwed.quote) : heroOwed.retry ? heroRetryPrompt(heroOwed.name, heroOwed.quote) : talkedOnlyPrompt(heroOwed.name, heroOwed.quote) });
+      turn.conversation.push({ role: "user", content: heroOwed.retry ? heroRetryPrompt(heroOwed.name, heroOwed.quote) : talkedOnlyPrompt(heroOwed.name, heroOwed.quote) });
     } else if (deedOwed || asksOwed.length) {
       if (deedOwed) {
         attemptNudged = true;
