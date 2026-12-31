@@ -782,3 +782,67 @@ export function heroDeedSentences(
   }
   return found;
 }
+
+// ---- the hero's own second try, after a deed the player declared -------------
+//
+// A player's declared deed is told with what comes of it, and the hero does
+// nothing more on their own (owner rule, goal 0). What the narrator added in
+// r65c: after the result, a second go ("Bjark versucht es erneut, aber der
+// Stein gibt nicht nach") or an escalation of a failed deed ("Bjark versucht,
+// sie mit seinen Händen aufzubrechen"): new tries no player wrote. Read off the
+// shape, the same way as the deeds of a turn of talk: a sentence the hero is the
+// subject of (heroDeedSentences) that says it is a repeat, or that is an
+// attempt and is not the first thing the hero does in the telling (the first is
+// the declared deed's own try). What stays: the declared deed and its result,
+// offers ("Er könnte es erneut versuchen"), quotations, what companions and
+// others do, and a repeat or a try the player's own words ask for.
+
+const attemptEntries: Record<string, readonly string[]> = {
+  english: ["try", "tries", "tried", "attempt", "attempts", "attempted"],
+  german: ["versuche", "versuchst", "versucht", "versuchte", "versuchten", "probiere", "probierst", "probiert"],
+  french: ["essaie", "essaies", "essaye", "essayes", "essayez", "tente", "tentes", "tentez"],
+  spanish: ["intenta", "intentas", "intentáis", "intento", "trata", "tratas"],
+  italian: ["prova", "provi", "provate", "provo", "tenta", "tenti", "tentate"],
+  portuguese: ["tenta", "tentas", "tentam", "tento", "experimenta"],
+  russian: ["пытается", "пытаешься", "пытаетесь", "пробует", "пробуешь", "пытаюсь", "пробую"],
+  dutch: ["probeert", "probeer", "poogt", "tracht", "probeerde"],
+};
+
+// Only the adverbs that always say "once more": a "wieder" or "ancora" may
+// mean "back" or "still".
+const REPEAT_PHRASES: Record<string, readonly string[]> = {
+  english: ["again", "once more", "another time", "a second time"],
+  german: ["erneut", "noch einmal", "nochmal", "ein weiteres mal", "ein zweites mal", "abermals"],
+  french: ["de nouveau", "encore une fois", "à nouveau", "une seconde fois"],
+  spanish: ["de nuevo", "otra vez", "una vez más", "nuevamente"],
+  italian: ["di nuovo", "ancora una volta", "nuovamente", "una seconda volta"],
+  portuguese: ["de novo", "novamente", "outra vez", "mais uma vez"],
+  russian: ["снова", "опять", "ещё раз", "еще раз"],
+  dutch: ["opnieuw", "nog eens", "nogmaals", "weer eens"],
+};
+
+const hasPhrase = (text: string, phrases: readonly string[]) => {
+  const low = ` ${text.toLowerCase().replace(/[^\p{L}\p{M}'’\s-]/gu, " ").replace(/\s+/g, " ")} `;
+  return phrases.some((phrase) => low.includes(` ${phrase} `));
+};
+
+export function heroRetrySentences(
+  parts: readonly string[],
+  heroes: readonly { name: string; aliases?: readonly string[] }[],
+  language: string,
+  playerWords: readonly string[],
+): string[] {
+  const attempts = new Set(attemptEntries[language] ?? attemptEntries.english);
+  const repeats = REPEAT_PHRASES[language] ?? REPEAT_PHRASES.english;
+  const asked = playerWords.join(" ");
+  const askedRepeat = hasPhrase(asked, repeats);
+  const askedTry = asked.toLowerCase().split(/[^\p{L}\p{M}'’-]+/u).some((word) => attempts.has(word));
+  const deeds = heroDeedSentences(parts, heroes, language);
+  return deeds.filter((sentence, at) => {
+    if (hasPhrase(sentence, repeats)) {
+      return !askedRepeat;
+    }
+    const words = sentence.split(/\s+/).slice(1, 4).map((word) => bare(word).toLowerCase());
+    return at > 0 && !askedTry && words.some((word) => attempts.has(word));
+  });
+}

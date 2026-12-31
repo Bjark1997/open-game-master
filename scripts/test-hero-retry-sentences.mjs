@@ -1,0 +1,68 @@
+// Jan's rule (goal 0): the hero never acts unasked. After a deed the player
+// declared, the story tells that deed and what came of it, nothing more. A
+// second try of the hero's own ("Bjark versucht es erneut") after a result, or
+// an escalation after a failed deed ("Bjark versucht, sie aufzubrechen"), is a
+// new deed no player wrote: the server finds it by shape (the hero is the
+// subject, and the sentence is an attempt that follows the first deed or says
+// "again"), in the same way as the deeds of a turn of talk. The declared deed
+// itself, its result, the companions and what is only offered stay.
+import assert from "node:assert/strict";
+import { heroRetrySentences } from "../src/lib/dm/pc-speech-logic.ts";
+
+const BJARK = [{ name: "Bjark" }];
+const found = (language, text, said = ["Ich tue etwas."]) => heroRetrySentences([text], BJARK, language, said);
+
+// r65c turn 51: told as written there.
+const T51 = [
+  "Der schwere Steinriegel rutscht Bjarks Griff, als er ihn gegen die innere Kante stemmt. Statt sich festzuklemmen, gleitet die massive Platte zurück und prallt gegen die Wand.",
+  "Kael: \"Was zum Teufel war das?\"",
+  "Bjark versucht es erneut, aber der Stein gibt nicht nach. Er ist zu schwer, und die Öffnung zu unregelmäßig. Die Tür bleibt offen.",
+  "Was tut ihr?",
+].join("\n\n");
+// r65c turn 55.
+const T55 = [
+  "Bjark greift nach dem eisernen Deckel der Truhe. Die schwarzen Adern pulsieren schneller, als er die Beschläge berührt.",
+  "Die Truhe ist verschlossen. Bjark versucht, sie mit seinen Händen aufzubrechen, aber das Schloss hält stand. Er könnte es mit seinen Schmiedewerkzeugen versuchen.",
+  "Kael bleibt einen Schritt zurück. \"Pass auf\", warnt er leise.",
+  "Was tut ihr?",
+].join("\n\n");
+
+assert.deepEqual(found("german", T51, ["Ich schiebe den Riegel hinter uns vor die Tür."]), ["Bjark versucht es erneut, aber der Stein gibt nicht nach."]);
+assert.deepEqual(found("german", T55, ["Ich öffne die Truhe."]), ["Bjark versucht, sie mit seinen Händen aufzubrechen, aber das Schloss hält stand."]);
+
+// What stays: r65c turns 1 and 18, the declared deed and its result.
+assert.deepEqual(
+  found(
+    "german",
+    "Das schwache Licht lässt die Details in Schatten versinken. Bjark tastet die bröckelnde Steinplatte ab, aber sein Blick findet nichts.\n\nBjark wischt sich den Schweiß von der Stirn.\n\nKael seufzt leise.",
+    ["Ich sehe mich auf der Plattform um."],
+  ),
+  [],
+);
+assert.deepEqual(found("german", "Die Holztür knarrt leise, als Bjark sie vorsichtig zur Seite schiebt. Bevor er das Innere betritt, lauscht er.", ["Ich gehe zur nächsten Tür und öffne sie vorsichtig."]), []);
+// The declared try itself, as the first thing the hero does.
+assert.deepEqual(found("german", "Bjark versucht die Tür aufzudrücken. Das Holz klemmt.", ["Ich öffne die Tür."]), []);
+// A try as a first and only deed after a first sentence of the scene.
+assert.deepEqual(found("german", "Der Gang ist dunkel. Bjark versucht das Schloss zu knacken. Es klickt nicht.", ["Ich knacke das Schloss."]), []);
+// An offer is the GM giving the choice back, which is what is asked.
+assert.deepEqual(found("german", "Bjark greift nach dem Deckel. Er könnte es erneut versuchen. Was tut ihr?", ["Ich öffne die Truhe."]), []);
+assert.deepEqual(found("german", "Bjark zieht am Hebel. Du könntest es noch einmal versuchen.", ["Ich ziehe am Hebel."]), []);
+// A companion or another person trying again is theirs.
+assert.deepEqual(found("german", "Bjark zieht am Hebel. Kael versucht es erneut, aber der Hebel klemmt.", ["Ich ziehe am Hebel."]), []);
+// A quotation is never cut.
+assert.deepEqual(found("german", "Bjark zieht am Hebel. Kael murmelt: \"Bjark versucht es erneut.\"", ["Ich ziehe am Hebel."]), []);
+// The player asked for the second try: it is the declared deed.
+assert.deepEqual(found("german", "Bjark versucht es erneut, und der Hebel gibt nach.", ["Ich versuche es noch einmal."]), []);
+// Perception of the second kind is no try.
+assert.deepEqual(found("german", "Bjark zieht am Hebel. Bjark hört ein dumpfes Knacken.", ["Ich ziehe am Hebel."]), []);
+
+// The same shape in other languages.
+assert.equal(found("english", "Bjark pulls the lever. The stone does not move. Bjark tries again, but the lever holds.", ["I pull the lever."]).length, 1);
+assert.equal(found("english", "Bjark pulls the lever. The stone does not move. You try to break it with your bare hands.", ["I pull the lever."]).length, 1);
+assert.equal(found("english", "Bjark tries to pull the lever. It holds.", ["I pull the lever."]).length, 0);
+assert.equal(found("french", "Bjark tire le levier. Rien ne bouge. Bjark essaie de nouveau, mais le levier résiste.", ["Je tire le levier."]).length, 1);
+assert.equal(found("spanish", "Bjark tira de la palanca. Nada se mueve. Bjark lo intenta de nuevo, pero la palanca resiste.", ["Tiro de la palanca."]).length, 1);
+assert.equal(found("italian", "Bjark tira la leva. Niente si muove. Bjark prova di nuovo, ma la leva resiste.", ["Tiro la leva."]).length, 1);
+assert.equal(found("german", "Du ziehst am Hebel. Nichts rührt sich. Du versuchst es erneut, doch der Hebel hält.", ["Ich ziehe am Hebel."]).length, 1);
+
+console.log("test-hero-retry-sentences: ok");

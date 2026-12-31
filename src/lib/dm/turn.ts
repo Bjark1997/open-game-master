@@ -88,6 +88,7 @@ import {
   unmovedArrival,
   unmovedArrivalPrompt,
   talkedOnlyPrompt,
+  heroRetryPrompt,
   fellUntold,
   fellUntoldPrompt,
   passedTime,
@@ -109,7 +110,7 @@ import {
 } from "@/lib/dm/narration-tidy-logic";
 import { liveStateFor, readReply, readTurnEndInWords, registeringNames, ruledFor, turnOverFor } from "@/lib/dm/claims";
 import type { SpokenLine } from "@/lib/dm/speech";
-import { cutHeroLines, heroDeedSentences, writtenInEnglish } from "@/lib/dm/pc-speech-logic";
+import { cutHeroLines, heroDeedSentences, heroRetrySentences, writtenInEnglish } from "@/lib/dm/pc-speech-logic";
 import type { ToolError, ToolResult } from "@/lib/dm/tool-errors";
 import { undoneLine } from "@/lib/dm/refused-calls-logic";
 import { clearWatchAnswered, markWatchAnswered } from "@/lib/dm/held-call";
@@ -1433,7 +1434,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // Asked of every reply while the one send-back is unspent, so a retelling
     // another send-back asked for (a fight in words, a repeat, a plan aloud)
     // is held to it too (r63: the deed came in the second answer).
-    const heroActed = async (): Promise<{ name: string; quote: string } | null> => {
+    const heroActed = async (): Promise<{ name: string; quote: string; retry?: true } | null> => {
       if (turn.actor !== "ai" || finalCall || !toolsLeft || heroActNudged || inEncounter || !keptProse() || !rewriteFits(turn.createdAt)) {
         return null;
       }
@@ -1453,13 +1454,30 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       // players' lines decides here, never the server's own words for them.
       const heroes = sheets.filter((sheet) => !sheet.isCompanion && !aiPlaysSheet(campaign, sheet));
       const told = heroDeedSentences([narration], heroes.map((sheet) => ({ name: sheet.name })), campaign.gameSettings.tableLanguage, { gestures: false });
-      if (!told.length || !(await talkedOnce())) {
+      if (!told.length) {
         return null;
       }
-      const opens = textKey(told[0].split(/\s+/)[0] ?? "");
+      const talked = await talkedOnce();
+      // A turn with a declared deed: only a second try of the hero's own
+      // (again, or an escalation after the result) is sent back
+      // (pc-speech-logic.ts heroRetrySentences).
+      const own = talked
+        ? told
+        : heroRetrySentences(
+            [narration],
+            heroes.map((sheet) => ({ name: sheet.name })),
+            campaign.gameSettings.tableLanguage,
+            playerLinesSinceDm(campaignId)
+              .filter((line) => Date.parse(line.createdAt) <= Date.parse(turn.createdAt))
+              .map((line) => line.content),
+          );
+      if (!own.length) {
+        return null;
+      }
+      const opens = textKey(own[0].split(/\s+/)[0] ?? "");
       const named = heroes.find((sheet) => textKey(sheet.name.split(/\s+/)[0] ?? "") === opens);
       // A sentence in the second person ("Ihr tretet durch die Tür") tells the party.
-      return { name: named?.name ?? "the party", quote: told[0].replace(/[.!…]+$/u, "") };
+      return { name: named?.name ?? "the party", quote: own[0].replace(/[.!…]+$/u, ""), ...(talked ? {} : { retry: true as const }) };
     };
     // The checks the players asked for by name that nothing this turn has
     // rolled (issue 1219), counting the calls this reply sends that have not
@@ -2111,7 +2129,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
           tool_calls: echoedToolCalls,
         });
         answerRanAbove(fightOwnsFloor(campaignId), false);
-        turn.conversation.push({ role: "user", content: talkedOnlyPrompt(heroDeed.name, heroDeed.quote) });
+        turn.conversation.push({ role: "user", content: heroDeed.retry ? heroRetryPrompt(heroDeed.name, heroDeed.quote) : talkedOnlyPrompt(heroDeed.name, heroDeed.quote) });
         saveDmTurn(turn);
         continue;
       }
@@ -2708,7 +2726,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     if (heroOwed) {
       heroActNudged = attemptNudged = arrivalNudged = true;
       withdraw();
-      turn.conversation.push({ role: "user", content: talkedOnlyPrompt(heroOwed.name, heroOwed.quote) });
+      turn.conversation.push({ role: "user", content: heroOwed.retry ? heroRetryPrompt(heroOwed.name, heroOwed.quote) : talkedOnlyPrompt(heroOwed.name, heroOwed.quote) });
     } else if (deedOwed || asksOwed.length) {
       if (deedOwed) {
         attemptNudged = true;
@@ -2858,7 +2876,11 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // lines decides, as for the send-back (player-word.ts talkedForCut), never
     // the server's own words that may add the directive, so a declared deed is
     // never cut.
-    const heroDeeds = talkedForCut(campaignId) ? heroDeedSentences(cutParts, heroSheets.map((sheet) => ({ name: sheet.name })), tableLanguage) : [];
+    // After a declared deed the hero's second try of their own (again, an
+    // escalation) is cut the same way (pc-speech-logic.ts heroRetrySentences).
+    const heroDeeds = talkedForCut(campaignId)
+      ? heroDeedSentences(cutParts, heroSheets.map((sheet) => ({ name: sheet.name })), tableLanguage)
+      : heroRetrySentences(cutParts, heroSheets.map((sheet) => ({ name: sheet.name })), tableLanguage, playerWords);
     if (heroDeeds.length) {
       console.warn(`[dm-turn] turn ${turn.id}: cut ${heroDeeds.length} sentence(s) that told a player's character doing something their player only talked about`);
     }

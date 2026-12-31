@@ -1150,6 +1150,15 @@ export function talkedOnlyPrompt(who: string, quote: string): string {
   return `[System] Your narration has ${who} do something ("${said}"), but their player only talked, asked, suggested or agreed: no player line says it is done, so nothing is rolled, moved or struck for them. Tell the moment again without it and without anything that came of it (nothing opens, breaks, burns, clicks, is found or is felt in their hands because of it): let the companions answer in their own voices, with their own opinion (they may disagree), and the world react. Narrate no companion pushing, pulling or carrying them either. Then end by asking what the player decides.`;
 }
 
+// The send-back for a second try the narration has a player's character make
+// on their own after the deed their player declared ("tries again", an
+// escalation after a failed deed): only the declared deed and its result are
+// told, and what the hero does next is the player's to say.
+export function heroRetryPrompt(who: string, quote: string): string {
+  const said = quote.length > 140 ? `${quote.slice(0, 137)}...` : quote;
+  return `[System] Your narration has ${who} make a second try of their own ("${said}"): a try again, or a harder one after the deed failed. Their player declared one deed only, and ${who} never tries again, breaks, forces or escalates unasked. Tell the moment again with the declared deed and its result only, and without that second try or anything that came of it. Offer the next step as a choice to the player (what they could try) and end by asking what the player does.`;
+}
+
 export function unmovedArrivalPrompt(
   arrival: Extract<NarrationClaim, { kind: "arrived" }>,
   here: string,
