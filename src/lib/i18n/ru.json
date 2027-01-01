@@ -23752,6 +23752,8 @@
     "{name}'s long-term madness passes.": "Долгое безумие {name} проходит.",
     "{name} dismounts.": "{name} спешивается.",
     "Next round": "Следующий раунд",
+    "The fight is not waiting for the table.": "Бой не ждёт стол.",
+    "Only a player in this fight or the party lead can do that.": "Это может сделать только игрок этого боя или лидер группы.",
     "The fight could not go on.": "Бой не удалось продолжить.",
     "Every hero is down: play one more round.": "Все герои повержены: сыграть ещё один раунд.",
     "Every hero is down, and the fight waits for the table: press Next round to play one more round.": "Все герои повержены, бой ждёт стол: нажмите «Следующий раунд», чтобы сыграть ещё один раунд.",

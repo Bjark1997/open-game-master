@@ -15798,6 +15798,8 @@
     "{name}'s long-term madness passes.": "{name} karakterinin uzun süreli delilik hali geçer.",
     "{name} dismounts.": "{name} attan iner.",
     "Next round": "Sonraki tur",
+    "The fight is not waiting for the table.": "Savaş masayı beklemiyor.",
+    "Only a player in this fight or the party lead can do that.": "Bunu yalnızca bu savaştaki bir oyuncu ya da grup lideri yapabilir.",
     "The fight could not go on.": "Savaş devam edemedi.",
     "Every hero is down: play one more round.": "Tüm kahramanlar yerde: bir tur daha oyna.",
     "Every hero is down, and the fight waits for the table: press Next round to play one more round.": "Tüm kahramanlar yerde ve savaş masayı bekliyor: bir tur daha oynamak için «Sonraki tur» düğmesine basın.",

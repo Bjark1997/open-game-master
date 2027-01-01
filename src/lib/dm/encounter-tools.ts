@@ -3064,6 +3064,8 @@ function idledOut(campaign: Campaign, encounter: Encounter, rounds = IDLE_ROUNDS
       because,
       "cue-battle",
     );
+    // The hold is in the view now (fightHeld): every seat is sent it.
+    publishEncounter(campaign.id);
   }
   return true;
 }
@@ -3082,7 +3084,11 @@ export function releaseFightWait(campaignId: string, userId: string, steers: boo
   if (!seated && !steers) {
     return "Only a player in this fight or the party lead can do that.";
   }
-  clearIdle(encounter);
+  // One more round: the count starts at this round, so the hold comes back
+  // when the round turns over, not before.
+  encounter.legendary.idle = { since: encounter.round };
+  saveEncounter(encounter);
+  publishEncounter(campaign.id);
   wake(campaign, encounter);
   return null;
 }

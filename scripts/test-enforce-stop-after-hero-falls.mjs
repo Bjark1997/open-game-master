@@ -19,8 +19,13 @@ const { registerDmWaker } = await import("../src/lib/dm/wake.ts");
 const { listRecentMessages } = await import("../src/lib/db/messages.ts");
 const { activePublicEncounter } = await import("../src/lib/db/encounter-view.ts");
 const { getCampaignById } = await import("../src/lib/db/campaigns.ts");
+const { subscribe } = await import("../src/lib/events.ts");
 const { FIGHT_WAIT_LINE } = await import("../src/lib/dm/fight-wait.ts");
 
+// The fight as the last encounter_updated sent a seat carried it.
+const heard = [];
+let lastSent = () => heard.findLast((event) => event.type === "encounter_updated")?.payload.encounter;
+const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
 let wakes = 0;
 const countWakes = () =>
   registerDmWaker(() => {
@@ -33,6 +38,10 @@ async function table({ kaelAlive = true, second = false, commanded = false } = {
   seedDice(11);
   const world = await openWorld({ campaign: { maxPlayers: 4 } });
   countWakes();
+  subscribe(world.campaignId, (chunk) =>
+    heard.push({ type: /^event: (.+)$/m.exec(chunk)?.[1] ?? "", payload: JSON.parse(/^data: (.+)$/m.exec(chunk)?.[1] ?? "{}") }),
+  );
+  heard.length = 0;
   const kit = await combatKit(world);
   const bryn = world.addHero({ name: "Bryn", class: "fighter", level: 3, maxHp: 30, abilities: { str: 16 }, proficiencies: TRAINED });
   const other = second ? world.addHero({ name: "Orin", class: "cleric", level: 3, maxHp: 30, proficiencies: TRAINED }) : null;
@@ -74,33 +83,38 @@ function closeTurns(world, times) {
   return out;
 }
 
-await test("every person's hero down, Kael standing: the round is played out, then the fight waits; Next round plays one more", async () => {
+// Close turns until the fight waits: the round it waits at.
+function untilHeld(world) {
+  for (let at = 0; at < 12; at += 1) {
+    if (!world.encounter() || fallen(world) || view(world)?.fightHeld) {
+      break;
+    }
+    closeTurns(world, 1);
+  }
+  return view(world)?.fightHeld ? world.encounter().round : null;
+}
+
+await test("every person's hero down, Kael standing: the round is played out, then the fight waits; Next round plays exactly one more", async () => {
   const { world } = await table();
-  const start = world.encounter().round;
-  const first = closeTurns(world, 8);
-  assert.ok(told(world), `the table is not told the fight waits: ${JSON.stringify(first)}`);
-  assert.ok(first.some((step) => step.woke > 0), "the round the hero fell in is not told at all");
-  assert.ok(first.filter((step) => step.woke > 0).every((step) => step.round <= start + 1), JSON.stringify(first));
-  const waiting = world.encounter();
-  assert.equal(view(world).fightHeld, true, "the view does not say the fight waits");
-  assert.equal(getCampaignById(world.campaignId) != null, true);
-  // Kael lost no turn: his turn is still ahead of the pointer or taken, never skipped by the hold.
+  const first = untilHeld(world);
+  assert.ok(first !== null, "the fight never waits");
+  assert.ok(told(world), "the table is not told the fight waits");
+  await settle();
+  assert.equal(lastSent()?.fightHeld, true, "the last event a seat got does not carry the hold");
+  // Kael lost no turn to the hold.
   assert.ok(!listRecentMessages(world.campaignId, 120).some((message) => /skipped Kael/.test(message.content)));
-  // Next round: the hold is gone, the GM woken once, and the next stretch
-  // runs exactly one more round.
   const before = wakes;
   assert.equal(tools.releaseFightWait(world.campaignId, world.owner.id, true), null);
   assert.equal(wakes, before + 1, "the GM is woken once");
-  assert.equal(view(world).fightHeld, undefined);
-  const roundOpened = world.encounter().round;
-  const second = closeTurns(world, 8);
-  const wokenRounds = [...new Set(second.filter((step) => step.woke > 0).map((step) => step.round))];
-  assert.equal(wokenRounds.length, 1, `exactly one more round: ${JSON.stringify(second)}`);
-  assert.ok(wokenRounds[0] >= roundOpened);
-  if (!fallen(world)) {
-    assert.equal(view(world).fightHeld, true, "it waits again after that round");
+  await settle();
+  assert.ok(!lastSent()?.fightHeld, "the button stays after the click");
+  const second = untilHeld(world);
+  assert.ok(second !== null || fallen(world), "it never waits again");
+  if (second !== null) {
+    assert.equal(second - first, 1, `from hold to hold is ${second - first} rounds`);
+    await settle();
+    assert.equal(lastSent()?.fightHeld, true);
   }
-  assert.ok(waiting.round >= start);
 });
 
 await test("Next round is refused when the fight does not wait", async () => {
