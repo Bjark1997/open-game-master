@@ -142,4 +142,46 @@ for (const [language, text] of [
   assert.deepEqual(heroDeedSentences([text], names, language, { gestures: false }), [], `${language}: a gesture asks no retelling: ${text}`);
 }
 
+// A player who only looked (r74 Zug 5, "Erst schauen wir uns um"): what the
+// hero sees, counts, examines or where he stands is the look itself; what he
+// does beyond it (searching, taking, opening, moving a thing) is a deed, and a
+// second verb joined to a look is one too. Only with { looks: true }.
+const looked = (language, text, names = BJARK) => heroDeedSentences([text], names, language, { gestures: false, looks: true });
+for (const [language, text] of [
+  ["german", "Bjark schaut sich in der Halle um."],
+  ["german", "Bjark betrachtet das Loch in der Wand."],
+  ["german", "Ihr steht in einer hohen Halle."],
+  ["german", "Bjark zählt vier Tote am Tor."],
+  ["german", "Bjark entdeckt eine Falltür unter dem Teppich."],
+  ["german", "Bjark wirft einen Blick in die Kammer."],
+  ["german", "Bjark sieht sich um und sieht zwei Wachen."],
+  ["english", "Bjark looks around the hall."],
+  ["english", "You stand in a tall hall."],
+  ["english", "Bjark takes a look at the hole in the wall."],
+  ["french", "Bjark regarde autour de lui."],
+  ["french", "Vous êtes dans une haute salle."],
+  ["spanish", "Bjark observa la sala."],
+  ["italian", "Bjark guarda la stanza."],
+  ["russian", "Бьярк осматривает зал."],
+]) {
+  const names = language === "russian" ? [{ name: "Бьярк" }] : BJARK;
+  assert.deepEqual(looked(language, text, names), [], `${language}: a look is no deed when only looked: ${text}`);
+}
+for (const [language, text] of [
+  ["german", "Bjark knickt vor den Toten hin und durchwühlt die Taschen der Wachen."],
+  ["german", "Bjark schaut sich um und nimmt den Ring."],
+  ["german", "Bjark öffnet die Truhe."],
+  ["german", "Bjark steht auf und tritt an die Truhe."],
+  ["german", "Bjark schiebt die Kiste beiseite."],
+  ["english", "Bjark looks around and takes the ring."],
+  ["english", "Bjark rifles through the guards' pockets."],
+  ["french", "Bjark regarde autour de lui et prend l'anneau."],
+  ["french", "Bjark fouille les poches des gardes."],
+  ["spanish", "Bjark registra los bolsillos de los guardias."],
+]) {
+  assert.equal(looked(language, text).length, 1, `${language}: a deed beyond the look stays a deed: ${text}`);
+}
+// Without the option nothing changes: a look around is the hero's deed.
+assert.equal(cut("german", "Bjark schaut sich in der Halle um.").length, 1);
+
 console.log("test-hero-deed-sentences: ok");

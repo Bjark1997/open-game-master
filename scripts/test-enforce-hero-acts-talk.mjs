@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 import { openWorld } from "./lib/enforce-world.mjs";
 import { suite } from "./lib/enforce-harness.mjs";
-import { aiEngine, fakeModel, reply } from "./lib/enforce-narrator.mjs";
+import { aiEngine, call, fakeModel, reply } from "./lib/enforce-narrator.mjs";
 
 const { test, finish } = suite("test-enforce-hero-acts-talk");
 const world = await openWorld({ gameSettings: { tableLanguage: "german", ttsEnabled: false, narrationGuard: true } });
@@ -133,6 +133,83 @@ await test("the gate's refusal tells the model plainly not to narrate the hero's
   assert.match(text, /do not narrate Bjark doing, finding, taking, entering/);
   assert.match(text, /only proposed/);
   assert.match(text, /end by asking what the player does/);
+});
+
+// r74 Zug 5: "Erst schauen wir uns um." was read as a look (looks true): the
+// hero's further deed (searching the pockets) passed, because a look counted
+// as a declared deed and only a repeat was checked. Now only what goes beyond
+// the look is sent back (once, with its own text) and cut when it stays.
+const LOOK = { ...TALK, looks: true };
+const { lookedOnlyPrompt } = await import("../src/lib/dm/engine-boundary.ts");
+const sentBack = () => model.requests.filter((r) => r.messages.some((m) => String(m.content ?? "").startsWith("[System] Your narration has Bjark do something beyond looking"))).length;
+const LOOKS = {
+  german: ["Na gut, du hast recht. Erst schauen wir uns um.", "Bjark knickt vor den Toten hin und durchwühlt die Taschen der Wachen", "Ihr steht in einer hohen Halle. Vier Wachen liegen reglos am Tor.", "Vier Wachen liegen reglos am Tor, die Taschen bleiben ungeöffnet. Was tust du, Bjark?"],
+  english: ["Fine, you are right. First I will look around.", "Bjark kneels by the dead and rifles through the guards' pockets", "You stand in a tall hall. Four guards lie still by the gate.", "Four guards lie still by the gate. What do you do, Bjark?"],
+  french: ["D'accord, tu as raison. D'abord je regarde autour de moi.", "Bjark s'agenouille près des morts et fouille les poches des gardes", "Vous êtes dans une haute salle. Quatre gardes gisent près de la porte.", "Quatre gardes gisent près de la porte. Que fais-tu, Bjark ?"],
+};
+for (const [language, [line, deed, seen, again]] of Object.entries(LOOKS)) {
+  await test(`${language}: a look only: the deed beyond it is sent back once with its own text; what he sees stands`, async () => {
+    scene(language);
+    model.words([LOOK]);
+    model.script([reply({ text: `${seen} ${deed}.` }), reply({ text: again })]);
+    model.claims([]);
+    const dm = await model.turn(world, spokenLine(line), hero.id, hero.userId);
+    assert.ok(sentBack() >= 1, "sent back with the look-only text");
+    assert.equal(lastSystem(), lookedOnlyPrompt("Bjark", deed));
+    assert.ok(!dm?.content.includes(deed.slice(0, 20)), dm?.content);
+    assert.ok(dm?.content.includes(again.slice(0, 20)), dm?.content);
+  });
+}
+
+await test("a look only: what the hero sees is never sent back", async () => {
+  for (const seen of [
+    "Bjark schaut sich in der Halle um. Vier Wachen liegen reglos am Tor.",
+    "Bjark betrachtet das Loch in der Wand. Kalte Luft zieht heraus.",
+    "Ihr steht in einer hohen Halle. Staub liegt auf dem Boden.",
+  ]) {
+    scene("german");
+    model.words([LOOK]);
+    model.script([reply({ text: seen })]);
+    model.claims([]);
+    const dm = await model.turn(world, spokenLine("Erst schauen wir uns um."), hero.id, hero.userId);
+    assert.equal(sentBack(), 0, `no send-back for: ${seen}`);
+    assert.ok(dm?.content.includes(seen.slice(0, 20)), dm?.content);
+  }
+});
+
+await test("a look only: the deed in the second answer is cut, never sent back twice", async () => {
+  scene("german");
+  model.words([LOOK]);
+  const deed = "Bjark knickt vor den Toten hin und durchwühlt die Taschen der Wachen";
+  model.script([reply({ text: `${deed}. Kael wartet.` }), reply({ text: `Ihr steht vor den Toten. ${deed}. Kael wartet am Tor und sieht sich um.` })]);
+  model.claims([]);
+  const dm = await model.turn(world, spokenLine("Erst schauen wir uns um."), hero.id, hero.userId);
+  assert.ok(sentBack() >= 1);
+  assert.ok(!dm?.content.includes("durchwühlt"), dm?.content);
+  assert.ok(dm?.content.includes("Kael wartet am Tor"), dm?.content);
+});
+
+await test("a declared search stands; so does a find after a roll", async () => {
+  // Declared: the reading finds an act, so nothing is sent back.
+  updateGameSettings(world.campaignId, { tableLanguage: "german" });
+  world.say("dm", "Zwei Wachen liegen vor dem Tor.");
+  model.words([DO]);
+  const mine = "Bjark knickt vor den Toten hin und durchwühlt die Taschen der Wachen";
+  model.script([reply({ text: `${mine}. Er findet einen Schlüssel.` })]);
+  model.claims([]);
+  let dm = await model.turn(world, spokenLine("Ich durchsuche die Taschen."), hero.id, hero.userId);
+  assert.ok(dm?.content.includes("durchwühlt"), dm?.content);
+  // A look with a roll asked for: the find after the roll is not discarded.
+  scene("german");
+  model.words([LOOK]);
+  model.script([
+    reply({ text: "", calls: [call("request_roll", { kind: "skill_check", characterId: hero.id, skill: "perception", dc: 5, reason: "Suche" })] }),
+    reply({ text: "Bjark entdeckt einen Schlüssel unter dem Teppich und durchwühlt die Taschen der Wachen." }),
+  ]);
+  model.claims([]);
+  dm = await model.turn(world, spokenLine("Ich schaue mich genau um."), hero.id, hero.userId);
+  assert.equal(sentBack(), 0, "no look-only send-back after a roll");
+  assert.ok(dm?.content.includes("Schlüssel"), dm?.content);
 });
 
 model.close();

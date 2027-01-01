@@ -623,6 +623,34 @@ const PERCEIVE_WORDS: Record<string, readonly string[]> = {
   dutch: ["ziet", "zie", "zien", "hoort", "hoor", "horen", "voelt", "voel", "ruikt", "merkt"],
 };
 
+// For a player who only looked (heroDeedSentences { looks: true }): the verbs
+// of looking at, examining, counting, discovering and of where the hero stands
+// are the look itself, as the perceiving verbs above are. A search, a take, an
+// opening or a moving of a thing is not here: that stays the hero's deed.
+const LOOK_WORDS: Record<string, readonly string[]> = {
+  english: ["look", "looks", "looked", "watch", "watches", "watched", "examine", "examines", "examined", "study", "studies", "studied", "inspect", "inspects", "inspected", "regard", "regards", "count", "counts", "counted", "spot", "spots", "spotted", "discover", "discovers", "discovered", "gaze", "gazes", "gazed", "glance", "glances", "glanced", "stand", "stands", "stood", "is", "are", "was", "were"],
+  german: ["schaut", "schaust", "schauen", "blickt", "blickst", "betrachtet", "betrachtest", "untersucht", "untersuchst", "zählt", "zählst", "entdeckt", "entdeckst", "erkundet", "erkundest", "mustert", "musterst", "beobachtet", "beobachtest", "steht", "stehst", "seid", "ist", "bist", "befindet", "befindest"],
+  french: ["regarde", "regardes", "regardez", "observe", "observes", "observez", "examine", "examines", "examinez", "compte", "comptes", "comptez", "découvre", "découvres", "découvrez", "est", "es", "êtes", "reste", "restes", "restez"],
+  spanish: ["miras", "mira", "miráis", "observas", "observa", "observáis", "examinas", "examina", "examináis", "cuentas", "cuenta", "descubres", "descubre", "estás", "está", "estáis", "encuentras", "encuentra"],
+  italian: ["guardi", "guarda", "guardate", "osservi", "osserva", "osservate", "esamini", "esamina", "esaminate", "conti", "conta", "scopri", "scopre", "sei", "è", "siete", "stai", "sta", "trovi", "trova"],
+  portuguese: ["olhas", "olha", "observas", "observa", "examinas", "examina", "contas", "conta", "descobres", "descobre", "estás", "está"],
+  russian: ["смотришь", "смотрит", "смотрите", "осматриваешь", "осматривает", "осматриваете", "осматриваешься", "осматривается", "осматриваетесь", "рассматриваешь", "рассматривает", "рассматриваете", "стоишь", "стоит", "стоите", "находишься", "находится", "находитесь"],
+  dutch: ["kijkt", "kijk", "kijken", "bekijkt", "bekijk", "onderzoekt", "telt", "ontdekt", "staat", "bent", "is", "bevindt"],
+};
+// "Bjark wirft einen Blick in die Kammer", "takes a look": a verb of giving or
+// throwing with a noun of the look after it.
+const GLANCE_VERBS: Record<string, readonly string[]> = {
+  english: ["take", "takes", "took", "cast", "casts", "give", "gives", "throw", "throws"],
+  german: ["wirft", "wirfst", "werft"],
+  french: ["jette", "jettes", "jetez"],
+  spanish: ["echas", "echa", "lanzas", "lanza"],
+  italian: ["getti", "getta", "dai", "dà"],
+  russian: ["бросаешь", "бросает", "бросаете"],
+};
+const GLANCE_NOUNS = new Set(["look", "glance", "peek", "blick", "blicke", "regard", "coup", "vistazo", "mirada", "occhiata", "sguardo", "взгляд"]);
+// A standing up ("Bjark steht auf") is a movement, not where he stands.
+const STANDS_UP = new Set(["auf", "up", "debout"]);
+
 // What makes a perception the hero's deed after all (third review of r63):
 // a joining word followed by a second verb the hero carries on ("You feel
 // along the wall and find a lever"), never by a second thing heard or seen
@@ -658,7 +686,7 @@ const CARRIED_ENDING: Record<string, RegExp> = {
 
 // Whether a word of the sentence after its verb joins a second deed the hero
 // carries on, read from `from` (the token after the verb).
-function joinsDeed(tokens: readonly string[], from: number, language: string, secondPerson: boolean): boolean {
+function joinsDeed(tokens: readonly string[], from: number, language: string, secondPerson: boolean, spare?: ReadonlySet<string>): boolean {
   for (let index = from; index < tokens.length - 1; index++) {
     if (!JOINS_DEED.test(bare(tokens[index]))) {
       continue;
@@ -679,6 +707,10 @@ function joinsDeed(tokens: readonly string[], from: number, language: string, se
     }
     const ending = CARRIED_ENDING[language];
     if (ending && !ending.test(word.toLowerCase())) {
+      continue;
+    }
+    // A second look joined to the look ("schaut sich um und sieht zwei Wachen").
+    if (spare?.has(word.toLowerCase())) {
       continue;
     }
     if (language === "english" && secondPerson && /[^s]s$/u.test(word.toLowerCase())) {
@@ -712,9 +744,12 @@ export function heroDeedSentences(
   parts: readonly string[],
   heroes: readonly { name: string; aliases?: readonly string[] }[],
   language: string,
-  { gestures = true }: { gestures?: boolean } = {},
+  { gestures = true, looks = false }: { gestures?: boolean; looks?: boolean } = {},
 ): string[] {
   const perceives = new Set(PERCEIVE_WORDS[language] ?? []);
+  // Only looks: the verbs of looking and of where the hero stands are not deeds either.
+  const lookVerbs = new Set(looks ? [...perceives, ...(LOOK_WORDS[language] ?? [])] : []);
+  const glances = new Set(looks ? (GLANCE_VERBS[language] ?? []) : []);
   const gestured = new Set(gestures ? [] : (GESTURE_WORDS[language] ?? []));
   const names = new Set(
     heroes.flatMap((hero) => [hero.name.trim().split(/\s+/)[0], ...(hero.aliases ?? [])]).filter(Boolean).map((name) => name.toLowerCase()),
@@ -773,7 +808,15 @@ export function heroDeedSentences(
       const verb = bare(tokens[verbAt] ?? "").toLowerCase();
       const after = bare(tokens[verbAt + 1] ?? "").toLowerCase();
       const looksAround = REFLEXIVE.has(after) && tokens.slice(verbAt + 2).some((word) => LOOKS_AROUND.has(bare(word).toLowerCase()));
-      if ((perceives.has(verb) && !joinsDeed(tokens, verbAt + 1, language, second.has(first) || clitic?.clitics.includes(first) === true) && !looksAround) || gestured.has(verb)) {
+      const speaker = second.has(first) || clitic?.clitics.includes(first) === true;
+      if ((perceives.has(verb) && !joinsDeed(tokens, verbAt + 1, language, speaker) && !looksAround) || gestured.has(verb)) {
+        continue;
+      }
+      if (
+        looks &&
+        ((lookVerbs.has(verb) && !STANDS_UP.has(after) && !joinsDeed(tokens, verbAt + 1, language, speaker, lookVerbs)) ||
+          (glances.has(verb) && tokens.slice(verbAt + 1, verbAt + 4).some((word) => GLANCE_NOUNS.has(bare(word).toLowerCase()))))
+      ) {
         continue;
       }
       found.push(sentence);

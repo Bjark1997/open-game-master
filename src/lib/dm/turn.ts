@@ -89,6 +89,7 @@ import {
   unmovedArrivalPrompt,
   talkedOnlyPrompt,
   heroRetryPrompt,
+  lookedOnlyPrompt,
   fellUntold,
   fellUntoldPrompt,
   passedTime,
@@ -119,7 +120,7 @@ import { resumeBackstop } from "@/lib/dm/backstop-resume";
 import { aiPlaysSheet } from "@/lib/dm/companion-command";
 import { personRunsTable } from "@/lib/dm/enemies-due";
 import { beatClosedUnasked } from "@/lib/dm/ai-gate";
-import { declaredAttackWords, playerOnlyTalked, playerOnlyTalkedRead, talkedHeroes, moveHeldOff, moveUnstated, playerDeclaresDeedInWords, playerEndsTurnInWords, prepareWordFor, snapshotAsksOnly, keptTalkReading, startTalkRead, talkedForCut, withoutLookedGains, wordsSnapshot } from "@/lib/dm/player-word";
+import { declaredAttackWords, playerOnlyLooked, playerOnlyTalked, playerOnlyTalkedRead, talkedHeroes, moveHeldOff, moveUnstated, playerDeclaresDeedInWords, playerEndsTurnInWords, prepareWordFor, snapshotAsksOnly, keptTalkReading, startTalkRead, talkedForCut, withoutLookedGains, wordsSnapshot } from "@/lib/dm/player-word";
 import { declaredAttackPrompt, declaredTurnPrompt } from "@/lib/dm/turn-end-words-logic";
 import {
   narratorKeepsPromptStart,
@@ -1434,7 +1435,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
     // Asked of every reply while the one send-back is unspent, so a retelling
     // another send-back asked for (a fight in words, a repeat, a plan aloud)
     // is held to it too (r63: the deed came in the second answer).
-    const heroActed = async (): Promise<{ name: string; quote: string; retry?: true } | null> => {
+    const heroActed = async (): Promise<{ name: string; quote: string; retry?: true; look?: true } | null> => {
       if (turn.actor !== "ai" || finalCall || !toolsLeft || heroActNudged || inEncounter || !keptProse() || !rewriteFits(turn.createdAt)) {
         return null;
       }
@@ -1458,6 +1459,12 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
         return null;
       }
       const talked = await talkedOnce();
+      // A turn whose lines only look (and nothing was rolled: a find after a
+      // roll stands): what the hero does beyond the look was not declared.
+      const toldBeyondLook =
+        !talked && !turn.rollIds.length && !structuredCalls.some((sent) => sent.name === "request_roll") && playerOnlyLooked(campaignId)
+          ? heroDeedSentences([narration], heroes.map((sheet) => ({ name: sheet.name })), campaign.gameSettings.tableLanguage, { gestures: false, looks: true })
+          : [];
       // A turn with a declared deed: only a second try of the hero's own
       // (again, or an escalation after the result) is sent back
       // (pc-speech-logic.ts heroRetrySentences).
@@ -1466,7 +1473,9 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
         .map((line) => line.content);
       const own = talked
         ? told
-        : heroRetrySentences(
+        : toldBeyondLook.length
+          ? toldBeyondLook
+          : heroRetrySentences(
             [narration],
             heroes.map((sheet) => ({ name: sheet.name })),
             campaign.gameSettings.tableLanguage,
@@ -1481,7 +1490,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       const opens = textKey(own[0].split(/\s+/)[0] ?? "");
       const named = heroes.find((sheet) => textKey(sheet.name.split(/\s+/)[0] ?? "") === opens);
       // A sentence in the second person ("Ihr tretet durch die Tür") tells the party.
-      return { name: named?.name ?? "the party", quote: own[0].replace(/[.!…]+$/u, ""), ...(talked ? {} : { retry: true as const }) };
+      return { name: named?.name ?? "the party", quote: own[0].replace(/[.!…]+$/u, ""), ...(talked ? {} : toldBeyondLook.length ? { look: true as const } : { retry: true as const }) };
     };
     // The checks the players asked for by name that nothing this turn has
     // rolled (issue 1219), counting the calls this reply sends that have not
@@ -2140,7 +2149,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
           tool_calls: echoedToolCalls,
         });
         answerRanAbove(fightOwnsFloor(campaignId), false);
-        turn.conversation.push({ role: "user", content: heroDeed.retry ? heroRetryPrompt(heroDeed.name, heroDeed.quote) : talkedOnlyPrompt(heroDeed.name, heroDeed.quote) });
+        turn.conversation.push({ role: "user", content: heroDeed.look ? lookedOnlyPrompt(heroDeed.name, heroDeed.quote) : heroDeed.retry ? heroRetryPrompt(heroDeed.name, heroDeed.quote) : talkedOnlyPrompt(heroDeed.name, heroDeed.quote) });
         saveDmTurn(turn);
         continue;
       }
@@ -2740,7 +2749,7 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
         attemptNudged = arrivalNudged = true;
       }
       withdraw();
-      turn.conversation.push({ role: "user", content: heroOwed.retry ? heroRetryPrompt(heroOwed.name, heroOwed.quote) : talkedOnlyPrompt(heroOwed.name, heroOwed.quote) });
+      turn.conversation.push({ role: "user", content: heroOwed.look ? lookedOnlyPrompt(heroOwed.name, heroOwed.quote) : heroOwed.retry ? heroRetryPrompt(heroOwed.name, heroOwed.quote) : talkedOnlyPrompt(heroOwed.name, heroOwed.quote) });
     } else if (deedOwed || asksOwed.length) {
       if (deedOwed) {
         attemptNudged = true;
@@ -2902,9 +2911,19 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       const cuts = heroRetrySentences(cutParts, heroSheets.map((sheet) => ({ name: sheet.name })), tableLanguage, playerWords);
       return cutParts.some((part) => withoutSentences(part, cuts).trim()) ? cuts : [];
     };
+    // A turn whose lines only looked (nothing rolled, no fight): the look
+    // stands, a deed beyond it is cut; never a perception, never a find after
+    // a roll (player-word.ts playerOnlyLooked).
+    const lookCut = (): string[] => {
+      if (turn.rollIds.length || getActiveEncounter(campaignId) || calledToolNames(turn.conversation).some((name) => ENCOUNTER_NAMES.has(name)) || !playerOnlyLooked(campaignId)) {
+        return [];
+      }
+      const cuts = heroDeedSentences(cutParts, heroSheets.map((sheet) => ({ name: sheet.name })), tableLanguage, { looks: true });
+      return cutParts.some((part) => withoutSentences(part, cuts).trim()) ? cuts : [];
+    };
     const heroDeeds = talkedForCut(campaignId)
       ? heroDeedSentences(cutParts, heroSheets.map((sheet) => ({ name: sheet.name })), tableLanguage)
-      : retryCut();
+      : lookCut().concat(retryCut());
     if (heroDeeds.length) {
       console.warn(`[dm-turn] turn ${turn.id}: cut ${heroDeeds.length} sentence(s) that told a player's character doing something their player only talked about`);
     }
