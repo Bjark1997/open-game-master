@@ -862,17 +862,6 @@ export function talkedForCut(campaignId: string): boolean {
   return english(found.campaign) && bareProposal(found.lines);
 }
 
-// Whether the one kept reading of the players' lines finds a look and nothing
-// else they do: no act, attack, move, purchase or end of turn. What the hero
-// does beyond the look (searching, a hand on a thing) is not declared (r74
-// Zug 5: "Erst schauen wir uns um", and the narration searched the guards'
-// pockets). Unknown is false; no read is started.
-export function playerOnlyLooked(campaignId: string): boolean {
-  const found = talkLines(campaignId);
-  const reading = found ? keptWordReading(found.campaign, found.text) : null;
-  return Boolean(reading?.looks && declaresNoDeed({ ...reading, looks: false }));
-}
-
 // Whether the players only talked, reading their lines now when no reading is
 // kept: the one shared, kept read every gate uses (a turn pays for it once),
 // asked here only after the narration told a deed for a hero.

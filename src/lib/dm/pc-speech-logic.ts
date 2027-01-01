@@ -32,7 +32,6 @@ import { searchWords, tableLowerCase, textKey } from "../language/text-logic.ts"
 import { QUOTE, quotedText } from "./quote-logic.ts";
 import { withoutSentences } from "./claims-logic.ts";
 import type { SpokenLine } from "./speech.ts";
-import { tellsDeedBeyondLook } from "@/lib/dm/look-deeds-logic";
 
 const STEM = 5;
 
@@ -713,7 +712,7 @@ export function heroDeedSentences(
   parts: readonly string[],
   heroes: readonly { name: string; aliases?: readonly string[] }[],
   language: string,
-  { gestures = true, looks = false }: { gestures?: boolean; looks?: boolean } = {},
+  { gestures = true }: { gestures?: boolean } = {},
 ): string[] {
   const perceives = new Set(PERCEIVE_WORDS[language] ?? []);
   const gestured = new Set(gestures ? [] : (GESTURE_WORDS[language] ?? []));
@@ -773,17 +772,6 @@ export function heroDeedSentences(
       const verbAt = clitic?.clitics.includes(first) ? 1 : at;
       const verb = bare(tokens[verbAt] ?? "").toLowerCase();
       const after = bare(tokens[verbAt + 1] ?? "").toLowerCase();
-      // A player who only looked: only a clear deed beyond the look is the
-      // hero's (look-deeds-logic.ts); a look, a perception, a place, a word
-      // that list does not know stays. The sentence after a spared look may
-      // open on a pronoun ("Bjark schaut sich um. Er nimmt den Ring.").
-      if (looks) {
-        if (tellsDeedBeyondLook(tokens, verbAt, language)) {
-          found.push(sentence);
-        }
-        cutEnd = end;
-        continue;
-      }
       const looksAround = REFLEXIVE.has(after) && tokens.slice(verbAt + 2).some((word) => LOOKS_AROUND.has(bare(word).toLowerCase()));
       if ((perceives.has(verb) && !joinsDeed(tokens, verbAt + 1, language, second.has(first) || clitic?.clitics.includes(first) === true) && !looksAround) || gestured.has(verb)) {
         continue;

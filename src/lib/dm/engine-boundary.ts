@@ -1171,13 +1171,6 @@ export function talkedOnlyPrompt(who: string, quote: string): string {
   return `[System] Your narration has ${who} do something ("${said}"), but their player only talked, asked, suggested or agreed: no player line says it is done, so nothing is rolled, moved or struck for them. Tell the moment again without it and without anything that came of it (nothing opens, breaks, burns, clicks, is found or is felt in their hands because of it): let the companions answer in their own voices, with their own opinion (they may disagree), and the world react. Narrate no companion pushing, pulling or carrying them either. Then end by asking what the player decides.`;
 }
 
-// The send-back for a hero's deed beyond a look: the player only looked
-// around (r74 Zug 5, "Erst schauen wir uns um" -> the pockets searched).
-export function lookedOnlyPrompt(who: string, quote: string): string {
-  const said = quote.length > 140 ? `${quote.slice(0, 137)}...` : quote;
-  return `[System] Your narration has ${who} do something beyond looking ("${said}"), but their player only looked: tell what they see, nothing more. No further deed for ${who}: nothing is searched, taken, opened, moved or touched, and nothing is found that a search or a check would bring. Tell the moment again with only what can be seen at a glance, let the companions answer in their own voices, and end by asking what the player does.`;
-}
-
 // The send-back for a second try the narration has a player's character make
 // on their own after the deed their player declared ("tries again", an
 // escalation after a failed deed): only the declared deed and its result are
