@@ -17,6 +17,7 @@ import { formPlaceholder } from "@/lib/placeholders";
 import { currentPhase } from "@/lib/bestiary/phase-logic";
 import { seatIdentity } from "@/lib/enemy-identity-logic";
 import { dmPlaysTurn } from "@/lib/dm/companion-command";
+import { fightWaitsForTable } from "@/lib/dm/fight-wait";
 import { aiRunsTestTable } from "@/lib/workshop/test-seats-logic";
 import { answerLabel, critTurnsNormal, heaviestHit, hitIdOf, openHits, reactedLate, type LastHit } from "@/lib/dm/last-hit";
 import { conditionNote, conditionNoteLine, namesLookup } from "@/lib/battlemap/condition-notes";
@@ -64,6 +65,9 @@ export type PublicEncounter = {
   // Every view: the floor is held for the enemies' turns, which a hold for
   // table talk wrapping the fight's floor (held responses) is not.
   enemyTurns?: boolean;
+  // Every view: every hero a person plays is down and the fight waits for the
+  // table's Next round (src/lib/dm/fight-wait.ts).
+  fightHeld?: boolean;
   // DM view only: an AI companion is up, and nobody at the table holds it.
   companionTurn?: { id: string; name: string };
   // The creatures taken out of this fight that can still be put back
@@ -364,6 +368,8 @@ function actingView(encounter: Encounter, hidden: Set<string>, showNumbers: bool
     acting: enemiesFirst ? { id: "", name: ENEMY_TURN_NAME } : pointer,
     // Every view: the floor is held for the enemies' turns.
     ...(enemiesFirst ? { enemyTurns: true } : {}),
+    // Every view: the fight waits for the table's "Next round" (fight-wait.ts).
+    ...(waitsForTable(encounter) ? { fightHeld: true } : {}),
     ...(enemiesFirst && pointer ? { upNext: pointer } : {}),
     ...(enemiesFirst ? { enemiesUp: owner.enemies.filter((id) => showNumbers || !hidden.has(id)) } : {}),
     ...(encounter.legendary.heldMove ? { turnHeld: { characterId: encounter.legendary.heldMove.characterId, watcher: encounter.legendary.heldMove.watcher } } : {}),
@@ -642,6 +648,11 @@ function sidesView(encounter: Encounter, enemies: EncounterEnemy[], hidden: Set<
     note("enemy", enemy.id, enemy);
   }
   return Object.keys(sides).length ? { sides } : {};
+}
+
+function waitsForTable(encounter: Encounter): boolean {
+  const campaign = getCampaignById(encounter.campaignId);
+  return Boolean(campaign && fightWaitsForTable(campaign, encounter));
 }
 
 // What the person running the fight is waiting on: the rolls so far while

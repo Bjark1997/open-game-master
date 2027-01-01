@@ -51,6 +51,25 @@ export function FloorBanners({
   // The End Turn is in and the move waits on a watcher's stop.
   const held = useTurnHeld(encounter);
 
+  // Every hero a person plays is down and the fight waits: Next round plays
+  // one more (src/lib/dm/fight-wait.ts).
+  const [nexting, setNexting] = useState(false);
+  async function nextRound() {
+    setNexting(true);
+    setRefusal("");
+    try {
+      const response = await fetch(`/api/campaigns/${campaignId}/encounter/next-round`, { method: "POST" });
+      if (!response.ok) {
+        const data = (await response.json().catch(() => ({}))) as { error?: string };
+        setRefusal(data.error ?? t("The fight could not go on."));
+      }
+    } catch {
+      setRefusal(t("Could not reach the table."));
+    } finally {
+      setNexting(false);
+    }
+  }
+
   // Attacks no longer end the turn by themselves (movement and bonus
   // actions stay open), so this is the player's way to say "done".
   async function endTurn() {
@@ -77,7 +96,17 @@ export function FloorBanners({
           tone="blood"
           title={<>{t("Round {round}", { round: floor.round })}</>}
           actions={
-            !boardEndsTurn && (myInitiativeTurn || steersStory) ? (
+            encounter?.fightHeld ? (
+              <button
+                type="button"
+                onClick={nextRound}
+                disabled={nexting}
+                className={bannerButtonClass(true)}
+                title={t("Every hero is down: play one more round.")}
+              >
+                {t("Next round")}
+              </button>
+            ) : !boardEndsTurn && (myInitiativeTurn || steersStory) ? (
               <>
                 {myInitiativeTurn ? (
                   <button

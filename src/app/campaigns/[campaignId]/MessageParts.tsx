@@ -211,6 +211,9 @@ const SENTENCE = String.raw`(?:^|(?<=[.!?]\s))`;
 const noteRe = (source: string) => new RegExp(source.replaceAll("{NAME}", NAME).replaceAll("{INNER}", INNER).replaceAll("{S}", SENTENCE), "gm");
 
 export function translateSystemNote(t: T, raw: string, calendar?: CalendarDefinition | null): string {
+  if (raw === "Every hero is down, and the fight waits for the table: press Next round to play one more round.") {
+    return t("Every hero is down, and the fight waits for the table: press Next round to play one more round.");
+  }
   if (hasMessage(t.locale, "Session {n} begins.") || hasMessage(t.locale, "{name}, {identity}, joins the party{replaced}.")) {
     const party = translatePartyNote(t, raw);
     if (party !== raw) return party;

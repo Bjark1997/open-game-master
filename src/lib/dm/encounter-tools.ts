@@ -142,6 +142,7 @@ import { companionShot, endTurnAsked } from "@/lib/dm/pc-attack-approach";
 import { backstopAttack, handleEnemyAttack } from "@/lib/dm/enemy-attack";
 import { landWaits } from "@/lib/dm/retort-wait";
 import { isCompanionUserId } from "@/lib/db/users";
+import { FIGHT_WAIT_LINE, fightWaitsForTable, heroesDownCompanionUp } from "@/lib/dm/fight-wait";
 import { aiPlaysSheet, commanderOf, dmPlaysTurn, dominatedRefusal, turnUserId, gmCompanionTurn } from "@/lib/dm/companion-command";
 import { setInitiativeFloor } from "@/lib/dm/initiative-floor";
 import { wakeDm } from "@/lib/dm/wake";
@@ -2799,7 +2800,7 @@ export function advanceAfterTurn(campaign: Campaign, turn?: DmTurn) {
   // The count of the heroes' fall (wakeForNextTurn) runs on while all of
   // them are down, whoever's turn it rests on.
   const live = getActiveEncounter(campaign.id);
-  if (!turnStuck(campaign) && !(live && humansAllDown(live))) {
+  if (!turnStuck(campaign) && !(live && heroesDownCompanionUp(campaign, live))) {
     clearIdle(live);
   }
   // The round this close of the turn began, the blows its backstop landed:
@@ -3018,7 +3019,7 @@ function wakeForNextTurn(campaign: Campaign): boolean {
   // Rounds of Kael's turns, death saves and foes in one player turn took
   // 163 to 274 s (r71, r72); End Turn, the lead's skip or the player's next
   // word moves it on.
-  if (humansAllDown(encounter) && idledOut(campaign, encounter, 0, "Every hero is down")) {
+  if (heroesDownCompanionUp(campaign, encounter) && idledOut(campaign, encounter, 0, FIGHT_WAIT_LINE)) {
     return false;
   }
   if (enemiesDue(encounter).length || stuck) {
@@ -3045,7 +3046,7 @@ const IDLE_ROUNDS = 10;
 
 // Whether the stretch with nobody able to act has run past IDLE_ROUNDS: the
 // table is told once, and the DM is no longer woken for it.
-function idledOut(campaign: Campaign, encounter: Encounter, rounds = IDLE_ROUNDS, because = `Nobody has been able to act for ${IDLE_ROUNDS} rounds`): boolean {
+function idledOut(campaign: Campaign, encounter: Encounter, rounds = IDLE_ROUNDS, because = `Nobody has been able to act for ${IDLE_ROUNDS} rounds: the fight waits for the table. End Turn or the lead's skip moves it on.`): boolean {
   const idle = encounter.legendary.idle;
   if (!idle) {
     encounter.legendary.idle = { since: encounter.round };
@@ -3060,18 +3061,30 @@ function idledOut(campaign: Campaign, encounter: Encounter, rounds = IDLE_ROUNDS
     saveEncounter(encounter);
     tableNote(
       campaign,
-      `${because}: the fight waits for the table. End Turn or the lead's skip moves it on.`,
+      because,
       "cue-battle",
     );
   }
   return true;
 }
 
-// Whether the party has heroes a person plays and every one of them is at 0
-// hit points or dead (an AI's companion never counts either way).
-function humansAllDown(encounter: Encounter): boolean {
-  const humans = encounter.order.flatMap((entry) => (entry.kind === "pc" && !isCompanionUserId(entry.userId) ? [entry.characterId] : []));
-  return humans.length > 0 && humans.every((id) => (getSheetById(id)?.currentHp ?? 1) <= 0);
+// "Next round": the table's word that the waiting fight goes one more round.
+// The hold is cleared and the GM woken once; the round it opens is played out
+// and the fight waits again. A person's hero or the lead may press it, only
+// while the hold is up. Null when it is done, else why not.
+export function releaseFightWait(campaignId: string, userId: string, steers: boolean): string | null {
+  const campaign = getCampaignById(campaignId);
+  const encounter = getActiveEncounter(campaignId);
+  if (!campaign || !encounter || !encounter.orderReady || !fightWaitsForTable(campaign, encounter)) {
+    return "The fight is not waiting for the table.";
+  }
+  const seated = encounter.order.some((entry) => entry.kind === "pc" && entry.userId === userId);
+  if (!seated && !steers) {
+    return "Only a player in this fight or the party lead can do that.";
+  }
+  clearIdle(encounter);
+  wake(campaign, encounter);
+  return null;
 }
 
 function clearIdle(encounter: Encounter | null) {
