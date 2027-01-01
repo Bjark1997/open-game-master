@@ -207,9 +207,10 @@ export function translatePartyNote(t: T, raw: string, join = false): string {
 // length-bounded so no odd text can make the display slow.
 const NAME = String.raw`((?:[^\n.:;]|\.(?!\s)){1,400}?)`;
 const INNER = String.raw`([^\n:;]{1,400}?)`;
-// A note also opens after the lead of a skipped turn ("Skipped enemy turns
-// resolve automatically: ", already in the table's language by then).
-const SENTENCE = String.raw`(?:^|(?<=[.!?]\s)|(?<=:\s))`;
+const SENTENCE = String.raw`(?:^|(?<=[.!?]\s))`;
+// The flight lines also open after the lead of a skipped turn ("Skipped enemy
+// turns resolve automatically: ", already in the table's language by then).
+const AFTER_LEAD = String.raw`(?:^|(?<=[.!?]\s)|(?<=:\s))`;
 const noteRe = (source: string) => new RegExp(source.replaceAll("{NAME}", NAME).replaceAll("{INNER}", INNER).replaceAll("{S}", SENTENCE), "gm");
 
 export function translateSystemNote(t: T, raw: string, calendar?: CalendarDefinition | null): string {
@@ -505,7 +506,9 @@ export function translateSystemNote(t: T, raw: string, calendar?: CalendarDefini
   out = out.replace(noteRe(String.raw`{S}{NAME} shows the symptoms of {NAME}\.`), (_, name, disease) => t("{name} shows the symptoms of {disease}.", { name, disease }));
   out = out.replace(noteRe(String.raw`{S}{NAME}'s long-term madness passes\.`), (_, name) => t("{name}'s long-term madness passes.", { name }));
   out = out.replace(noteRe(String.raw`{S}{NAME} dismounts\.`), (_, name) => t("{name} dismounts.", { name }));
-  out = out.replace(noteRe(String.raw`{S}{NAME} mounts {NAME}\.`), (_, rider, mount) => t("{rider} mounts {mount}.", { rider, mount }));
+  // A whole note of its own (enemy-mounting.ts): a sentence of free text that
+  // happens to say "mounts" ("Tension mounts in the camp.") is left alone.
+  out = out.replace(new RegExp(`^${NAME} mounts ${NAME}\\.$`), (_, rider, mount) => t("{rider} mounts {mount}.", { rider, mount }));
   out = out.replace(noteRe(String.raw`{S}{NAME} casts Spare the Dying: {NAME} is stable \(unconscious at 0 HP\)\.`), (_, healer, name) =>
     t("{healer} casts Spare the Dying: {name} is stable (unconscious at 0 HP).", { healer, name }),
   );
@@ -525,37 +528,37 @@ export function translateSystemNote(t: T, raw: string, calendar?: CalendarDefini
   };
   const WHY = String.raw`(turned|fleeing|broken|falling back)`;
   const REASON = String.raw`((?:[^\n.]|\.(?!\s)){1,300}\.?)`;
-  out = out.replace(noteRe(String.raw`{S}{NAME} is ${WHY}: it (takes the Dash action and runs|runs)(?: to (\(-?\d+,-?\d+\)))?\.`), (whole, name, why, how, at) =>
+  out = out.replace(noteRe(String.raw`${AFTER_LEAD}{NAME} is ${WHY}: it (takes the Dash action and runs|runs)(?: to (\(-?\d+,-?\d+\)))?\.`), (_, name, why, how, at) =>
     how === "runs"
-      ? at ? t("{name} is {why}: it runs to {at}.", { name, why: flight(why), at }) : whole
+      ? at ? t("{name} is {why}: it runs to {at}.", { name, why: flight(why), at }) : t("{name} is {why}: it runs.", { name, why: flight(why) })
       : at ? t("{name} is {why}: it takes the Dash action and runs to {at}.", { name, why: flight(why), at }) : t("{name} is {why}: it takes the Dash action and runs.", { name, why: flight(why) }),
   );
-  out = out.replace(noteRe(String.raw`{S}{NAME} is ${WHY}: it Dashes, but no square takes it farther away\.`), (_, name, why) =>
+  out = out.replace(noteRe(String.raw`${AFTER_LEAD}{NAME} is ${WHY}: it Dashes, but no square takes it farther away\.`), (_, name, why) =>
     t("{name} is {why}: it Dashes, but no square takes it farther away.", { name, why: flight(why) }),
   );
-  out = out.replace(noteRe(String.raw`{S}{NAME} is ${WHY} but has nowhere to run\.`), (_, name, why) => t("{name} is {why} but has nowhere to run.", { name, why: flight(why) }));
-  out = out.replace(noteRe(String.raw`{S}{NAME} is ${WHY}, cornered with nowhere to run: it takes the Dodge action\.`), (_, name, why) =>
+  out = out.replace(noteRe(String.raw`${AFTER_LEAD}{NAME} is ${WHY} but has nowhere to run\.`), (_, name, why) => t("{name} is {why} but has nowhere to run.", { name, why: flight(why) }));
+  out = out.replace(noteRe(String.raw`${AFTER_LEAD}{NAME} is ${WHY}, cornered with nowhere to run: it takes the Dodge action\.`), (_, name, why) =>
     t("{name} is {why}, cornered with nowhere to run: it takes the Dodge action.", { name, why: flight(why) }),
   );
-  out = out.replace(noteRe(String.raw`{S}{NAME} is ${WHY} and held fast: it tries to escape \(and (breaks free|fails)\)\.`), (_, name, why, result) =>
+  out = out.replace(noteRe(String.raw`${AFTER_LEAD}{NAME} is ${WHY} and held fast: it tries to escape \(and (breaks free|fails)\)\.`), (_, name, why, result) =>
     result === "fails"
       ? t("{name} is {why} and held fast: it tries to escape (and fails).", { name, why: flight(why) })
       : t("{name} is {why} and held fast: it tries to escape (and breaks free).", { name, why: flight(why) }),
   );
-  out = out.replace(noteRe(String.raw`{S}{NAME} is ${WHY} and held fast: ${REASON}`), (_, name, why, reason) =>
+  out = out.replace(noteRe(String.raw`${AFTER_LEAD}{NAME} is ${WHY} and held fast: ${REASON}`), (_, name, why, reason) =>
     t("{name} is {why} and held fast: {reason}", { name, why: flight(why), reason }),
   );
-  out = out.replace(noteRe(String.raw`{S}{NAME} is ${WHY} but cannot run: ${REASON}`), (_, name, why, reason) =>
+  out = out.replace(noteRe(String.raw`${AFTER_LEAD}{NAME} is ${WHY} but cannot run: ${REASON}`), (_, name, why, reason) =>
     t("{name} is {why} but cannot run: {reason}", { name, why: flight(why), reason }),
   );
-  out = out.replace(noteRe(String.raw`{S}{NAME} is cornered and cannot run: ${REASON}`), (_, name, reason) => t("{name} is cornered and cannot run: {reason}", { name, reason }));
-  out = out.replace(noteRe(String.raw`{S}{NAME} is broken and flees the fight\.`), (_, name) => t("{name} is broken and flees the fight.", { name }));
-  out = out.replace(noteRe(String.raw`{S}{NAME} is broken and runs for it\.`), (_, name) => t("{name} is broken and runs for it.", { name }));
-  out = out.replace(noteRe(String.raw`{S}{NAME} is broken, and goes where {NAME} carries it\.`), (_, name, mount) =>
+  out = out.replace(noteRe(String.raw`${AFTER_LEAD}{NAME} is cornered and cannot run: ${REASON}`), (_, name, reason) => t("{name} is cornered and cannot run: {reason}", { name, reason }));
+  out = out.replace(noteRe(String.raw`${AFTER_LEAD}{NAME} is broken and flees the fight\.`), (_, name) => t("{name} is broken and flees the fight.", { name }));
+  out = out.replace(noteRe(String.raw`${AFTER_LEAD}{NAME} is broken and runs for it\.`), (_, name) => t("{name} is broken and runs for it.", { name }));
+  out = out.replace(noteRe(String.raw`${AFTER_LEAD}{NAME} is broken, and goes where {NAME} carries it\.`), (_, name, mount) =>
     t("{name} is broken, and goes where {mount} carries it.", { name, mount }),
   );
-  out = out.replace(noteRe(String.raw`{S}{NAME} is broken but cannot get away: ${REASON}`), (_, name, reason) => t("{name} is broken but cannot get away: {reason}", { name, reason }));
-  out = out.replace(noteRe(String.raw`{S}{NAME} is broken and has nowhere to run: it yields\.`), (_, name) => t("{name} is broken and has nowhere to run: it yields.", { name }));
+  out = out.replace(noteRe(String.raw`${AFTER_LEAD}{NAME} is broken but cannot get away: ${REASON}`), (_, name, reason) => t("{name} is broken but cannot get away: {reason}", { name, reason }));
+  out = out.replace(noteRe(String.raw`${AFTER_LEAD}{NAME} is broken and has nowhere to run: it yields\.`), (_, name) => t("{name} is broken and has nowhere to run: it yields.", { name }));
   // Stand-still & skipped enemy lines (src/lib/dm/turn-lines-logic.ts)
   out = out.replace(/([^.\s\n][^.\n]{0,119}?) is ([^.\n]{1,120}?) and loses (its|their) turn\./g, (_, name, by, pron) =>
     pron === "their"

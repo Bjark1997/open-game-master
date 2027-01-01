@@ -67,6 +67,13 @@ const CASES = [
   ["Kael spends a use of their Healer's Kit (9 left): Bjark is stable (unconscious at 0 HP).", /^Kael verbraucht eine Anwendung von Healer's Kit \(9 übrig\): Bjark ist stabil/],
   ["Kael spends a use of their Healer's Kit (9 left): Bjark is stable and regains 1 hit point.", /Bjark ist stabil und erhält 1 Trefferpunkt zurück\.$/],
   ["Goblin mounts Wolf.", /^Goblin besteigt Wolf\.$/],
+  // Free text that merely contains "mounts" or a stabilize-like sentence is never half translated.
+  ["10 minutes pass: Tension mounts in the camp.", /^10 Minuten vergehen: Tension mounts in the camp\.$/],
+  ["1 hour passes: The guard mounts a patrol.", /^1 Stunde vergeh\w+: The guard mounts a patrol\.$/],
+  ["The party waits. Pressure mounts on the gate.", null],
+  ["Kael mounts Mr. Smith.", null],
+  ["Goblin is broken: it runs.", /^Goblin ist gebrochen: rennt davon\.$/],
+  ["Goblin is turned: it runs.", /^Goblin ist vertrieben: /],
   ["Bjark's Investigation check fails automatically, with no dice to roll: darkness: sees nothing without a light or darkvision.", /: Dunkelheit: ohne Licht oder Dunkelsicht ist nichts zu sehen\.$/],
   ["Goblin is broken but cannot run.", null],
   ["Goblin is lost: it takes the Dash action and runs.", null],

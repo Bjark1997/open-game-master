@@ -19142,7 +19142,8 @@
     "{healer} spends a use of their {kit} ({left} left): {name} is stable (unconscious at 0 HP).": "{healer} verbraucht eine Anwendung von {kit} ({left} übrig): {name} ist stabil (bewusstlos bei 0 TP).",
     "{healer} spends a use of their {kit} ({left} left): {name} is stable and regains 1 hit point.": "{healer} verbraucht eine Anwendung von {kit} ({left} übrig): {name} ist stabil und erhält 1 Trefferpunkt zurück.",
     "{rider} mounts {mount}.": "{rider} besteigt {mount}.",
-    "darkness: sees nothing without a light or darkvision": "Dunkelheit: ohne Licht oder Dunkelsicht ist nichts zu sehen"
+    "darkness: sees nothing without a light or darkvision": "Dunkelheit: ohne Licht oder Dunkelsicht ist nichts zu sehen",
+    "{name} is {why}: it runs.": "{name} ist {why}: rennt davon."
   },
   "contexts": {
     "Transcript": {

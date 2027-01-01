@@ -15848,7 +15848,8 @@
     "{healer} spends a use of their {kit} ({left} left): {name} is stable (unconscious at 0 HP).": "{healer} gasta un uso de {kit} (quedan {left}): {name} queda estable (inconsciente a 0 PG).",
     "{healer} spends a use of their {kit} ({left} left): {name} is stable and regains 1 hit point.": "{healer} gasta un uso de {kit} (quedan {left}): {name} queda estable y recupera 1 punto de golpe.",
     "{rider} mounts {mount}.": "{rider} monta a {mount}.",
-    "darkness: sees nothing without a light or darkvision": "oscuridad: no se ve nada sin luz ni visión en la oscuridad"
+    "darkness: sees nothing without a light or darkvision": "oscuridad: no se ve nada sin luz ni visión en la oscuridad",
+    "{name} is {why}: it runs.": "{name} está {why}: huye."
   },
   "contexts": {
     "Surface": {

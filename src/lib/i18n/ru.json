@@ -23775,7 +23775,7 @@
     "two-handed: {dice}": "двуручное: {dice}",
     "Martial Arts: {dice}": "Боевые искусства: {dice}",
     "Martial Arts: {dice} with DEX": "Боевые искусства: {dice} с ЛОВ",
-    "flight state: turned": "изгнан",
+    "flight state: turned": "обращён в бегство",
     "flight state: fleeing": "в бегстве",
     "flight state: broken": "деморализован",
     "flight state: falling back": "отступает",
@@ -23799,7 +23799,8 @@
     "{healer} spends a use of their {kit} ({left} left): {name} is stable (unconscious at 0 HP).": "{healer} тратит одно использование {kit} (осталось {left}): {name} стабилен (без сознания, 0 ХП).",
     "{healer} spends a use of their {kit} ({left} left): {name} is stable and regains 1 hit point.": "{healer} тратит одно использование {kit} (осталось {left}): {name} стабилен и восстанавливает 1 ХП.",
     "{rider} mounts {mount}.": "{rider} садится на {mount}.",
-    "darkness: sees nothing without a light or darkvision": "темнота: без света или тёмного зрения ничего не видно"
+    "darkness: sees nothing without a light or darkvision": "темнота: без света или тёмного зрения ничего не видно",
+    "{name} is {why}: it runs.": "{name}: {why}, убегает."
   },
   "contexts": {
     "Home": {

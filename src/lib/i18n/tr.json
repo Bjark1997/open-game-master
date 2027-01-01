@@ -15848,7 +15848,8 @@
     "{healer} spends a use of their {kit} ({left} left): {name} is stable (unconscious at 0 HP).": "{healer}, {kit} için bir kullanım harcar ({left} kaldı): {name} dengelendi (0 CP'de bilinçsiz).",
     "{healer} spends a use of their {kit} ({left} left): {name} is stable and regains 1 hit point.": "{healer}, {kit} için bir kullanım harcar ({left} kaldı): {name} dengelendi ve 1 can puanı geri kazanır.",
     "{rider} mounts {mount}.": "{rider}, {mount} üzerine biner.",
-    "darkness: sees nothing without a light or darkvision": "karanlık: ışık ya da karanlık görüşü olmadan hiçbir şey görülmez"
+    "darkness: sees nothing without a light or darkvision": "karanlık: ışık ya da karanlık görüşü olmadan hiçbir şey görülmez",
+    "{name} is {why}: it runs.": "{name} {why}: kaçar."
   },
   "contexts": {
     "Surface": {

@@ -15848,7 +15848,8 @@
     "{healer} spends a use of their {kit} ({left} left): {name} is stable (unconscious at 0 HP).": "{healer}消耗一次{kit}（剩余 {left} 次）：{name}已稳定（0 HP 昏迷）。",
     "{healer} spends a use of their {kit} ({left} left): {name} is stable and regains 1 hit point.": "{healer}消耗一次{kit}（剩余 {left} 次）：{name}已稳定并恢复 1 点生命值。",
     "{rider} mounts {mount}.": "{rider}骑上{mount}。",
-    "darkness: sees nothing without a light or darkvision": "黑暗：没有光源或黑暗视觉就什么也看不见"
+    "darkness: sees nothing without a light or darkvision": "黑暗：没有光源或黑暗视觉就什么也看不见",
+    "{name} is {why}: it runs.": "{name}{why}：逃跑。"
   },
   "contexts": {
     "Surface": {
