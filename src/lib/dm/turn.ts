@@ -119,7 +119,7 @@ import { resumeBackstop } from "@/lib/dm/backstop-resume";
 import { aiPlaysSheet } from "@/lib/dm/companion-command";
 import { personRunsTable } from "@/lib/dm/enemies-due";
 import { beatClosedUnasked } from "@/lib/dm/ai-gate";
-import { declaredAttackWords, playerOnlyTalked, playerOnlyTalkedRead, talkedHeroes, moveHeldOff, moveUnstated, playerDeclaresDeedInWords, playerEndsTurnInWords, prepareWordFor, snapshotAsksOnly, keptTalkReading, startTalkRead, talkedForCut, withoutLookedGains, wordsSnapshot } from "@/lib/dm/player-word";
+import { declaredAttackWords, playerOnlyLooked, playerOnlyTalked, playerOnlyTalkedRead, talkedHeroes, moveHeldOff, moveUnstated, playerDeclaresDeedInWords, playerEndsTurnInWords, prepareWordFor, snapshotAsksOnly, keptTalkReading, startTalkRead, talkedForCut, withoutLookedGains, wordsSnapshot } from "@/lib/dm/player-word";
 import { declaredAttackPrompt, declaredTurnPrompt } from "@/lib/dm/turn-end-words-logic";
 import {
   narratorKeepsPromptStart,
@@ -1457,7 +1457,9 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       if (!told.length) {
         return null;
       }
-      const talked = await talkedOnce();
+      // A turn whose lines only look counts too: what the hero does beyond
+      // the look was not declared (player-word.ts playerOnlyLooked).
+      const talked = (await talkedOnce()) || playerOnlyLooked(campaignId);
       // A turn with a declared deed: only a second try of the hero's own
       // (again, or an escalation after the result) is sent back
       // (pc-speech-logic.ts heroRetrySentences).
