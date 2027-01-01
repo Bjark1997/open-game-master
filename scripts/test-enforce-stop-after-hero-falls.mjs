@@ -159,6 +159,17 @@ await test("a stranger at the table is refused Next round; the party lead and a 
   assert.equal(tools.releaseFightWait(world.campaignId, "nobody", true), null, "the party lead may");
 });
 
+await test("after the ten idle rounds were told, the fall of the last hero is still told and shows the button", async () => {
+  const { world } = await table();
+  const fight = world.encounter();
+  fight.legendary.idle = { since: 0, told: true };
+  const { saveEncounter: save } = await import("../src/lib/db/encounters.ts");
+  save(fight);
+  closeTurns(world, 3);
+  assert.ok(told(world), "the table is not told");
+  assert.equal(view(world).fightHeld, true);
+});
+
 // The invariant behind all of it: after a turn is closed the fight either
 // wakes the GM, shows the button, or nobody can rise. Kael with few hit
 // points falls to the foes that play before and after him.

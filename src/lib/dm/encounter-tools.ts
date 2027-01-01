@@ -3076,7 +3076,9 @@ function idledOut(campaign: Campaign, encounter: Encounter, rounds = IDLE_ROUNDS
   if (encounter.round - idle.since <= rounds) {
     return false;
   }
-  if (!idle.told) {
+  // The ten idle rounds may have been told already: the fight's hold (waits)
+  // is told on its own, or the table sees no button.
+  if (!idle.told || (because === FIGHT_WAIT_LINE && !idle.waits)) {
     encounter.legendary.idle = { ...idle, told: true, ...(because === FIGHT_WAIT_LINE ? { waits: true } : {}) };
     saveEncounter(encounter);
     tableNote(

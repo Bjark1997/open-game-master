@@ -1,6 +1,7 @@
 // The fight waits for the table (r71 Z25 274 s, r72 Z102 163 s): every hero a
 // person plays is at 0 hit points or dead while an AI companion still stands.
-// The round in which the last of them fell is played out, with every turn in
+// The hold comes one to two rounds after the fall (the count starts at the first
+// wake with them down, not at the fall): that round is played out with every turn in
 // it (Kael's, the foes', Bjark's death save), and the server then waits for
 // the table's "Next round" instead of going round after round in one player
 // turn. Read fresh from the sheets; a companion a player commands is a person's
