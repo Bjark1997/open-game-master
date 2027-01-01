@@ -34,5 +34,5 @@ export function heroesDownCompanionUp(campaign: Campaign, encounter: Encounter):
 
 // The hold is up: the round it stopped after is over and the table was told.
 export function fightWaitsForTable(campaign: Campaign, encounter: Encounter): boolean {
-  return Boolean(encounter.legendary.idle?.told) && heroesDownCompanionUp(campaign, encounter);
+  return Boolean(encounter.legendary.idle?.waits) && heroesDownCompanionUp(campaign, encounter);
 }

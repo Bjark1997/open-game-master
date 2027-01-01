@@ -102,6 +102,9 @@ export function FloorBanners({
                 onClick={nextRound}
                 disabled={nexting}
                 className={bannerButtonClass(true)}
+                // Kept over a docked Hand like Skip turn (world.css hides the
+                // round banner above 1180 px unless it holds something only it offers).
+                data-banner-lead=""
                 title={t("Every hero is down: play one more round.")}
               >
                 {t("Next round")}

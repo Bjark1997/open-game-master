@@ -87,7 +87,7 @@ export type LegendaryState = {
   // A stretch with nobody able to act: the round it began, and whether the
   // table was told it ran too long to keep waking the DM
   // (src/lib/dm/encounter-tools.ts idledOut).
-  idle?: { since: number; told?: boolean };
+  idle?: { since: number; told?: boolean; waits?: boolean };
   // The enemies the pointer walked past last move: their turns, taken in
   // the DM turn since, end as the pointer moves again, with the saves their
   // conditions grant at the end of a turn (src/lib/dm/condition-tick.ts).
@@ -229,7 +229,7 @@ export function normalizeLegendaryState(raw: unknown): LegendaryState {
     ...(rest && (rest.wrap === true || stringList(rest.dying).length)
       ? { rest: { ...(rest.wrap === true ? { wrap: true as const } : {}), ...(stringList(rest.dying).length ? { dying: stringList(rest.dying) } : {}) } }
       : {}),
-    ...(idle ? { idle: { since: Number(idle.since) || 0, ...(idle.told === true ? { told: true } : {}) } } : {}),
+    ...(idle ? { idle: { since: Number(idle.since) || 0, ...(idle.told === true ? { told: true } : {}), ...(idle.waits === true ? { waits: true } : {}) } } : {}),
     ...(stringList(record.walked).length ? { walked: stringList(record.walked) } : {}),
     ...(Array.isArray(record.walkedHolds) ? { walkedHolds: stringList(record.walkedHolds) } : {}),
     ...(heldMove && typeof heldMove.pendingId === "string" && typeof heldMove.characterId === "string"

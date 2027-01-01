@@ -159,4 +159,82 @@ await test("a stranger at the table is refused Next round; the party lead and a 
   assert.equal(tools.releaseFightWait(world.campaignId, "nobody", true), null, "the party lead may");
 });
 
+// The invariant behind all of it: after a turn is closed the fight either
+// wakes the GM, shows the button, or nobody can rise. Kael with few hit
+// points falls to the foes that play before and after him.
+const { saveEncounter } = await import("../src/lib/db/encounters.ts");
+const { listEnemies } = await import("../src/lib/db/encounters.ts");
+const { getSheetById } = await import("../src/lib/db/sheets.ts");
+async function stalls(order, kaelHp, seed) {
+  seedDice(seed);
+  const world = await openWorld({ campaign: { maxPlayers: 4 } });
+  countWakes();
+  const kit = await combatKit(world);
+  const bryn = world.addHero({ name: "Bryn", class: "fighter", level: 3, maxHp: 30, abilities: { str: 16 }, proficiencies: TRAINED });
+  await world.invoke("add_companion", { name: "Kael", class: "rogue", race: "human", gender: "Male", level: 1, personality: "Dry.", kind: "party" });
+  await kit.fight(2, { heroFaces: { [bryn.id]: 20 }, enemyFace: 1 });
+  const goblins = world.enemies();
+  for (const goblin of goblins) {
+    kit.setEnemy(goblin.id, { maxHp: 900, currentHp: 900, stats: { attacks: [{ name: "Club", toHit: 30, damage: "1d6+2", type: "bludgeoning" }] } });
+  }
+  const fight = world.encounter();
+  const kael = fight.order.find((entry) => entry.name === "Kael");
+  const by = {
+    A: fight.order.find((entry) => (entry.enemyId ?? entry.id) === goblins[0].id),
+    C: fight.order.find((entry) => (entry.enemyId ?? entry.id) === goblins[1].id),
+    K: kael,
+    B: fight.order.find((entry) => entry.characterId === bryn.id),
+  };
+  fight.order = [...order].map((letter) => by[letter]);
+  fight.turnIndex = [...order].indexOf("K");
+  saveEncounter(fight);
+  kit.place(kael.characterId, 5, 5);
+  kit.place(bryn.id, 0, 9);
+  kit.place(goblins[0].id, 5, 6);
+  kit.place(goblins[1].id, 6, 5);
+  world.patch(bryn.id, { currentHp: 0, deathSaves: { ...ALIVE } });
+  world.patch(kael.characterId, { maxHp: 900, currentHp: kaelHp, ac: 10 });
+  const rises = () =>
+    [bryn.id, kael.characterId].some((id) => {
+      const sheet = getSheetById(id);
+      return !sheet.deathSaves?.dead && !(sheet.currentHp <= 0 && sheet.deathSaves?.stable);
+    });
+  const found = [];
+  let pending = true;
+  for (let at = 0; at < 30 && world.encounter(); at += 1) {
+    if (!pending) {
+      if (view(world)?.fightHeld) {
+        countWakes();
+        wakes = 0;
+        tools.releaseFightWait(world.campaignId, world.owner.id, true);
+        pending = wakes > 0;
+        continue;
+      }
+      // A hero a person plays who stands (a natural 20 on the death save) is
+      // the table's to move: nothing waits on the GM.
+      const current = world.encounter().order[world.encounter().turnIndex];
+      const personUp = current?.characterId === bryn.id && getSheetById(bryn.id).currentHp > 0;
+      if (!personUp && rises() && listEnemies(world.encounter().id).length) {
+        found.push(`${order}/${seed}: stalled in round ${world.encounter().round}`);
+      }
+      break;
+    }
+    countWakes();
+    wakes = 0;
+    tools.advanceAfterTurn(world.campaign(), createDmTurn(world.campaignId, [], "ai"));
+    pending = wakes > 0;
+  }
+  return found;
+}
+
+await test("no stand-still: after every closed turn the GM is woken, the button shows, or nobody can rise (Kael falling to the foes before and after him)", async () => {
+  const found = [];
+  for (const order of ["AKBC", "KBAC", "ACKB"]) {
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      found.push(...(await stalls(order, 16, seed)));
+    }
+  }
+  assert.deepEqual(found, []);
+});
+
 finish();

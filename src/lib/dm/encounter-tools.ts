@@ -2985,8 +2985,27 @@ function followTurn(campaign: Campaign, turn?: DmTurn) {
     playEnemiesDue(campaign, turn);
     if (backstopWaiting(turn.id)) {
       holdBackstop(campaign, turn, "follow");
+      return;
+    }
+    // The foes may have felled the companion the hold waited on: nobody is
+    // left to press Next round, so the fight goes on as it did.
+    if (dropStaleHold(campaign)) {
+      wakeForNextTurn(campaign);
     }
   }
+}
+
+// The hold said the fight waits for the table (fight-wait.ts), and what it
+// rested on is gone (the companion fell, a hero stood): it is lifted, and the
+// seats are sent the fight without it. True when it was.
+function dropStaleHold(campaign: Campaign): boolean {
+  const encounter = getActiveEncounter(campaign.id);
+  if (!encounter?.legendary.idle?.waits || heroesDownCompanionUp(campaign, encounter)) {
+    return false;
+  }
+  clearIdle(encounter);
+  publishEncounter(campaign.id);
+  return true;
 }
 
 // Whether the turn rests on a player character who cannot take it (down,
@@ -3008,6 +3027,7 @@ function turnStuck(campaign: Campaign): boolean {
 // something (an enemy standing, a PC standing or dying): past that each
 // wake is a model call with nothing to show. Whether it woke the DM.
 function wakeForNextTurn(campaign: Campaign): boolean {
+  dropStaleHold(campaign);
   const encounter = getActiveEncounter(campaign.id);
   const next = encounter?.orderReady ? encounter.order[encounter.turnIndex] : undefined;
   if (!encounter || next?.kind !== "pc") {
@@ -3057,7 +3077,7 @@ function idledOut(campaign: Campaign, encounter: Encounter, rounds = IDLE_ROUNDS
     return false;
   }
   if (!idle.told) {
-    encounter.legendary.idle = { ...idle, told: true };
+    encounter.legendary.idle = { ...idle, told: true, ...(because === FIGHT_WAIT_LINE ? { waits: true } : {}) };
     saveEncounter(encounter);
     tableNote(
       campaign,

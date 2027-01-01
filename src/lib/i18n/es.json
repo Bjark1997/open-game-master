@@ -15802,7 +15802,7 @@
     "Only a player in this fight or the party lead can do that.": "Solo un jugador de este combate o el líder del grupo puede hacer eso.",
     "The fight could not go on.": "El combate no pudo continuar.",
     "Every hero is down: play one more round.": "Todos los héroes están caídos: jugar un asalto más.",
-    "Every hero is down, and the fight waits for the table: press Next round to play one more round.": "Todos los héroes están caídos y el combate espera a la mesa: pulsa «Siguiente ronda» para jugar un asalto más.",
+    "Every hero is down, and the fight waits for the table: press Next round to play one more round.": "Todos los héroes están caídos y el combate espera a la mesa: pulsa «Siguiente asalto» para jugar un asalto más.",
     "{attack} not made: {reason}": "{attack} no realizado: {reason}",
     "{roll}: strikes a duplicate": "{roll}: golpea a un duplicado",
     "{enemy} attacks {target} with {weapon} ({swings}).": "{enemy} ataca a {target} con {weapon} ({swings}).",
