@@ -1454,17 +1454,17 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       // only cut at the end: it is not worth a call. Only the reading of the
       // players' lines decides here, never the server's own words for them.
       const heroes = sheets.filter((sheet) => !sheet.isCompanion && !aiPlaysSheet(campaign, sheet));
-      const told = heroDeedSentences([narration], heroes.map((sheet) => ({ name: sheet.name })), campaign.gameSettings.tableLanguage, { gestures: false });
-      if (!told.length) {
+      const heroNames = heroes.map((sheet) => ({ name: sheet.name }));
+      // A turn whose lines only look (and nothing was rolled: a find after a
+      // roll stands): only a clear deed beyond the look was not declared
+      // (look-deeds-logic.ts); a look, a perception or a place stays.
+      const lookOnly = !turn.rollIds.length && !structuredCalls.some((sent) => sent.name === "request_roll") && playerOnlyLooked(campaignId);
+      const toldBeyondLook = lookOnly ? heroDeedSentences([narration], heroNames, campaign.gameSettings.tableLanguage, { gestures: false, looks: true }) : [];
+      const told = heroDeedSentences([narration], heroNames, campaign.gameSettings.tableLanguage, { gestures: false });
+      if (!told.length && !toldBeyondLook.length) {
         return null;
       }
-      const talked = await talkedOnce();
-      // A turn whose lines only look (and nothing was rolled: a find after a
-      // roll stands): what the hero does beyond the look was not declared.
-      const toldBeyondLook =
-        !talked && !turn.rollIds.length && !structuredCalls.some((sent) => sent.name === "request_roll") && playerOnlyLooked(campaignId)
-          ? heroDeedSentences([narration], heroes.map((sheet) => ({ name: sheet.name })), campaign.gameSettings.tableLanguage, { gestures: false, looks: true })
-          : [];
+      const talked = lookOnly ? false : await talkedOnce();
       // A turn with a declared deed: only a second try of the hero's own
       // (again, or an escalation after the result) is sent back
       // (pc-speech-logic.ts heroRetrySentences).
@@ -2912,8 +2912,9 @@ async function runAdvance(context: TurnContext, turn: DmTurn) {
       return cutParts.some((part) => withoutSentences(part, cuts).trim()) ? cuts : [];
     };
     // A turn whose lines only looked (nothing rolled, no fight): the look
-    // stands, a deed beyond it is cut; never a perception, never a find after
-    // a roll (player-word.ts playerOnlyLooked).
+    // stands; a sentence is cut only where a list of clear deeds names one
+    // (look-deeds-logic.ts), never a perception or a place, never a find after
+    // a roll, never all of the reply (player-word.ts playerOnlyLooked).
     const lookCut = (): string[] => {
       if (turn.rollIds.length || getActiveEncounter(campaignId) || calledToolNames(turn.conversation).some((name) => ENCOUNTER_NAMES.has(name)) || !playerOnlyLooked(campaignId)) {
         return [];

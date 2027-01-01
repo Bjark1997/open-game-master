@@ -141,7 +141,7 @@ await test("the gate's refusal tells the model plainly not to narrate the hero's
 // the look is sent back (once, with its own text) and cut when it stays.
 const LOOK = { ...TALK, looks: true };
 const { lookedOnlyPrompt } = await import("../src/lib/dm/engine-boundary.ts");
-const sentBack = () => model.requests.filter((r) => r.messages.some((m) => String(m.content ?? "").startsWith("[System] Your narration has Bjark do something beyond looking"))).length;
+const sentBack = () => model.requests.filter((r) => r.messages.some((m) => String(m.content ?? "").startsWith("[System] Your narration has Bjark do something beyond looking") || String(m.content ?? "").startsWith("[System] Your narration has the party do something beyond looking"))).length;
 const LOOKS = {
   german: ["Na gut, du hast recht. Erst schauen wir uns um.", "Bjark knickt vor den Toten hin und durchwühlt die Taschen der Wachen", "Ihr steht in einer hohen Halle. Vier Wachen liegen reglos am Tor.", "Vier Wachen liegen reglos am Tor, die Taschen bleiben ungeöffnet. Was tust du, Bjark?"],
   english: ["Fine, you are right. First I will look around.", "Bjark kneels by the dead and rifles through the guards' pockets", "You stand in a tall hall. Four guards lie still by the gate.", "Four guards lie still by the gate. What do you do, Bjark?"],
@@ -161,21 +161,55 @@ for (const [language, [line, deed, seen, again]] of Object.entries(LOOKS)) {
   });
 }
 
-await test("a look only: what the hero sees is never sent back", async () => {
-  for (const seen of [
-    "Bjark schaut sich in der Halle um. Vier Wachen liegen reglos am Tor.",
-    "Bjark betrachtet das Loch in der Wand. Kalte Luft zieht heraus.",
-    "Ihr steht in einer hohen Halle. Staub liegt auf dem Boden.",
-  ]) {
-    scene("german");
+// What the hero sees, recognizes, counts or where he stands is never sent back
+// nor cut (review of 83ea1f407: "erkennt drei Wachen", "lässt den Blick
+// schweifen", "si guarda intorno", "Vous vous trouvez", "You see an altar and
+// four guards"), in any language; a verb the list of clear deeds does not know
+// stays.
+const SEEN = [
+  ["german", "Ich schaue mich um.", "Bjark schaut sich in der Halle um. Vier Wachen liegen reglos am Tor."],
+  ["german", "Ich schaue mich um.", "Bjark betrachtet das Loch in der Wand. Kalte Luft zieht heraus."],
+  ["german", "Ich schaue mich um.", "Ihr steht in einer hohen Halle. Bjark erkennt drei Wachen am Tor. Kael wartet."],
+  ["german", "Ich schaue mich um.", "Bjark lässt den Blick durch die Halle schweifen. Kael wartet."],
+  ["german", "Ich schaue mich um.", "Ihr steht auf einer Galerie über der Halle. Bjark sieht eine geöffnete Truhe in der Ecke."],
+  ["italian", "Mi guardo intorno.", "Bjark si guarda intorno. Kael aspetta."],
+  ["french", "Je regarde autour de moi.", "Vous vous trouvez dans une haute salle. Kael attend."],
+  ["english", "I look around.", "You see an altar and four guards by the gate. Kael waits."],
+  ["english", "I look around.", "Bjark sees a table and broken chairs by the wall. Kael waits."],
+  ["spanish", "Miro a mi alrededor.", "Te encuentras en una sala alta. Kael espera."],
+  ["russian", "Я осматриваюсь.", "Бьярк оглядывается вокруг. Каэл ждёт."],
+  ["dutch", "Ik kijk om me heen.", "Jullie staan in een hoge hal. Bjark ziet een tafel. Kael wacht."],
+];
+for (const [language, line, seen] of SEEN) {
+  await test(`${language}: a look only: what he sees stays, not sent back: ${seen.slice(0, 40)}`, async () => {
+    scene(language);
     model.words([LOOK]);
     model.script([reply({ text: seen })]);
     model.claims([]);
-    const dm = await model.turn(world, spokenLine("Erst schauen wir uns um."), hero.id, hero.userId);
+    const dm = await model.turn(world, spokenLine(line), hero.id, hero.userId);
     assert.equal(sentBack(), 0, `no send-back for: ${seen}`);
     assert.ok(dm?.content.includes(seen.slice(0, 20)), dm?.content);
-  }
-});
+  });
+}
+
+// What the list of clear deeds names is sent back: a search of a container or
+// a body, a look with a second deed joined, a pronoun sentence after a look.
+const BEYOND = [
+  ["german", "Bjark untersucht die Taschen der Wachen. In der Tasche liegt ein Schlüssel.", "Kael wartet am Tor."],
+  ["german", "Bjark schaut sich um. Er nimmt den Ring.", "Kael wartet am Tor."],
+  ["english", "Bjark takes a look around and grabs the ring. Kael waits.", "Kael waits by the gate."],
+];
+for (const [language, told, again] of BEYOND) {
+  await test(`a look only: ${told.slice(0, 40)} is sent back and cut`, async () => {
+    scene(language);
+    model.words([LOOK]);
+    model.script([reply({ text: told }), reply({ text: again })]);
+    model.claims([]);
+    const dm = await model.turn(world, spokenLine(language === "english" ? "I look around." : "Ich schaue mich um."), hero.id, hero.userId);
+    assert.ok(sentBack() >= 1, "sent back with the look-only text");
+    assert.ok(dm?.content.includes(again.slice(0, 15)), dm?.content);
+  });
+}
 
 await test("a look only: the deed in the second answer is cut, never sent back twice", async () => {
   scene("german");
