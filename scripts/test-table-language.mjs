@@ -121,6 +121,10 @@ await test("English has no directive; every other language names itself", () => 
   // What the engine matches stays as it is, and the wording fits every prose
   // call, not only the DM turn's prompt with its GAME STATE.
   const italian = languageDirective("italian");
+  // r74: "Witch Hunter" and "Dein Longsword" stood in German narration. The
+  // English a name keeps is for what the tools match; the telling uses the
+  // table's own word for a class, an item or a creature.
+  assert.match(italian, /In narration, call things by their Italian names: a class, an item or a creature too, even one the game lists in English/);
   assert.match(italian, /every listed value and JSON key, written exactly as listed/);
   assert.match(italian, /English rules name/);
   assert.ok(!italian.includes("GAME STATE"));

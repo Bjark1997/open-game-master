@@ -22,7 +22,7 @@ export function languageDirective(language: TableLanguage): string {
     return "";
   }
   const name = TABLE_LANGUAGE_NAMES[language].english;
-  return `${LANGUAGE_OPENING}The players read ${name}. Write everything they will read in ${name}: narration, dialogue, and any new text you put in a tool argument or a reply field (a name you invent, a summary, a reason, a note). Never translate what the game matches exactly: names it already knows (characters, spells, items, conditions, creatures, skills), copied as the game writes them, or by their English rules name if it has not listed them yet; and every listed value and JSON key, written exactly as listed. If unsure whether the game matches a name, use English. In narration, call things by their ${name} names.${tableReadsMetres(language) ? ` ${METRES}` : ""}`;
+  return `${LANGUAGE_OPENING}The players read ${name}. Write everything they will read in ${name}: narration, dialogue, and any new text you put in a tool argument or a reply field (a name you invent, a summary, a reason, a note). Never translate what the game matches exactly: names it already knows (characters, spells, items, conditions, creatures, skills), copied as the game writes them, or by their English rules name if it has not listed them yet; and every listed value and JSON key, written exactly as listed. If unsure whether the game matches a name, use English. In narration, call things by their ${name} names: a class, an item or a creature too, even one the game lists in English (the English belongs to what you send the tools, not to what the table reads).${tableReadsMetres(language) ? ` ${METRES}` : ""}`;
 }
 
 // A table whose rulebook counts in metres hears them (issue 1493): the
