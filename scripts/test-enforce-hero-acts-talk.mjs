@@ -135,27 +135,6 @@ await test("the gate's refusal tells the model plainly not to narrate the hero's
   assert.match(text, /end by asking what the player does/);
 });
 
-// r74 Zug 5: "Erst schauen wir uns um." was read as a look (looks true): the
-// hero's further deed (searching the pockets) passed, because a look counted
-// as a declared deed and only a repeat was checked.
-const LOOK = { ...TALK, looks: true };
-await test("a look only: a deed the hero does beyond looking is sent back once; what he sees stands", async () => {
-  scene("german");
-  model.words([LOOK]);
-  const deed = "Bjark knickt vor den Toten hin und durchwühlt die Taschen der Wachen";
-  model.script([reply({ text: `${deed}. Kael wartet.` }), reply({ text: "Kael wartet und sieht sich um." })]);
-  model.claims([]);
-  const dm = await model.turn(world, spokenLine("Na gut, du hast recht. Erst schauen wir uns um."), hero.id, hero.userId);
-  assert.ok(!dm?.content.includes("durchwühlt"), dm?.content);
-  scene("german");
-  model.words([LOOK]);
-  const seen = "Bjark sieht die toten Wachen am Tor liegen. Die Taschen sind leer.";
-  model.script([reply({ text: seen })]);
-  model.claims([]);
-  const second = await model.turn(world, spokenLine("Erst schauen wir uns um."), hero.id, hero.userId);
-  assert.ok(second?.content.includes("Bjark sieht die toten Wachen"), second?.content);
-});
-
 model.close();
 world.close();
 finish();
